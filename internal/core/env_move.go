@@ -617,6 +617,11 @@ func (c *Core) resumeMoves(ctx context.Context, restarted bool) {
 				continue
 			}
 		}
+		if m.ToEnvironmentID != nil {
+			// Services move on one server, whatever else moves there.
+			c.startMoves([]int64{m.ID}, []func(){func() {}})
+			continue
+		}
 		servers := [2]int64{m.FromServerID, m.ToServerID}
 		between[servers] = append(between[servers], m.ID)
 	}
@@ -707,7 +712,12 @@ func (c *Core) endMove(ctx context.Context, p *movePart) error {
 		if !p.back {
 			return nil
 		}
+		if p.m.ToEnvironmentID != nil {
+			return c.endServicesBack(ctx, *p)
+		}
 		return c.rollbackMove(ctx, p)
+	case p.m.ToEnvironmentID != nil && !moveBeforeSwitch(apitypes.MoveStep(p.m.Step)):
+		return c.cleanupServices(ctx, *p)
 	case !moveBeforeSwitch(apitypes.MoveStep(p.m.Step)):
 		return c.cleanupMove(ctx, p.es, p.m)
 	}
@@ -771,6 +781,9 @@ func (c *Core) forwardMove(ctx context.Context, parts []movePart) (err error) {
 		p := &parts[i]
 		if p.svcs, err = c.loadMoving(ctx, p.es, p.m.ID); err != nil {
 			return err
+		}
+		if p.m.ToEnvironmentID != nil {
+			return c.forwardServices(ctx, *p)
 		}
 	}
 	steps := []struct {
@@ -1377,6 +1390,11 @@ func (c *Core) bringBack(ctx context.Context, p *movePart) (err error) {
 		return err
 	}
 	svcs := p.svcs
+	if m.ToEnvironmentID != nil {
+		if err := c.stopServicesThere(ctx, *p); err != nil {
+			return err
+		}
+	}
 
 	ids := serviceIDs(svcs)
 	own := map[int64]int64{}

@@ -12,6 +12,47 @@ SELECT * FROM environment_moves WHERE id = +?;
 -- name: GetLatestEnvironmentMove :one
 SELECT * FROM environment_moves WHERE environment_id = +? AND to_environment_id IS NULL ORDER BY id DESC LIMIT 1;
 
+-- name: CreateServiceMove :one
+-- A move of some of an environment's services to another one.
+INSERT INTO environment_moves (environment_id, to_environment_id, from_server_id, to_server_id, created_by, started_at)
+VALUES (sqlc.arg(environment_id), sqlc.arg(to_environment_id), sqlc.arg(server_id), sqlc.arg(server_id), sqlc.arg(created_by), sqlc.arg(started_at))
+RETURNING *;
+
+-- name: AddServiceMoveService :exec
+INSERT INTO environment_move_services (move_id, service_id, release_id, stateful, host_port, name, new_name, new_release_id, beside)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: GetLatestServiceMove :one
+-- The latest move of services out of an environment or into it.
+SELECT * FROM environment_moves
+WHERE to_environment_id IS NOT NULL AND (environment_id = +sqlc.arg(environment_id) OR to_environment_id = +sqlc.arg(environment_id))
+ORDER BY id DESC LIMIT 1;
+
+-- name: SetServiceEnvironment :exec
+UPDATE services SET environment_id = ?, name = ? WHERE id = +?;
+
+-- name: MoveVariable :exec
+-- Hands a service's variable to the environment it moves to, sealed for it.
+UPDATE variables SET environment_id = ?, value = ?, pending_value = ? WHERE id = +?;
+
+-- name: MoveServiceErrorIssues :exec
+UPDATE error_issues SET project_id = ?, environment_id = ? WHERE service_id = +?;
+
+-- name: MoveServiceVulnIgnores :exec
+UPDATE vuln_ignores SET project_id = sqlc.arg(to_project_id)
+WHERE org_id = +sqlc.arg(org_id) AND project_id = +sqlc.arg(project_id) AND service_id = +sqlc.arg(service_id);
+
+-- name: MoveServiceSites :exec
+UPDATE sites SET environment_id = ? WHERE service_id = +?;
+
+-- name: MoveServiceAlerts :many
+UPDATE alerts SET project_id = sqlc.arg(project_id), project = sqlc.arg(project), environment = sqlc.arg(environment), service = sqlc.arg(name),
+    title = replace(title, project || '/' || environment || '/' || service, sqlc.arg(project) || '/' || sqlc.arg(environment) || '/' || sqlc.arg(name)),
+    command = rtrim(replace(replace(replace(command || ' ', '-p ' || project || ' ', '-p ' || sqlc.arg(project) || ' '),
+        '-e ' || environment || ' ', '-e ' || sqlc.arg(environment) || ' '), '-s ' || service || ' ', '-s ' || sqlc.arg(name) || ' '))
+WHERE service_id = +sqlc.arg(service_id) AND service != ''
+RETURNING *;
+
 -- name: GetOpenEnvironmentMove :one
 -- The move of an environment that hasn't finished, if any, one of services
 -- out of it or into it too.
@@ -93,23 +134,6 @@ UPDATE volume_snapshots SET server_id = +sqlc.arg(to_server_id)
 WHERE server_id = +sqlc.arg(from_server_id) AND status = 'ready' AND service_id IN (
     SELECT id FROM services WHERE environment_id = +sqlc.arg(environment_id)
 );
-
--- name: SetServiceEnvironment :exec
-UPDATE services SET environment_id = ?, name = ? WHERE id = +?;
-
--- name: MoveVariable :exec
--- Hands a service's variable to the environment it moves to, sealed for it.
-UPDATE variables SET environment_id = ?, value = ?, pending_value = ? WHERE id = +?;
-
--- name: MoveServiceErrorIssues :exec
-UPDATE error_issues SET project_id = ?, environment_id = ? WHERE service_id = +?;
-
--- name: MoveServiceVulnIgnores :exec
-UPDATE vuln_ignores SET project_id = sqlc.arg(to_project_id)
-WHERE org_id = +sqlc.arg(org_id) AND project_id = +sqlc.arg(project_id) AND service_id = +sqlc.arg(service_id);
-
--- name: MoveServiceSites :exec
-UPDATE sites SET environment_id = ? WHERE service_id = +?;
 
 -- name: ListWhoOnlySees :many
 -- The people, groups and tokens with access to an environment through a

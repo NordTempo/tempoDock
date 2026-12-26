@@ -1,5 +1,7 @@
 package apitypes
 
+import "time"
+
 // MoveServicesRequest moves services to an environment of another project,
 // on the same server and of the same kind.
 type MoveServicesRequest struct {
@@ -59,6 +61,8 @@ type MoveServicesResult struct {
 	// Previews is how many open previews close. The next push opens them
 	// again in the project they go to.
 	Previews int `json:"previews"`
+	// Move is the move that started; absent for a dry run.
+	Move *ServiceMove `json:"move,omitempty"`
 }
 
 // How a service moves: a stateful one stops and starts on its volume, those
@@ -98,4 +102,38 @@ type ServiceMoveBreak struct {
 type ServiceMoveBlock struct {
 	Service string `json:"service"`
 	Message string `json:"message"`
+}
+
+// ServiceMove is a move of services to another project's environment,
+// running or the latest one. A move that fails puts everything back.
+type ServiceMove struct {
+	ID            int64      `json:"id"`
+	Project       string     `json:"project"`
+	Environment   string     `json:"environment"`
+	ToProject     string     `json:"to_project"`
+	ToEnvironment string     `json:"to_environment"`
+	Status        MoveStatus `json:"status" enum:"running,rolling_back,succeeded,failed"`
+	// Step is prepare (those that need no stop start beside the old ones),
+	// stop (requests wait, and the others stop), start, switch (they belong
+	// to the other project, all at once), cleanup (the old containers go) or
+	// done.
+	Step     MoveStep       `json:"step" enum:"prepare,sync,stop,copy,start,switch,cleanup,done"`
+	Services []MovedService `json:"services"`
+	// HeldFrom and HeldTo bound how long requests waited; absent when
+	// nothing had to stop.
+	HeldFrom *time.Time `json:"held_from,omitempty"`
+	HeldTo   *time.Time `json:"held_to,omitempty"`
+	// Error is why it failed, or why Dock tries the cleanup again.
+	Error      string     `json:"error,omitempty"`
+	CreatedBy  string     `json:"created_by"`
+	StartedAt  time.Time  `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
+
+// MovedService is one service of a ServiceMove and how far it got.
+type MovedService struct {
+	ServiceMoveEffect
+
+	Status string `json:"status" enum:"waiting,syncing,synced,stopped,copied,started,healthy,failed"`
+	Error  string `json:"error,omitempty"`
 }

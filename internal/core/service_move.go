@@ -7,17 +7,37 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/links"
+	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/relconfig"
+	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // Moving services to another project's environment on the same server (ADR
-// 2026-12-25-services-move-between-projects).
+// 2026-12-25-services-move-between-projects). It is a move of the
+// environment they leave (env_move.go) with ToEnvironmentID set, so what
+// waits for a move waits for this one in both environments, and it goes
+// through the same steps:
+//
+//	prepare  each gets a release for the environment it goes to; those
+//	         that need no stop start there, next to the old container
+//	stop     one with a volume stops, and those that use it: requests wait
+//	start    they start there, what the others use first
+//	switch   one transaction hands them over
+//	cleanup  the old containers go
+//
+// Until the switch they belong where they were, and a failure or a restart
+// removes what started and starts what stopped.
+
+const movingServices = "moving services"
 
 // goingService is a service that moves and its name there. next is its
 // first release there, 0 for the next one it gets.
@@ -27,22 +47,6 @@ type goingService struct {
 	next int64
 }
 
-// sameDatabases maps the connections of one environment to those another
-// has to the same database, by name.
-func sameDatabases(from, to []store.ListEnvironmentConnectionsRow) map[string]store.ListEnvironmentConnectionsRow {
-	out := map[string]store.ListEnvironmentConnectionsRow{}
-	for _, f := range from {
-		for _, t := range to {
-			if t.DatabaseConnection.DatabaseID == f.DatabaseConnection.DatabaseID {
-				out[f.DatabaseConnection.Name] = t
-			}
-		}
-	}
-	return out
-}
-
-const movingServices = "moving services"
-
 // servicesPlan is what a move of services does.
 type servicesPlan struct {
 	out   apitypes.MoveServicesResult
@@ -50,6 +54,78 @@ type servicesPlan struct {
 	// configs are what the running ones run with there, by ID.
 	configs map[int64]relconfig.Config
 	active  map[int64]store.Release
+}
+
+// MoveServices moves services with all that is theirs to an environment of
+// another project: data, variables, domains, releases, logs, backups, jobs.
+// It takes an admin where they are who may deploy where they go. Both
+// environments are on one server, of one kind and in one organization.
+//
+// It checks everything first and refuses with the reason. A use between a
+// service that moves and one that stays is refused too, unless it is in
+// req.Break. Then it answers with the move, running: progress comes as
+// service_move events in both environments, and the end is audited
+// service.moved or service.move_failed. All of them move or none does. With
+// req.DryRun it only reports.
+func (c *Core) MoveServices(ctx context.Context, a Actor, ref EnvRef, req apitypes.MoveServicesRequest) (apitypes.MoveServicesResult, error) {
+	var none apitypes.MoveServicesResult
+	began := now()
+	from, to, plan, err := c.planServiceMove(ctx, a, ref, req)
+	if err != nil {
+		return none, err
+	}
+	if req.DryRun {
+		return plan.out, nil
+	}
+	if err := plan.mayStart(req.Break); err != nil {
+		return plan.out, err
+	}
+
+	// A closed browser tab doesn't end it halfway.
+	ctx = context.WithoutCancel(ctx)
+	if len(plan.configs) > 0 {
+		if err := c.canDeploy(from.env); err != nil {
+			return none, err
+		}
+	}
+	if from, err = c.awake(ctx, from, a.Name); err != nil {
+		return none, err
+	}
+	if to, err = c.awake(ctx, to, a.Name); err != nil {
+		return none, err
+	}
+	moving := make([]movingService, len(plan.going))
+	for i, g := range plan.going {
+		moving[i] = movingService{ss: svcScope{from, g.svc}}
+	}
+	release, err := c.claimMoving(ctx, moving)
+	if err != nil {
+		return none, err
+	}
+	defer c.beginning([]envScope{from})()
+	var m store.EnvironmentMove
+	err = c.store.Tx(ctx, func(q *store.Queries) error {
+		var err error
+		m, err = c.createServiceMove(ctx, q, a, from, to, plan, began)
+		return err
+	})
+	if err != nil {
+		release()
+		return none, err
+	}
+	names := make([]string, len(plan.going))
+	for i, g := range plan.going {
+		names[i] = g.svc.Name
+	}
+	c.audit(ctx, a, "service.move", &from.project, &from.env, from.String(), fmt.Sprintf("moving %s to another project", strings.Join(names, ", ")))
+	mv, err := c.toServiceMove(ctx, a, m)
+	plan.out.Move = &mv
+	c.publishServiceMove(from, to)
+	if c.moves.beginHook != nil {
+		c.moves.beginHook(m.ID)
+	}
+	c.startMoves([]int64{m.ID}, []func(){release})
+	return plan.out, err
 }
 
 // planServiceMove checks that a may move the services req names out of ref,
@@ -480,6 +556,20 @@ func (c *Core) planBreaks(ctx context.Context, q *store.Queries, from, to envSco
 	return nil
 }
 
+// sameDatabases maps the connections of one environment to those another
+// has to the same database, by name.
+func sameDatabases(from, to []store.ListEnvironmentConnectionsRow) map[string]store.ListEnvironmentConnectionsRow {
+	out := map[string]store.ListEnvironmentConnectionsRow{}
+	for _, f := range from {
+		for _, t := range to {
+			if t.DatabaseConnection.DatabaseID == f.DatabaseConnection.DatabaseID {
+				out[f.DatabaseConnection.Name] = t
+			}
+		}
+	}
+	return out
+}
+
 // planAround finds what stays that knew the services: who sees them, the
 // Compose file that has them and the open previews that copy them.
 func (c *Core) planAround(ctx context.Context, q *store.Queries, from, to envScope, p *servicesPlan) error {
@@ -692,4 +782,614 @@ func (c *Core) configThere(ctx context.Context, q *store.Queries, to envScope, g
 	cfg, err := c.resolveConfig(ctx, q, svcScope{to, svc}, was.Repo, c.liveVars(q, to))
 	cfg.Published = cfg.Published || was.Published
 	return cfg, err
+}
+
+// createServiceMove writes down a move of services, with the release each
+// running one gets there. Those are in flight until the switch, so nothing
+// else deploys them.
+func (c *Core) createServiceMove(ctx context.Context, q *store.Queries, a Actor, from, to envScope, plan servicesPlan, began time.Time) (store.EnvironmentMove, error) {
+	var none store.EnvironmentMove
+	for _, es := range []envScope{from, to} {
+		if _, deleting := c.envDeletes.Load(es.project.ID); deleting {
+			return none, busy("an environment of project %s is being deleted; move the services once that finishes", es.project.Name)
+		}
+		if err := errors.Join(notMovingIn(ctx, q, es, "move services"), stillNamed(ctx, q, es)); err != nil {
+			return none, err
+		}
+		if err := stillThere(ctx, q, es, from.env.ServerID); err != nil {
+			return none, err
+		}
+	}
+	m, err := q.CreateServiceMove(ctx, store.CreateServiceMoveParams{EnvironmentID: from.env.ID, ToEnvironmentID: &to.env.ID, ServerID: from.env.ServerID, CreatedBy: a.Name, StartedAt: began})
+	if err != nil {
+		return none, err
+	}
+	for i, g := range plan.going {
+		was, runs := plan.active[g.svc.ID]
+		if err := stillAs(ctx, q, from, g.svc, was.ID); err != nil {
+			return none, err
+		}
+		if r, err := q.GetInFlightRelease(ctx, g.svc.ID); err == nil {
+			return none, deployInProgress(svcScope{from, g.svc}, r)
+		} else if !store.IsNotFound(err) {
+			return none, err
+		}
+		how := plan.out.Services[i].How
+		row := store.AddServiceMoveServiceParams{
+			MoveID: m.ID, ServiceID: g.svc.ID, Stateful: how == apitypes.MovesStopped, Name: g.svc.Name, NewName: g.name, Beside: how == apitypes.MovesBeside,
+		}
+		if runs {
+			cfg := plan.configs[g.svc.ID]
+			_, rel, err := c.createRelease(ctx, q, a, svcScope{from, g.svc}, releaseSpec{source: apitypes.SourceConfig, config: &cfg}, c.liveVars(q, from))
+			if err != nil {
+				return none, err
+			}
+			if err := q.SetReleaseValuesElsewhere(ctx, store.SetReleaseValuesElsewhereParams{ValuesElsewhere: true, ID: rel.ID}); err != nil {
+				return none, err
+			}
+			row.ReleaseID, row.NewReleaseID = &was.ID, &rel.ID
+		}
+		if err := q.AddServiceMoveService(ctx, row); err != nil {
+			return none, err
+		}
+	}
+	return m, nil
+}
+
+// stillThere fails when es isn't on the server it was, sleeps, or its
+// project was archived.
+func stillThere(ctx context.Context, q *store.Queries, es envScope, serverID int64) error {
+	env, err := q.GetEnvironment(ctx, es.env.ID)
+	if err != nil {
+		return err
+	}
+	if env.ServerID != serverID {
+		return busy("%s moved to another server meanwhile; move the services again", es)
+	}
+	if env.AsleepAt != nil {
+		return busy("%s went to sleep meanwhile; move the services again", es)
+	}
+	p, err := q.GetProject(ctx, es.project.ID)
+	return cmp.Or(err, notArchived(p))
+}
+
+// stillAs fails when svc isn't in es as it was, running release active or,
+// for 0, none.
+func stillAs(ctx context.Context, q *store.Queries, es envScope, svc store.Service, active int64) error {
+	changed := busy("%s changed while it was moving; move it again", svcScope{es, svc})
+	now, err := q.GetService(ctx, svc.ID)
+	if err != nil {
+		return cmp.Or(err, changed)
+	}
+	rel, err := q.GetActiveRelease(ctx, svc.ID)
+	if err != nil && !store.IsNotFound(err) {
+		return err
+	}
+	runs := int64(0)
+	if now.StoppedAt == nil {
+		runs = rel.ID
+	}
+	if now.EnvironmentID != es.env.ID || now.Name != svc.Name || now.ArchivedAt != nil || runs != active {
+		return changed
+	}
+	return nil
+}
+
+// serviceMove is a move of services as its steps see it: movePart has them
+// where they leave, there where they go, in the same order.
+type serviceMove struct {
+	movePart
+
+	to    envScope
+	there []movingService
+}
+
+func (c *Core) loadServiceMove(ctx context.Context, p movePart) (serviceMove, error) {
+	sm := serviceMove{movePart: p}
+	var err error
+	if sm.to, err = c.envByID(ctx, *p.m.ToEnvironmentID); err != nil {
+		return sm, err
+	}
+	if sm.svcs, err = c.loadMoving(ctx, p.es, p.m.ID); err != nil {
+		return sm, err
+	}
+	for i := range sm.svcs {
+		s := &sm.svcs[i]
+		s.ss.svc.Name, s.ss.svc.EnvironmentID = s.row.Name, sm.es.env.ID
+		n := movingService{ss: svcScope{sm.to, s.ss.svc}, row: s.row}
+		n.ss.svc.Name, n.ss.svc.EnvironmentID = s.row.NewName, sm.to.env.ID
+		if s.row.NewReleaseID != nil {
+			rel, err := c.store.GetRelease(ctx, *s.row.NewReleaseID)
+			if err != nil {
+				return sm, err
+			}
+			n.rel, n.row.HostPort = &rel, rel.HostPort
+		}
+		sm.there = append(sm.there, n)
+	}
+	return sm, nil
+}
+
+// held is the part of the move that stops: requests wait for it.
+func (sm serviceMove) held() movePart {
+	p := sm.movePart
+	p.svcs = nil
+	for _, s := range sm.svcs {
+		if s.row.NewReleaseID != nil && !s.row.Beside {
+			p.svcs = append(p.svcs, s)
+		}
+	}
+	return p
+}
+
+// starting are the services with a release there, those that start next to
+// the old one or those that stopped.
+func (sm *serviceMove) starting(beside bool) (out []*movingService) {
+	for i := range sm.there {
+		if s := &sm.there[i]; s.rel != nil && s.row.Beside == beside {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (c *Core) forwardServices(ctx context.Context, p movePart) error {
+	sm, err := c.loadServiceMove(ctx, p)
+	if err != nil {
+		return err
+	}
+	stops := len(sm.held().svcs) > 0
+	for _, s := range []struct {
+		step apitypes.MoveStep
+		run  func(context.Context, *serviceMove) error
+		skip bool
+	}{
+		{apitypes.MovePrepare, c.prepareServices, false},
+		{apitypes.MoveStop, c.stopServices, !stops},
+		{apitypes.MoveStart, c.startServices, !stops},
+		{apitypes.MoveSwitch, c.switchServices, false},
+	} {
+		if s.skip {
+			continue
+		}
+		if err := c.moveStep(ctx, sm.es, &sm.m, s.step); err != nil {
+			return err
+		}
+		if err := s.run(ctx, &sm); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Core) prepareServices(ctx context.Context, sm *serviceMove) error {
+	if err := c.clearSource(ctx, []movePart{sm.movePart}); err != nil {
+		return err
+	}
+	_, rt, err := c.moveRuntimes(sm.m)
+	if err != nil {
+		return err
+	}
+	labels := node.Labels{ControlPlane: c.install, Project: strconv.FormatInt(sm.to.project.ID, 10), Environment: strconv.FormatInt(sm.to.env.ID, 10)}
+	if err := rt.EnsureNetwork(ctx, sm.to.public().Network(), labels); err != nil {
+		return fmt.Errorf("create the network of %s: %w", sm.to, c.nodeErr(sm.m.ToServerID, err))
+	}
+	for _, s := range sm.there {
+		if s.rel == nil {
+			continue
+		}
+		cfg, err := c.openConfig(*s.rel)
+		if err != nil {
+			return err
+		}
+		// One the server won't give it there fails the move before it stops.
+		for _, m := range cfg.Mounts {
+			if err := rt.EnsureVolume(ctx, m.DockerName, c.labels(s.ss, 0)); err != nil {
+				return fmt.Errorf("give %s its volume %s: %w", s.ss.svc.Name, m.Volume, c.nodeErr(sm.m.ToServerID, err))
+			}
+		}
+		if err := c.store.SetReleaseStatus(ctx, store.SetReleaseStatusParams{Status: string(apitypes.ReleaseStarting), ID: s.rel.ID}); err != nil {
+			return err
+		}
+	}
+	return c.startThere(ctx, sm, sm.starting(true))
+}
+
+// stopServices holds the requests of the services that stop, and stops them
+// for good: nothing writes to their volumes after it.
+func (c *Core) stopServices(ctx context.Context, sm *serviceMove) error {
+	return c.moveStop(ctx, []movePart{sm.held()})
+}
+
+// startServices starts the services that stopped, each once those it uses
+// run.
+func (c *Core) startServices(ctx context.Context, sm *serviceMove) error {
+	left := sm.starting(false)
+	configs := map[int64]relconfig.Config{}
+	for _, s := range left {
+		cfg, err := c.openConfig(*s.rel)
+		if err != nil {
+			return err
+		}
+		configs[s.ss.svc.ID] = cfg
+	}
+	for len(left) > 0 {
+		waits := func(s *movingService) bool {
+			return slices.ContainsFunc(left, func(o *movingService) bool {
+				return o != s && reaches(configs[s.ss.svc.ID], configs[o.ss.svc.ID])
+			})
+		}
+		ready := slices.DeleteFunc(slices.Clone(left), waits)
+		if len(ready) == 0 {
+			// They use each other.
+			ready = left
+		}
+		if err := c.startThere(ctx, sm, ready); err != nil {
+			return err
+		}
+		left = slices.DeleteFunc(slices.Clone(left), func(s *movingService) bool { return slices.Contains(ready, s) })
+	}
+	return nil
+}
+
+// startThere starts services in the environment they go to, at once, until
+// each is healthy.
+func (c *Core) startThere(ctx context.Context, sm *serviceMove, svcs []*movingService) error {
+	_, rt, err := c.moveRuntimes(sm.m)
+	if err != nil {
+		return err
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, len(svcs))
+	for i, s := range svcs {
+		goErr(&wg, c.log, "starting a service that moves", &errs[i], func() error { return c.startOnTarget(ctx, sm.to, sm.m, rt, s) })
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+// switchServices hands the services over, all in one transaction, and lets
+// the requests that waited go on. It fails when what started isn't what
+// they would run with by now.
+func (c *Core) switchServices(ctx context.Context, sm *serviceMove) error {
+	c.renameMu.Lock()
+	defer c.renameMu.Unlock()
+	unlock := c.alerting.Exclusive()
+	var alerts []store.Alert
+	var ended []store.AccessRequest
+	err := c.store.Tx(ctx, func(q *store.Queries) error {
+		alerts = nil
+		var err error
+		if alerts, err = c.handOver(ctx, q, sm); err != nil {
+			return err
+		}
+		ended, err = q.EndEnvironmentAccessRequests(ctx, store.EndEnvironmentAccessRequestsParams{Now: new(now()), Comment: servicesMovedComment, EnvironmentID: sm.es.env.ID})
+		return err
+	})
+	if err == nil {
+		c.alerting.Put(slices.DeleteFunc(slices.Clone(alerts), func(r store.Alert) bool { return r.ResolvedAt != nil })...)
+	}
+	unlock()
+	if err != nil {
+		return err
+	}
+	sm.m.Step = string(apitypes.MoveCleanup)
+
+	rt := c.runtime(sm.m.ToServerID)
+	for _, s := range sm.there {
+		if s.rel == nil {
+			continue
+		}
+		_ = c.goLive(ctx, s.ss, func() error { return nil })
+		ct, err := rt.Inspect(ctx, s.row.ContainerID)
+		if err != nil {
+			ct = node.Container{}
+		}
+		c.setStatus(s.ss, apitypes.ServiceStatus{State: apitypes.ServiceRunning, Health: apitypes.HealthState(ct.Health), StartedAt: startedAt(ct)})
+		c.adoptHealth(ctx, s.ss, s.row.ContainerID)
+	}
+	if held := sm.held().svcs; len(held) > 0 {
+		c.hold(held, false)
+		if err := c.store.SetEnvironmentMoveDowntime(ctx, store.SetEnvironmentMoveDowntimeParams{DowntimeTo: new(now()), ID: sm.m.ID}); err != nil {
+			c.log.Warn("record the end of a move's hold", "move", sm.m.ID, "err", err)
+		}
+	}
+	if err := c.routeMoved(ctx, sm); err != nil {
+		c.log.Warn("apply routes after a move", "move", sm.m.ID, "err", err)
+	}
+	c.endedRequests(ctx, ended)
+	for _, r := range alerts {
+		if r.ResolvedAt == nil {
+			c.publishAlert(r)
+		}
+	}
+	c.kickJobs()
+	c.followServer(ctx, sm.m.ToServerID)
+	// Who reads the logs or has a connection open through the project they
+	// left may not see them now.
+	c.accessChanged(accessChange{orgID: sm.es.project.OrgID})
+	return nil
+}
+
+// handOver is the switch in q's transaction. It answers with the services'
+// alerts, which name them as they are now.
+func (c *Core) handOver(ctx context.Context, q *store.Queries, sm *serviceMove) ([]store.Alert, error) {
+	for _, es := range []envScope{sm.es, sm.to} {
+		if err := errors.Join(stillNamed(ctx, q, es), stillThere(ctx, q, es, sm.m.ToServerID)); err != nil {
+			return nil, err
+		}
+	}
+	going := make([]goingService, len(sm.svcs))
+	for i, s := range sm.svcs {
+		active := int64(0)
+		going[i] = goingService{svc: s.ss.svc, name: s.row.NewName}
+		if next := sm.there[i].rel; next != nil {
+			active, going[i].next = s.rel.ID, next.Number
+		}
+		if err := stillAs(ctx, q, sm.es, s.ss.svc, active); err != nil {
+			return nil, err
+		}
+	}
+	if err := c.stillUnused(ctx, q, sm, going); err != nil {
+		return nil, err
+	}
+	if service, err := c.deploysAwayFrom(ctx, q, sm.es, going); err != nil {
+		return nil, err
+	} else if service != "" {
+		return nil, busy("a deploy of %s runs that puts back variables with a reference to what moves if it fails; move them again once it is done", service)
+	}
+	for i, g := range going {
+		if sm.there[i].rel != nil {
+			continue
+		}
+		if err := dropCarried(ctx, q, g.svc.ID); err != nil {
+			return nil, err
+		}
+	}
+	if err := c.carryOver(ctx, q, sm.es, sm.to, going); err != nil {
+		return nil, err
+	}
+	configs := map[int64]relconfig.Config{}
+	for i, g := range going {
+		if sm.there[i].rel == nil {
+			continue
+		}
+		cfg, err := c.configThere(ctx, q, sm.to, g, *sm.svcs[i].rel)
+		if err != nil {
+			return nil, err
+		}
+		configs[g.svc.ID] = cfg
+	}
+	var alerts []store.Alert
+	for i, g := range going {
+		if rel := sm.there[i].rel; rel != nil {
+			started, err := c.openConfig(*rel)
+			if err != nil {
+				return nil, err
+			}
+			if same, err := sameConfig(started, configs[g.svc.ID]); err != nil || !same {
+				return nil, cmp.Or(err, busy("the settings or variables of %s changed while it was moving; move it again", g.svc.Name))
+			}
+			if err := errors.Join(
+				q.SupersedeRelease(ctx, sm.svcs[i].rel.ID),
+				q.SetReleaseValuesElsewhere(ctx, store.SetReleaseValuesElsewhereParams{ID: rel.ID}),
+				q.ActivateRelease(ctx, store.ActivateReleaseParams{FinishedAt: new(now()), ID: rel.ID}),
+				q.MoveReleaseServing(ctx, store.MoveReleaseServingParams{HostPort: rel.HostPort, ContainerID: sm.there[i].row.ContainerID, ID: rel.ID}),
+			); err != nil {
+				return nil, err
+			}
+		}
+		rows, err := q.MoveServiceAlerts(ctx, store.MoveServiceAlertsParams{ProjectID: &sm.to.project.ID, Project: sm.to.project.Name, Environment: sm.to.env.Name, Name: g.name, ServiceID: &g.svc.ID})
+		if err != nil {
+			return nil, err
+		}
+		alerts = append(alerts, rows...)
+	}
+	return alerts, q.SetEnvironmentMoveStep(ctx, store.SetEnvironmentMoveStepParams{Step: string(apitypes.MoveCleanup), ID: sm.m.ID})
+}
+
+// routeMoved sends the requests of services that moved to where they run
+// now, and only then stops listening for those it held.
+func (c *Core) routeMoved(ctx context.Context, sm *serviceMove) error {
+	if err := c.applyRoutes(ctx, sm.m.ToServerID); err != nil {
+		return err
+	}
+	c.endPortHolds(sm.m.FromServerID, serviceIDs(sm.svcs), func(int64, int64) bool { return true })
+	return nil
+}
+
+// cleanupServices ends a move that switched: the old containers go, and
+// what was made for the services where they were. It only goes forward, and
+// starts over after a restart. Until all of it is gone the move isn't over,
+// and says why.
+func (c *Core) cleanupServices(ctx context.Context, p movePart) error {
+	sm, err := c.loadServiceMove(ctx, p)
+	if err != nil {
+		return err
+	}
+	rt := c.connected(sm.m.FromServerID)
+	if rt == nil {
+		return errMoveWaits
+	}
+	if err := c.moveStep(ctx, sm.es, &sm.m, apitypes.MoveCleanup); err != nil {
+		return err
+	}
+	if len(sm.starting(true)) > 0 {
+		if err := moveWait(ctx, c.drain); err != nil {
+			return err
+		}
+	}
+	if left := c.cleanUp(ctx, rt, &sm); left != nil {
+		err := c.store.SetEnvironmentMoveStatus(ctx, store.SetEnvironmentMoveStatusParams{Status: sm.m.Status, Error: left.Error(), ID: sm.m.ID})
+		c.publishServiceMove(sm.es, sm.to)
+		return cmp.Or(err, left)
+	}
+	for _, s := range sm.there {
+		if s.rel != nil {
+			c.releaseEvent(ctx, s.ss, *s.rel, "Moved here from another project")
+			c.publishRelease(ctx, s.ss, *s.rel)
+		}
+	}
+	c.releaseMoving(sm.m.ID)
+	if err := c.store.FinishEnvironmentMove(ctx, store.FinishEnvironmentMoveParams{
+		Status: string(apitypes.MoveSucceeded), Step: string(apitypes.MoveDone), FinishedAt: new(now()), ID: sm.m.ID,
+	}); err != nil {
+		return err
+	}
+	defer c.afterServiceMove(sm)
+	for i, s := range sm.svcs {
+		n := sm.there[i]
+		c.audit(ctx, System, "service.moved", &sm.es.project, &sm.es.env, s.ss.String(), fmt.Sprintf("moved %s to another project", s.row.Name))
+		c.audit(ctx, System, "service.moved", &sm.to.project, &sm.to.env, n.ss.String(), fmt.Sprintf("%s moved here from another project", n.row.NewName))
+	}
+	return nil
+}
+
+// cleanUp does what is left of a move after its switch, and answers with
+// the first thing that couldn't be done yet. The old containers stay while
+// requests may still go to them.
+func (c *Core) cleanUp(ctx context.Context, rt node.Runtime, sm *serviceMove) error {
+	if err := c.routeMoved(ctx, sm); err != nil {
+		return fmt.Errorf("send requests to the new containers: %w", err)
+	}
+	var left error
+	for i, s := range sm.svcs {
+		left = cmp.Or(left, c.cleanupService(ctx, rt, s, sm.there[i]))
+	}
+	previews, err := previewsLeft(ctx, c.store.Queries, sm.es, serviceIDs(sm.svcs))
+	if err != nil {
+		return cmp.Or(left, err)
+	}
+	for _, pv := range previews {
+		es, err := c.envByID(ctx, pv.EnvironmentID)
+		if err == nil {
+			_, err = c.closePreview(ctx, System, es, pv, pv.PrUpdatedAt, "its services moved to another project, where the next push opens it")
+		}
+		if err != nil {
+			left = cmp.Or(left, fmt.Errorf("close the preview of #%d: %w", pv.Number, err))
+		}
+	}
+	return left
+}
+
+// cleanupService removes what a service that moved left where it was, and
+// has its WAL archived where it is now.
+func (c *Core) cleanupService(ctx context.Context, rt node.Runtime, was, is movingService) error {
+	if is.rel != nil {
+		if err := c.retire(ctx, was.ss, was.rel.ID); err != nil {
+			return fmt.Errorf("remove the old container of %s: %w", was.ss, err)
+		}
+	}
+	if !c.pitr.On(was.ss.svc.ID) {
+		return nil
+	}
+	old := rt.RemoveSidecar(ctx, pitr.ArchiverName(was.ss.public()), c.labels(was.ss, 0))
+	if _, _, err := c.pitr.KeepArchiver(ctx, is.ss.public()); err != nil {
+		return fmt.Errorf("start the WAL archiver of %s: %w", is.ss, err)
+	}
+	if old != nil && !errors.Is(old, node.ErrNotFound) {
+		return fmt.Errorf("remove the old WAL archiver of %s: %w", was.ss, old)
+	}
+	return nil
+}
+
+// afterServiceMove lets go on what waited for the move in either
+// environment, pushes too, and has open pages load them again.
+func (c *Core) afterServiceMove(sm serviceMove) {
+	for _, s := range sm.svcs {
+		c.kickGit(s.ss.svc.ID, false)
+	}
+	c.afterMove(sm.es)
+	c.afterMove(sm.to)
+	c.publishServiceMove(sm.es, sm.to)
+}
+
+// stopServicesThere removes what a move that failed started, so that the
+// old containers may have the volumes again.
+func (c *Core) stopServicesThere(ctx context.Context, p movePart) error {
+	sm, err := c.loadServiceMove(ctx, p)
+	if err != nil {
+		return err
+	}
+	for _, s := range sm.there {
+		if s.rel == nil {
+			continue
+		}
+		if err := c.removeReleaseContainers(ctx, s.ss, s.rel.ID, node.RemoveOptions{}); err != nil {
+			return fmt.Errorf("remove the new container of %s: %w", s.ss.svc.Name, c.nodeErr(sm.m.ToServerID, err))
+		}
+	}
+	return nil
+}
+
+// endServicesBack ends a move that failed, once the services run where they
+// were again.
+func (c *Core) endServicesBack(ctx context.Context, p movePart) error {
+	sm, err := c.loadServiceMove(ctx, p)
+	if err != nil {
+		return err
+	}
+	for i, s := range sm.there {
+		if s.rel == nil {
+			continue
+		}
+		if s.rel.Status != string(apitypes.ReleaseFailed) {
+			c.markFailed(*s.rel, apitypes.CodeDeployFailed, "the move to another project failed; `dock service move --status` says why")
+		}
+		c.freePort(ctx, s.rel.ID)
+		if rel, err := c.store.GetRelease(ctx, s.rel.ID); err == nil {
+			c.publishRelease(ctx, sm.svcs[i].ss, rel)
+		}
+	}
+	c.releaseMoving(sm.m.ID)
+	if err := c.store.FinishEnvironmentMove(ctx, store.FinishEnvironmentMoveParams{
+		Status: string(apitypes.MoveFailed), Step: sm.m.Step, Error: sm.m.Error, FinishedAt: new(now()), ID: sm.m.ID,
+	}); err != nil {
+		return err
+	}
+	defer c.afterServiceMove(sm)
+	names := make([]string, len(sm.svcs))
+	for i, s := range sm.svcs {
+		names[i] = s.row.Name
+	}
+	c.audit(ctx, System, "service.move_failed", &sm.es.project, &sm.es.env, sm.es.String(),
+		fmt.Sprintf("moving %s to another project failed during %s; everything is back as it was", strings.Join(names, ", "), sm.m.Step))
+	return nil
+}
+
+// ServiceMoveStatus is the running or latest move of services out of an
+// environment or into it; not found if there was none. Read scope.
+func (c *Core) ServiceMoveStatus(ctx context.Context, a Actor, ref EnvRef) (apitypes.ServiceMove, error) {
+	es, err := c.envFor(ctx, a, ref, apitypes.ScopeRead, "reading a move")
+	if err != nil {
+		return apitypes.ServiceMove{}, err
+	}
+	m, err := c.store.GetLatestServiceMove(ctx, es.env.ID)
+	if store.IsNotFound(err) {
+		return apitypes.ServiceMove{}, notFound("no service moved between %s and another project", es)
+	}
+	if err != nil {
+		return apitypes.ServiceMove{}, err
+	}
+	return c.toServiceMove(ctx, a, m)
+}
+
+// publishServiceMove has pages of both environments read the move again.
+func (c *Core) publishServiceMove(from, to envScope) {
+	for _, es := range []envScope{from, to} {
+		c.bus.publish(busEvent{orgID: es.project.OrgID, projectID: es.project.ID, envID: es.env.ID, ev: apitypes.Event{
+			Type: apitypes.EventServiceMove, Project: es.project.Name, Environment: es.env.Name,
+		}})
+	}
+}
+
+// publishServiceMoveRow is publishServiceMove for a move's row.
+func (c *Core) publishServiceMoveRow(ctx context.Context, m store.EnvironmentMove) {
+	from, err := c.envByID(ctx, m.EnvironmentID)
+	to, terr := c.envByID(ctx, *m.ToEnvironmentID)
+	if err := errors.Join(err, terr); err != nil {
+		c.log.Warn("publish a move", "move", m.ID, "err", err)
+		return
+	}
+	c.publishServiceMove(from, to)
 }

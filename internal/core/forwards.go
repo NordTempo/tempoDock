@@ -696,7 +696,8 @@ func (c *Core) nothingElseRuns(ctx context.Context, p movePart, src node.Runtime
 }
 
 // leftOnSource lists the containers nothingElseRuns fails for: services'
-// and, unless commands may run, those of a release's commands.
+// and, unless commands may run, those of a release's commands. Those of
+// services that stay, when only p's services move, are none of them.
 func (c *Core) leftOnSource(ctx context.Context, p movePart, src node.Runtime, may mayRun) ([]node.HostContainer, error) {
 	ctrs, err := c.sourceContainers(ctx, p.m.FromServerID, src)
 	if err != nil {
@@ -709,9 +710,12 @@ func (c *Core) leftOnSource(ctx context.Context, p movePart, src node.Runtime, m
 		}
 	}
 	want := node.Labels{ControlPlane: c.install, Project: strconv.FormatInt(p.es.project.ID, 10), Environment: strconv.FormatInt(p.es.env.ID, 10)}
+	stays := func(id string) bool {
+		return p.m.ToEnvironmentID != nil && !slices.ContainsFunc(p.svcs, func(s movingService) bool { return strconv.FormatInt(s.ss.svc.ID, 10) == id })
+	}
 	ended := []node.ContainerState{node.StateExited, node.StateCreated, node.StateDead, node.StateRemoving}
 	return slices.DeleteFunc(ctrs, func(ct node.HostContainer) bool {
-		if slices.Contains(ended, node.ContainerState(ct.State)) || !ct.Managed || !ct.Labels.Matches(want) {
+		if slices.Contains(ended, node.ContainerState(ct.State)) || !ct.Managed || !ct.Labels.Matches(want) || stays(ct.Labels.Service) {
 			return true
 		}
 		if ct.Role == node.RoleJob {
@@ -759,6 +763,12 @@ func (c *Core) awaitCommands(ctx context.Context, parts []movePart, src node.Run
 		all, err := c.store.ListServices(ctx, p.es.env.ID)
 		if err != nil {
 			return err
+		}
+		if p.m.ToEnvironmentID != nil {
+			all = nil
+			for _, s := range p.svcs {
+				all = append(all, s.ss.svc)
+			}
 		}
 		for c.runningRuns(all) > 0 {
 			if time.Now().After(timeout) {

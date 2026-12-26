@@ -33,6 +33,38 @@ func (q *Queries) AddEnvironmentMoveService(ctx context.Context, arg AddEnvironm
 	return err
 }
 
+const addServiceMoveService = `-- name: AddServiceMoveService :exec
+INSERT INTO environment_move_services (move_id, service_id, release_id, stateful, host_port, name, new_name, new_release_id, beside)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type AddServiceMoveServiceParams struct {
+	MoveID       int64
+	ServiceID    int64
+	ReleaseID    *int64
+	Stateful     bool
+	HostPort     int64
+	Name         string
+	NewName      string
+	NewReleaseID *int64
+	Beside       bool
+}
+
+func (q *Queries) AddServiceMoveService(ctx context.Context, arg AddServiceMoveServiceParams) error {
+	_, err := q.db.ExecContext(ctx, addServiceMoveService,
+		arg.MoveID,
+		arg.ServiceID,
+		arg.ReleaseID,
+		arg.Stateful,
+		arg.HostPort,
+		arg.Name,
+		arg.NewName,
+		arg.NewReleaseID,
+		arg.Beside,
+	)
+	return err
+}
+
 const countEnvironmentCloudflareRecords = `-- name: CountEnvironmentCloudflareRecords :one
 SELECT count(*) FROM cloudflare_records
 JOIN domains ON domains.id = cloudflare_records.domain_id
@@ -90,6 +122,51 @@ func (q *Queries) CreateEnvironmentMove(ctx context.Context, arg CreateEnvironme
 		arg.ToServerID,
 		arg.MaxHoldS,
 		arg.DrainID,
+		arg.CreatedBy,
+		arg.StartedAt,
+	)
+	var i EnvironmentMove
+	err := row.Scan(
+		&i.ID,
+		&i.EnvironmentID,
+		&i.FromServerID,
+		&i.ToServerID,
+		&i.Status,
+		&i.Step,
+		&i.DowntimeFrom,
+		&i.DowntimeTo,
+		&i.MaxHoldS,
+		&i.DrainID,
+		&i.Error,
+		&i.Notes,
+		&i.CreatedBy,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.ToEnvironmentID,
+	)
+	return i, err
+}
+
+const createServiceMove = `-- name: CreateServiceMove :one
+INSERT INTO environment_moves (environment_id, to_environment_id, from_server_id, to_server_id, created_by, started_at)
+VALUES (?1, ?2, ?3, ?3, ?4, ?5)
+RETURNING id, environment_id, from_server_id, to_server_id, status, step, downtime_from, downtime_to, max_hold_s, drain_id, error, notes, created_by, started_at, finished_at, to_environment_id
+`
+
+type CreateServiceMoveParams struct {
+	EnvironmentID   int64
+	ToEnvironmentID *int64
+	ServerID        int64
+	CreatedBy       string
+	StartedAt       time.Time
+}
+
+// A move of some of an environment's services to another one.
+func (q *Queries) CreateServiceMove(ctx context.Context, arg CreateServiceMoveParams) (EnvironmentMove, error) {
+	row := q.db.QueryRowContext(ctx, createServiceMove,
+		arg.EnvironmentID,
+		arg.ToEnvironmentID,
+		arg.ServerID,
 		arg.CreatedBy,
 		arg.StartedAt,
 	)
@@ -196,6 +273,37 @@ func (q *Queries) GetLatestEnvironmentMove(ctx context.Context, environmentID in
 	return i, err
 }
 
+const getLatestServiceMove = `-- name: GetLatestServiceMove :one
+SELECT id, environment_id, from_server_id, to_server_id, status, step, downtime_from, downtime_to, max_hold_s, drain_id, error, notes, created_by, started_at, finished_at, to_environment_id FROM environment_moves
+WHERE to_environment_id IS NOT NULL AND (environment_id = +?1 OR to_environment_id = +?1)
+ORDER BY id DESC LIMIT 1
+`
+
+// The latest move of services out of an environment or into it.
+func (q *Queries) GetLatestServiceMove(ctx context.Context, environmentID int64) (EnvironmentMove, error) {
+	row := q.db.QueryRowContext(ctx, getLatestServiceMove, environmentID)
+	var i EnvironmentMove
+	err := row.Scan(
+		&i.ID,
+		&i.EnvironmentID,
+		&i.FromServerID,
+		&i.ToServerID,
+		&i.Status,
+		&i.Step,
+		&i.DowntimeFrom,
+		&i.DowntimeTo,
+		&i.MaxHoldS,
+		&i.DrainID,
+		&i.Error,
+		&i.Notes,
+		&i.CreatedBy,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.ToEnvironmentID,
+	)
+	return i, err
+}
+
 const getOpenEnvironmentMove = `-- name: GetOpenEnvironmentMove :one
 SELECT id, environment_id, from_server_id, to_server_id, status, step, downtime_from, downtime_to, max_hold_s, drain_id, error, notes, created_by, started_at, finished_at, to_environment_id FROM environment_moves
 WHERE (environment_id = +?1 OR to_environment_id = +?1) AND status IN ('running', 'rolling_back')
@@ -228,7 +336,7 @@ func (q *Queries) GetOpenEnvironmentMove(ctx context.Context, environmentID int6
 }
 
 const listEnvironmentMoveServices = `-- name: ListEnvironmentMoveServices :many
-SELECT move_id, service_id, release_id, stateful, host_port, container_id, status, copied_bytes, passes, last_pass_ms, error FROM environment_move_services WHERE move_id = +? ORDER BY stateful DESC, service_id
+SELECT move_id, service_id, release_id, stateful, host_port, container_id, status, copied_bytes, passes, last_pass_ms, error, name, new_name, new_release_id, beside FROM environment_move_services WHERE move_id = +? ORDER BY stateful DESC, service_id
 `
 
 func (q *Queries) ListEnvironmentMoveServices(ctx context.Context, moveID int64) ([]EnvironmentMoveService, error) {
@@ -252,6 +360,10 @@ func (q *Queries) ListEnvironmentMoveServices(ctx context.Context, moveID int64)
 			&i.Passes,
 			&i.LastPassMs,
 			&i.Error,
+			&i.Name,
+			&i.NewName,
+			&i.NewReleaseID,
+			&i.Beside,
 		); err != nil {
 			return nil, err
 		}
@@ -462,6 +574,74 @@ type MoveReleaseServingParams struct {
 func (q *Queries) MoveReleaseServing(ctx context.Context, arg MoveReleaseServingParams) error {
 	_, err := q.db.ExecContext(ctx, moveReleaseServing, arg.HostPort, arg.ContainerID, arg.ID)
 	return err
+}
+
+const moveServiceAlerts = `-- name: MoveServiceAlerts :many
+UPDATE alerts SET project_id = ?1, project = ?2, environment = ?3, service = ?4,
+    title = replace(title, project || '/' || environment || '/' || service, ?2 || '/' || ?3 || '/' || ?4),
+    command = rtrim(replace(replace(replace(command || ' ', '-p ' || project || ' ', '-p ' || ?2 || ' '),
+        '-e ' || environment || ' ', '-e ' || ?3 || ' '), '-s ' || service || ' ', '-s ' || ?4 || ' '))
+WHERE service_id = +?5 AND service != ''
+RETURNING id, "key", kind, severity, title, message, project, environment, service, server, opened_at, updated_at, resolved_at, project_id, service_id, command, target, org_id, muted_by, count, cleared_at
+`
+
+type MoveServiceAlertsParams struct {
+	ProjectID   *int64
+	Project     string
+	Environment string
+	Name        string
+	ServiceID   *int64
+}
+
+func (q *Queries) MoveServiceAlerts(ctx context.Context, arg MoveServiceAlertsParams) ([]Alert, error) {
+	rows, err := q.db.QueryContext(ctx, moveServiceAlerts,
+		arg.ProjectID,
+		arg.Project,
+		arg.Environment,
+		arg.Name,
+		arg.ServiceID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Alert
+	for rows.Next() {
+		var i Alert
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Kind,
+			&i.Severity,
+			&i.Title,
+			&i.Message,
+			&i.Project,
+			&i.Environment,
+			&i.Service,
+			&i.Server,
+			&i.OpenedAt,
+			&i.UpdatedAt,
+			&i.ResolvedAt,
+			&i.ProjectID,
+			&i.ServiceID,
+			&i.Command,
+			&i.Target,
+			&i.OrgID,
+			&i.MutedBy,
+			&i.Count,
+			&i.ClearedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const moveServiceErrorIssues = `-- name: MoveServiceErrorIssues :exec

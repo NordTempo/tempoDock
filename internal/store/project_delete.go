@@ -63,7 +63,7 @@ var projectDeletes = []rowDelete{
 	{"service_jobs", `service_id IN {services}`, ``},
 	{"server_drain_items", `environment_id IN {envs} OR move_id IN {moves}`, ``},
 	{"server_forwards", `service_id IN {services}`, ``},
-	{"environment_move_services", `service_id IN {services} OR move_id IN {moves}`, ``},
+	{"environment_move_services", `service_id IN {services} OR new_release_id IN {releases} OR move_id IN {moves}`, ``},
 	{"environment_moves", `environment_id IN {envs} OR to_environment_id IN {envs}`, ``},
 	{"backup_schedules", `service_id IN {services}`, ``},
 	{"pitr", `service_id IN {services}`, ``},
