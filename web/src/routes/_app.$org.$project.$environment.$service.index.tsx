@@ -1,16 +1,19 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   envPath,
+  findService,
   queries,
   servicePath,
   useIsSharedDatabase,
   useRelease,
   useService,
 } from "../data/queries";
-import type { ServiceRef } from "../data/types";
+import type { ProjectOverview, ServiceRef } from "../data/types";
 import { RestoredFrom } from "../features/backups/Restored";
 import { SharedProjects } from "../features/databases/SharedProjects";
 import { OverviewSignals } from "../features/monitor/OverviewSignals";
+import { monitorRange, plans, shownRange } from "../features/monitor/range";
 import { failedNews } from "../features/overview/pipeline";
 import { NeedsAttention } from "../features/service/Attention";
 import { FailedDeploy } from "../features/service/FailedDeploy";
@@ -35,15 +38,37 @@ import { inFlight } from "../ui/status";
 // releases (all of them on Releases). Connecting from your machine is in
 // the header's "···" menu. The connections load first, so they don't push
 // the rest down later; someone who can't read them gets the page without.
+// The signals are asked for meanwhile, once it opens: not for a link the
+// mouse only passes, as their history is large.
 export const Route = createFileRoute(
   "/_app/$org/$project/$environment/$service/",
 )({
-  loader: ({ context: { queryClient }, params }) =>
-    queryClient.prefetchQuery(
-      queries.serviceLinks(envPath(servicePath(params))),
-    ),
+  loader: ({ context: { queryClient }, params, preload }) => {
+    const ref = servicePath(params);
+    if (!preload)
+      void queryClient.ensureQueryData(queries.overview(ref.project)).then(
+        (overview) => prefetchSignals(queryClient, ref, overview),
+        () => {},
+      );
+    return queryClient.prefetchQuery(queries.serviceLinks(envPath(ref)));
+  },
   component: ServiceOverview,
 });
+
+/** Asks for what OverviewSignals reads, by the same keys. */
+function prefetchSignals(
+  queryClient: QueryClient,
+  ref: ServiceRef,
+  overview: ProjectOverview,
+) {
+  const service = findService(overview, ref);
+  if (!service?.active_release) return;
+  const plan = plans[shownRange(monitorRange.get(), false)];
+  void queryClient.prefetchQuery(queries.serviceStats(ref, plan.stats));
+  if (service.domains.length === 0) return;
+  void queryClient.prefetchQuery(queries.serviceTraffic(ref, plan.traffic));
+  void queryClient.prefetchQuery(queries.serviceTraffic(ref, "24h"));
+}
 
 function ServiceOverview() {
   const ref = servicePath(Route.useParams());
