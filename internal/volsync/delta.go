@@ -1,0 +1,264 @@
+//go:build linux
+
+package volsync
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"hash/crc32"
+	"io"
+	"os"
+	"syscall"
+)
+
+const (
+	// takesBlocks is the root's link in the list of a target that answers
+	// opAsk. A dock-sync without deltas ignores a directory's link.
+	takesBlocks = "blocks"
+	blockSize   = 8 << 10
+	// minPatch is the smallest file, on both sides, that goes as a patch.
+	minPatch = 128 << 10
+	// flushEvery is how much of a file a side reads before it passes on
+	// what it found, so that both sides work at once.
+	flushEvery = 8 << 20
+)
+
+var castagnoli = crc32.MakeTable(crc32.Castagnoli)
+
+// blockSum tells blocks apart quickly. It proves nothing: a patched file
+// still has to match its SHA-256.
+func blockSum(b []byte) uint64 {
+	return uint64(crc32.ChecksumIEEE(b))<<32 | uint64(crc32.Checksum(b, castagnoli))
+}
+
+// patchable reports whether e can go as a patch of te. A file with more
+// names goes whole: a patch would reach the target's other names.
+func (s *sender) patchable(e entry, te *entry) bool {
+	return s.blocks && te != nil && te.typ == typeFile && e.nlink == 1 && te.nlink == 1 && min(e.size, te.size) >= minPatch
+}
+
+// patches sends the files asked about during the walk, then whole the ones
+// that came out wrong on the target.
+func (s *sender) patches(out io.Writer) error {
+	if len(s.asked) == 0 {
+		return nil
+	}
+	s.w.byte(opSums)
+	if s.w.compress(out); s.w.err != nil {
+		return s.w.err
+	}
+	for _, rel := range s.asked {
+		if err := s.patch(rel); err != nil {
+			return err
+		}
+	}
+	s.w.byte(opWrong)
+	if err := s.w.flush(); err != nil {
+		return err
+	}
+	wrong := s.in.uint()
+	for ; wrong > 0 && s.in.err == nil; wrong-- {
+		if rel := s.in.string(); s.in.err == nil {
+			if err := s.file(rel, true); err != nil {
+				return err
+			}
+		}
+	}
+	return s.answered()
+}
+
+func (s *sender) answered() error {
+	if s.in.err != nil {
+		return fmt.Errorf("the target stopped answering: %w", s.in.err)
+	}
+	return nil
+}
+
+func (s *sender) patch(rel string) error {
+	s.had = s.in.int()
+	if err := s.answered(); err != nil {
+		return err
+	}
+	if err := s.content(opPatch, rel, true, s.changed); err != nil {
+		return err
+	}
+	for ; s.had > 0 && s.in.err == nil; s.had -= blockSize {
+		s.in.sum()
+	}
+	return s.answered()
+}
+
+// changed sends the blocks of b, the next part of a file, that the target
+// lacks, and counts the others in kept.
+func (s *sender) changed(b []byte) {
+	s.unflushed += len(b)
+	lacks := b[:0]
+	for len(b) > 0 {
+		block := b[:min(blockSize, len(b))]
+		b = b[len(block):]
+		if s.same(block) {
+			s.run(lacks)
+			lacks = b[:0]
+			s.kept += int64(len(block))
+		} else {
+			lacks = lacks[:len(lacks)+len(block)]
+		}
+	}
+	s.run(lacks)
+	if s.unflushed >= flushEvery {
+		s.unflushed = 0
+		s.keep()
+		_ = s.w.flush()
+	}
+}
+
+func (s *sender) same(block []byte) bool {
+	had := min(s.had, blockSize)
+	if had <= 0 {
+		return false
+	}
+	s.had -= had
+	return s.in.sum() == blockSum(block) && had == int64(len(block))
+}
+
+func (s *sender) run(b []byte) {
+	if len(b) > 0 {
+		s.keep()
+		s.w.uint(uint64(len(b)) << 1)
+		s.w.raw(b)
+		s.rep.Bytes += int64(len(b))
+	}
+}
+
+func (s *sender) keep() {
+	if s.kept > 0 {
+		s.w.uint(uint64(s.kept)<<1 | 1)
+		s.kept = 0
+	}
+}
+
+func (r *reader) sum() uint64 {
+	var b [8]byte
+	if r.err == nil {
+		_, err := io.ReadFull(r.r, b[:])
+		r.fail(err)
+	}
+	return binary.BigEndian.Uint64(b[:])
+}
+
+// sums answers opSums: each asked file's size and block sums. What can't
+// be read counts as zeros, which the SHA-256 of the patched file catches.
+func (a *applier) sums() {
+	defer close(a.summed)
+	buf := make([]byte, chunkSize)
+	var sum [8]byte
+	for _, rel := range a.asked {
+		f, size := a.openAsked(rel)
+		a.w.int(size)
+		for at := int64(0); at < size && a.w.err == nil; {
+			b := buf[:min(size-at, chunkSize)]
+			if _, err := f.ReadAt(b, at); err != nil {
+				clear(b)
+			}
+			at += int64(len(b))
+			for len(b) > 0 {
+				n := min(blockSize, len(b))
+				binary.BigEndian.PutUint64(sum[:], blockSum(b[:n]))
+				a.w.raw(sum[:])
+				b = b[n:]
+			}
+			if at%flushEvery == 0 {
+				_ = a.w.flush()
+			}
+		}
+		_ = f.Close()
+		_ = a.w.flush()
+	}
+}
+
+func (a *applier) openAsked(rel string) (*os.File, int64) {
+	p, err := safePath(a.root, rel)
+	if err != nil {
+		return nil, 0
+	}
+	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, 0
+	}
+	if st, err := f.Stat(); err == nil && st.Mode().IsRegular() {
+		return f, st.Size()
+	}
+	return f, 0
+}
+
+// patch writes the blocks that changed into a file in place. A file that
+// doesn't match its SHA-256 after that is listed by listWrong.
+func (a *applier) patch(rel string) error {
+	p, err := safePath(a.root, rel)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(p, os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	var size int64
+	for {
+		v := a.r.uint()
+		if a.r.err != nil {
+			return a.r.err
+		}
+		if v == 0 {
+			break
+		}
+		n := int64(v >> 1)
+		if v&1 == 1 {
+			if _, err := io.CopyBuffer(h, io.NewSectionReader(f, size, n), a.buf); err != nil {
+				return err
+			}
+		} else {
+			b, err := a.chunk(v >> 1)
+			if err != nil {
+				return err
+			}
+			h.Write(b)
+			if _, err := f.WriteAt(b, size); err != nil {
+				return err
+			}
+			a.rep.Bytes += n
+		}
+		size += n
+	}
+	t, err := a.tail(h)
+	if err != nil {
+		return err
+	}
+	a.rep.Changed++
+	if !t.intact {
+		a.wrong = append(a.wrong, rel)
+		return setTime(p, 0)
+	}
+	if err := f.Truncate(size); err != nil {
+		return err
+	}
+	return errors.Join(t.apply(f), a.stamp(p, t))
+}
+
+// listWrong answers opWrong with the files whose patch failed, which the
+// source then sends whole.
+func (a *applier) listWrong() error {
+	if a.summed == nil {
+		return errors.New("a question out of order in the stream: it is damaged")
+	}
+	<-a.summed
+	a.w.uint(uint64(len(a.wrong)))
+	for _, rel := range a.wrong {
+		a.w.string(rel)
+	}
+	a.wrong = nil
+	return a.w.flush()
+}

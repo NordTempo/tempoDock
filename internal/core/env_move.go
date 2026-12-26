@@ -1012,28 +1012,6 @@ func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentM
 	return rep, nil
 }
 
-func (c *Core) syncSnapshots(ctx context.Context, es envScope, m store.EnvironmentMove, src, dst node.Runtime, svcs []movingService) error {
-	snaps, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: m.FromServerID})
-	if err != nil || len(snaps) == 0 {
-		return err
-	}
-	vol := c.snapshotVolume()
-	if err := dst.EnsureVolume(ctx, vol, node.Labels{ControlPlane: c.install}); err != nil {
-		return fmt.Errorf("create the snapshot volume on the target: %w", c.nodeErr(m.ToServerID, err))
-	}
-	for _, sn := range snaps {
-		i := slices.IndexFunc(svcs, func(s movingService) bool { return s.ss.svc.ID == sn.ServiceID })
-		if i < 0 {
-			continue
-		}
-		root := fmt.Sprintf("%s/%d", syncVolRoot, sn.ID)
-		if _, err := c.syncVolume(ctx, svcs[i].ss, m, src, dst, vol, root, syncFinal); err != nil {
-			return fmt.Errorf("copy snapshot %d of %s: %w", sn.ID, svcs[i].ss.svc.Name, err)
-		}
-	}
-	return nil
-}
-
 // holdPart starts the hold of an environment's requests.
 func (c *Core) holdPart(ctx context.Context, p *movePart) error {
 	m := p.m
@@ -1099,6 +1077,9 @@ func (c *Core) copyPart(ctx context.Context, p *movePart) error {
 	if err != nil {
 		return err
 	}
+	budget := time.Duration(m.MaxHoldS) * c.moves.holdUnit
+	inBudget, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	var wg sync.WaitGroup
 	errs := make([]error, len(svcs))
 	for i := range svcs {
@@ -1109,8 +1090,11 @@ func (c *Core) copyPart(ctx context.Context, p *movePart) error {
 		goErr(&wg, c.log, "copying a moving service's volumes", &errs[i], func() error {
 			for _, v := range s.vols {
 				for _, mode := range []syncMode{syncFinal, syncCheck} {
-					rep, err := c.syncVolume(ctx, s.ss, m, src, dst, v.DockerName, syncVolRoot, mode)
+					rep, err := c.syncVolume(inBudget, s.ss, m, src, dst, v.DockerName, syncVolRoot, mode)
 					s.row.CopiedBytes += rep.bytes
+					if err != nil && ctx.Err() == nil && inBudget.Err() != nil {
+						err = fmt.Errorf("the final copy didn't end within the %s the hold may take: more changed when the service stopped than while it ran; move at a quieter time, or allow a longer hold (--max-hold)", budget)
+					}
 					if err != nil {
 						c.setMoveService(ctx, es, m, s, "failed", "", s.row.CopiedBytes, err.Error())
 						return fmt.Errorf("copy %s's volume %s: %w", s.ss.svc.Name, v.Name, err)

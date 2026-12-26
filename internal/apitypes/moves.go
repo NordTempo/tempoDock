@@ -41,7 +41,8 @@ type MoveEnvironmentRequest struct {
 	// MaxHold is the longest the hold may take, in seconds (default
 	// DefaultMaxHold): the copy's live passes go on until the last one
 	// says the final copy fits, and the move fails without stopping
-	// anything if it never does.
+	// anything if it never does. A final copy that takes longer all the
+	// same is ended, and the move rolls back.
 	MaxHold int `json:"max_hold,omitempty" minimum:"0" maximum:"600"`
 	// OverMemory moves the environment even when less than a fifth of the
 	// target's memory would stay free.

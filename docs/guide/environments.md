@@ -81,12 +81,15 @@ memory has to stay free, counted [as when placing](servers.md);
 
 Requests wait during the hold instead of failing. `--max-hold` (default
 30 s, 5 to 600) bounds it: a move whose final copy would not fit fails
-during sync, before anything stopped. A pass sends a changed file whole,
-so the hold grows with the files written during the move, not with the
-volume: a settled 400 MB Postgres taking writes to a small table held
-requests for about 4 s on e2e servers, a freshly loaded one (autovacuum
-rewriting its new 400 MB table) for 13 s. A failure before the switch rolls
-back: the environment stays where it was, its data untouched. After the
+during sync, before anything stopped, and a final copy that takes longer
+than that after all ends there. A pass reads a changed file whole on both
+servers but sends only its changed 8 KB blocks, compressed, so the hold
+grows with what was written since the last pass, not with the volume: the
+last pass of a 1 GB Postgres taking 20 writes a second sent 4 MB. What a
+database keeps in memory until it stops counts too: a Postgres under heavy
+writes has up to its `shared_buffers` left to write then. Files under
+128 KB, new files and files with hard links go whole. A failure before the
+switch rolls back: the environment stays where it was, its data untouched. After the
 switch the source keeps forwarding the services' domains to the target
 until the source server is removed, so DNS can catch up; Cloudflare
 domains follow by themselves, and the move lists the DNS records to

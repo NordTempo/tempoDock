@@ -120,3 +120,33 @@ moving. Two ways out, neither built:
   (the archiving of ADR 0093's point-in-time recovery), then a hold just
   long enough to replay the tail. It is the escape hatch "Why this
   shape" names, and the better path for Postgres.
+
+## Amendment (2026-12-26): changed blocks
+
+dock-sync has the block-level deltas named above.
+
+- **Who hashes, and when.** A pass walks as before. Instead of sending a
+  changed file of 128 KB or more that the target has too, the source asks
+  for its sums. After the walk the target reads those files and answers
+  with a 64-bit sum of each 8 KB block, while the source reads its own and
+  sends the blocks that differ. Both sides read at once, so the hold pays
+  for the slower of the two. Sums aren't kept from the live passes: the
+  source has to read its changed files in the hold in any case.
+- **In place.** The target writes the blocks into its file and reads the
+  rest back for the SHA-256 of the whole file. A copy beside it would
+  write the whole file in the hold and need its size in free space. The
+  target is no truth until the switch, and a pass that ends halfway leaves
+  a modification time that isn't the source's, so the next one sees it.
+- **A wrong result.** The sums (two CRC-32s) only choose blocks. A patched
+  file that misses its SHA-256 goes whole in the same pass.
+- **Compression.** From the sums on, the source's stream is deflated at
+  the fastest level: a fifth of the bytes for that Postgres. It costs time
+  only when a large file changed all over and the link is faster than
+  about 1 Gbit/s.
+- **Versions.** The target's list says it answers questions about blocks.
+  Without that the source sends whole files, so any mix of versions works
+  and the node protocol stays as it is.
+- **The budget ends the final copy.** Whole files made the live passes
+  slower than the final one. Now they can be faster: a Postgres writes its
+  dirty buffers when it stops. So the final copy ends at `max_hold`, and
+  the move rolls back.
