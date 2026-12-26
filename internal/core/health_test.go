@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -69,40 +70,61 @@ func (h *harness) healthSettled() {
 	})
 }
 
-// A container that turns healthy while its deploy reads its health stays
-// healthy: Docker tells of a change once.
+// A container whose health changes while its deploy reads it keeps the
+// change, with its alert: Docker tells of it once.
 func TestDeployKeepsAHealthChangeItDidNotRead(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t)
-	read, goOn := make(chan struct{}), make(chan struct{})
-	resume := sync.OnceFunc(func() { close(goOn) })
-	t.Cleanup(resume)
-	var once sync.Once
-	h.opts.Runtime = inspectRuntime{h.rt, func(ctx context.Context, id string) (node.Container, error) {
-		ct, err := h.rt.Inspect(ctx, id)
-		if rel, relErr := h.opts.Store.GetActiveRelease(ctx, 1); relErr == nil && rel.ContainerID == id {
-			once.Do(func() { close(read); <-goOn })
+	deploy := func(t *testing.T, reads, then string) (h *harness, resume func()) {
+		h = newHarness(t)
+		read, goOn := make(chan struct{}), make(chan struct{})
+		letGo := sync.OnceFunc(func() { close(goOn) })
+		t.Cleanup(letGo)
+		var held atomic.Bool
+		h.opts.Runtime = inspectRuntime{h.rt, func(ctx context.Context, id string) (node.Container, error) {
+			ct, err := h.rt.Inspect(ctx, id)
+			if rel, relErr := h.opts.Store.GetActiveRelease(ctx, 1); relErr == nil && rel.ContainerID == id && held.CompareAndSwap(false, true) {
+				ct.Health = reads
+				close(read)
+				<-goOn
+			}
+			return ct, err
+		}}
+		h.restart()
+		web := h.service("web", apitypes.CreateServiceRequest{Port: 3000, HealthCheckPath: "/healthz"})
+		h.deploy(web, "nginx:1")
+		select {
+		case <-read:
+		case <-time.After(waitLimit):
+			t.Fatal("the deploy never read its container's health")
 		}
-		return ct, err
-	}}
-	h.restart()
-	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000, HealthCheckPath: "/healthz"})
-	h.deploy(web, "nginx:1")
-	select {
-	case <-read:
-	case <-time.After(waitLimit):
-		t.Fatal("the deploy never read its container's health")
+		h.rt.SetHealth(h.ctrID(web, 1), then, "")
+		return h, func() {
+			letGo()
+			h.until("the deploy to end", func() bool {
+				rel, err := h.c.GetRelease(h.ctx, testSystem, web, 1)
+				return err == nil && slices.ContainsFunc(rel.Events, func(e apitypes.ReleaseEvent) bool { return e.Message == "Release 1 is live" })
+			})
+		}
 	}
-	h.rt.SetHealth(h.ctrID(web, 1), node.HealthHealthy, "")
-	h.until("the healthy event", func() bool { return h.healthOf(1).Health == apitypes.HealthHealthy })
-	resume()
-	h.until("the deploy to end", func() bool {
-		rel, err := h.c.GetRelease(h.ctx, testSystem, web, 1)
-		return err == nil && slices.ContainsFunc(rel.Events, func(e apitypes.ReleaseEvent) bool { return e.Message == "Release 1 is live" })
+	t.Run("healthy", func(t *testing.T) {
+		t.Parallel()
+		h, resume := deploy(t, node.HealthStarting, node.HealthHealthy)
+		h.until("the healthy event", func() bool { return h.healthOf(1).Health == apitypes.HealthHealthy })
+		resume()
+		if got := h.healthOf(1).Health; got != apitypes.HealthHealthy {
+			t.Errorf("health after the deploy = %q, want healthy", got)
+		}
 	})
-	if got := h.healthOf(1).Health; got != apitypes.HealthHealthy {
-		t.Errorf("health after the deploy = %q, want healthy", got)
-	}
+	t.Run("unhealthy", func(t *testing.T) {
+		t.Parallel()
+		h, resume := deploy(t, node.HealthHealthy, node.HealthUnhealthy)
+		h.openAlert(healthAlertKey(1), true)
+		h.healthSettled()
+		resume()
+		if _, open := h.c.alerting.Open(healthAlertKey(1)); !open {
+			t.Error("the deploy resolved the alert, though no check passed since")
+		}
+	})
 }
 
 // deployHealthy deploys ref and has its container report healthy, once the
