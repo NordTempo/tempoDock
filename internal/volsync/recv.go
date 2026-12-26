@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path"
@@ -25,10 +26,32 @@ import (
 // counts at the end must match what it applied: a stream cut short, or
 // a file whose bytes don't match their hash, is an error.
 func Recv(root string, ops io.Reader, manifest io.Writer) (Report, error) {
+	return recv(root, ops, manifest, fileSystem{
+		syncfs:     func(dir *os.File) error { return unix.Syncfs(int(dir.Fd())) },
+		exactTimes: func(dir *os.File) bool { return exactTimes(dir, unix.Fstat) },
+	})
+}
+
+// fileSystem is what patches need of the target's: a flush, and whether it
+// keeps times to the nanosecond.
+type fileSystem struct {
+	syncfs     func(dir *os.File) error
+	exactTimes func(dir *os.File) bool
+}
+
+func recv(root string, ops io.Reader, manifest io.Writer, fs fileSystem) (Report, error) {
+	dir, err := os.Open(root)
+	if err != nil {
+		return Report{}, err
+	}
+	defer func() { _ = dir.Close() }()
 	w := newWriter(manifest)
 	var n uint64
-	err := walk(root, func(e entry) error {
+	err = walk(root, func(e entry) error {
 		n++
+		if e.path == "" && fs.exactTimes(dir) {
+			e.link = takesBlocks
+		}
 		w.entry(e)
 		return w.err
 	})
@@ -40,7 +63,7 @@ func Recv(root string, ops io.Reader, manifest io.Writer) (Report, error) {
 	if err := w.flush(); err != nil {
 		return Report{}, fmt.Errorf("send the list: %w", err)
 	}
-	a := &applier{root: root, r: newReader(ops), dirTimes: map[string]int64{}}
+	a := &applier{root: root, r: newReader(ops), w: w, flush: func() error { return fs.syncfs(dir) }, buf: make([]byte, chunkSize), dirTimes: map[string]int64{}}
 	if err := a.run(); err != nil {
 		return a.rep, err
 	}
@@ -54,6 +77,24 @@ type applier struct {
 	dirTimes map[string]int64
 	tmp      int
 	rep      Report
+	buf      []byte
+
+	// Patches (delta.go): where answers go, the files asked about, closed
+	// once their sums are sent, and the files whose patch failed.
+	w      *writer
+	asked  []string
+	summed chan struct{}
+	wrong  []string
+
+	// flush puts the file system on disk, with the errors since the pass
+	// began. times are the patched files', set after the last flush.
+	flush func() error
+	times []fileTime
+}
+
+type fileTime struct {
+	path  string
+	mtime int64
 }
 
 func (a *applier) run() error {
@@ -74,6 +115,20 @@ func (a *applier) run() error {
 			}
 		case opFile:
 			err = a.file(a.r.string())
+		case opAsk:
+			a.asked = append(a.asked, a.r.string())
+		case opSums:
+			if a.summed != nil {
+				return errors.New("sums asked for twice in the stream: it is damaged")
+			}
+			a.summed = make(chan struct{})
+			go a.sums()
+			a.r.decompress()
+			err = a.markAsked()
+		case opPatch:
+			err = a.patch(a.r.string())
+		case opWrong:
+			err = a.listWrong()
 		case opSymlink:
 			p, target := a.r.string(), a.r.string()
 			uid, gid := int(a.r.uint()), int(a.r.uint())
@@ -137,15 +192,31 @@ func (a *applier) finish() error {
 			return err
 		}
 	}
-	f, err := os.Open(a.root)
-	if err != nil {
+	if err := a.toDisk(); err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
-	if err := unix.Syncfs(int(f.Fd())); err != nil {
-		return fmt.Errorf("flush %s to disk: %w", a.root, err)
+	for _, t := range a.times {
+		if err := setTime(t.path, t.mtime); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// toDisk flushes. After a flush that fails the page cache may show blocks
+// the disk doesn't have, which a patch would keep, and nothing says in which
+// files: all get the time distrusted.
+func (a *applier) toDisk() error {
+	err := a.flush()
+	if err == nil {
+		return nil
+	}
+	return errors.Join(fmt.Errorf("flush %s to disk: %w", a.root, err), walk(a.root, func(e entry) error {
+		if e.typ != typeFile {
+			return nil
+		}
+		return setTime(filepath.Join(a.root, e.path), distrusted)
+	}))
 }
 
 func boolInt(b bool) int {
@@ -255,8 +326,6 @@ func (a *applier) file(rel string) error {
 		}
 	}()
 	h := sha256.New()
-	var n int64
-	var buf []byte
 	for {
 		size := a.r.uint()
 		if a.r.err != nil {
@@ -265,43 +334,24 @@ func (a *applier) file(rel string) error {
 		if size == 0 {
 			break
 		}
-		if size > chunkSize {
-			return fmt.Errorf("a chunk of %d bytes in the stream: it is damaged", size)
-		}
-		if cap(buf) < int(size) {
-			buf = make([]byte, chunkSize)
-		}
-		b := buf[:size]
-		if _, err := io.ReadFull(a.r.r, b); err != nil {
-			a.r.fail(err)
-			return a.r.err
+		b, err := a.chunk(size)
+		if err != nil {
+			return err
 		}
 		h.Write(b)
 		if _, err := f.Write(b); err != nil {
 			return err
 		}
-		n += int64(size)
+		a.rep.Bytes += int64(size)
 	}
-	sum := make([]byte, sha256.Size)
-	if _, err := io.ReadFull(a.r.r, sum); err != nil {
-		a.r.fail(err)
-		return a.r.err
-	}
-	if !bytes.Equal(sum, h.Sum(nil)) {
-		return fmt.Errorf("%s arrived damaged: its SHA-256 doesn't match the source's", p)
-	}
-	mode, uid, gid, mtime := uint32(a.r.uint()), int(a.r.uint()), int(a.r.uint()), a.r.int()
-	racy := a.r.byte()
-	if a.r.err != nil {
-		return a.r.err
-	}
-	if err := f.Chown(uid, gid); err != nil {
+	t, err := a.tail(h)
+	if err != nil {
 		return err
 	}
-	if err := syscall.Fchmod(int(f.Fd()), mode); err != nil {
-		return &os.PathError{Op: "chmod", Path: tmp, Err: err}
+	if !t.intact {
+		return fmt.Errorf("%s arrived damaged: its SHA-256 doesn't match the source's", p)
 	}
-	if err := f.Close(); err != nil {
+	if err := errors.Join(t.apply(f), f.Close()); err != nil {
 		return err
 	}
 	if st, err := lstat(p); err == nil && st.Mode&syscall.S_IFMT == syscall.S_IFDIR {
@@ -313,16 +363,59 @@ func (a *applier) file(rel string) error {
 		return err
 	}
 	done = true
-	if racy != 0 {
-		mtime = 0
-		a.rep.Racy++
+	a.rep.Changed++
+	return setTime(p, a.mtime(t))
+}
+
+// chunk reads the next size bytes of a file, valid until the next one.
+func (a *applier) chunk(size uint64) ([]byte, error) {
+	if size > chunkSize {
+		return nil, fmt.Errorf("a chunk of %d bytes in the stream: it is damaged", size)
 	}
-	if err := setTime(p, mtime); err != nil {
+	b := a.buf[:size]
+	_, err := io.ReadFull(a.r.r, b)
+	a.r.fail(err)
+	return b, a.r.err
+}
+
+// fileTail is what follows a file's bytes; intact is whether they match
+// the SHA-256 in it.
+type fileTail struct {
+	intact   bool
+	mode     uint32
+	uid, gid int
+	mtime    int64
+	racy     bool
+}
+
+func (a *applier) tail(h hash.Hash) (fileTail, error) {
+	sum := make([]byte, sha256.Size)
+	if a.r.err == nil {
+		_, err := io.ReadFull(a.r.r, sum)
+		a.r.fail(err)
+	}
+	t := fileTail{intact: bytes.Equal(sum, h.Sum(nil)), mode: uint32(a.r.uint()), uid: int(a.r.uint()), gid: int(a.r.uint()), mtime: a.r.int(), racy: a.r.byte() != 0}
+	return t, a.r.err
+}
+
+func (t fileTail) apply(f *os.File) error {
+	if err := f.Chown(t.uid, t.gid); err != nil {
 		return err
 	}
-	a.rep.Changed++
-	a.rep.Bytes += n
+	if err := syscall.Fchmod(int(f.Fd()), t.mode); err != nil {
+		return &os.PathError{Op: "chmod", Path: f.Name(), Err: err}
+	}
 	return nil
+}
+
+// mtime is the time a file gets: 0 for a racy one, so that the next pass
+// sends it again.
+func (a *applier) mtime(t fileTail) int64 {
+	if t.racy {
+		a.rep.Racy++
+		return 0
+	}
+	return t.mtime
 }
 
 func (a *applier) createTemp(dir string) (*os.File, string, error) {
@@ -390,8 +483,8 @@ func (a *applier) node(rel string, mode uint32, rdev uint64, uid, gid int, mtime
 }
 
 func setTime(p string, mtime int64) error {
-	ts := syscall.NsecToTimespec(mtime)
-	if err := syscall.UtimesNano(p, []syscall.Timespec{ts, ts}); err != nil {
+	ts := unix.NsecToTimespec(mtime)
+	if err := unix.UtimesNanoAt(unix.AT_FDCWD, p, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		return &os.PathError{Op: "utimes", Path: p, Err: err}
 	}
 	return nil

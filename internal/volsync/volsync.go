@@ -17,20 +17,31 @@
 // target or device differ, plus deletions. Every file's bytes carry a
 // SHA-256 that the receiver checks.
 //
+// A large file the target has already goes as a patch (delta.go): after
+// the walk the target answers with a sum of each of its blocks, and the
+// source sends the blocks that differ, compressed, which the target writes
+// in place.
+// The SHA-256 is still of the whole file, read back on the target; one
+// that doesn't match goes whole at the end of the pass. The list says that
+// its target can do this, so either side may be a dock-sync that can't.
+//
 // Passes run while the source changes (Live). A file read while it was
 // being written, or modified so recently that a write in the same clock
 // tick wouldn't change its time (the "racy" case), gets modification time
 // 0 on the target, so the next pass sends it again. The last pass runs
 // with the source's writer stopped, so it is exact; a Check pass after it
-// compares without changing anything and must find nothing.
+// compares the same way, by size, time, mode, owner and links and never by
+// bytes, changes nothing and must find nothing.
 //
 // Not copied: sockets (ephemeral), extended attributes and ACLs, holes in
-// sparse files (they arrive filled), access times. Symlinks keep their
+// sparse files (they arrive filled), access times. A patched file keeps
+// the attributes and ACLs the target's copy had. Symlinks keep their
 // target and owner, not their own times.
 package volsync
 
 import (
 	"bufio"
+	"compress/flate"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -59,6 +70,10 @@ const (
 	opHardlink  = 'h'
 	opNode      = 'n'
 	opMeta      = 'm'
+	opAsk       = 'a'
+	opSums      = 's'
+	opPatch     = 'p'
+	opWrong     = 'w'
 	opEnd       = 'E'
 	chunkSize   = 128 << 10
 	maxPathSize = 64 << 10
@@ -185,6 +200,7 @@ func readNames(dir string) ([]string, error) {
 
 type writer struct {
 	w   *bufio.Writer
+	z   *flate.Writer
 	buf [binary.MaxVarintLen64]byte
 	err error
 }
@@ -211,6 +227,10 @@ func (w *writer) int(v int64) {
 
 func (w *writer) bytes(b []byte) {
 	w.uint(uint64(len(b)))
+	w.raw(b)
+}
+
+func (w *writer) raw(b []byte) {
 	if w.err == nil {
 		_, w.err = w.w.Write(b)
 	}
@@ -222,7 +242,19 @@ func (w *writer) flush() error {
 	if w.err == nil {
 		w.err = w.w.Flush()
 	}
+	if w.err == nil && w.z != nil {
+		w.err = w.z.Flush()
+	}
 	return w.err
+}
+
+// compress flushes, and compresses everything written after it. The other
+// side's reader calls decompress at the same place in the stream.
+func (w *writer) compress(out io.Writer) {
+	if w.flush() == nil {
+		w.z, w.err = flate.NewWriter(out, flate.BestSpeed)
+		w.w.Reset(w.z)
+	}
 }
 
 func (w *writer) entry(e entry) {
@@ -289,6 +321,8 @@ func (r *reader) string() string {
 	r.fail(err)
 	return string(b)
 }
+
+func (r *reader) decompress() { r.r = bufio.NewReaderSize(flate.NewReader(r.r), 256<<10) }
 
 func (r *reader) fail(err error) {
 	if err != nil && r.err == nil {

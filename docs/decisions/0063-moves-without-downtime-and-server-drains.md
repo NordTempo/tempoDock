@@ -36,7 +36,7 @@ move are refused. Removing a server after a move failed on foreign keys
 | Sync | Volumes copy while their services run, in passes: each sends only what differs. Passes repeat until one takes at most 2 s, stops getting quicker (more than 90% of the one before), or six ran. The last one predicts the final copy. A service stopped on purpose gets one exact pass. The environment's snapshots copy here too (one exact pass each) |
 | Budget | `max_hold` per move, default 30 s (5 to 600). If the predicted final copies of all services together exceed half of it, the move fails during sync, before anything stopped: "move at a quieter time, or allow a longer hold" |
 | The fence | stop: new commands are refused (deploys wait, below), running ones end first (up to 5 min), Caddy holds the environment's requests, and every container of it stops cleanly on the source, stateless services first so no request is in flight when the databases stop (each group side by side, and under Docker's init, so an app that would be PID 1 gets the SIGTERM instead of waiting out the 30 s stop timeout). What else still runs of it ends in prepare, before the hold: a replaced release finishes its requests, and one that failed or was stopped but kept running is stopped. A move that finds something it can't stop fails there, saying what, before it stops any of that. A command's container that is still there 30 s after its run ended fails the move before the hold; a node below protocol 45 can't list these, so there only services' containers are checked. After this nothing can write to the source volumes: the only processes that could are stopped, which stop checks |
-| Final copy | copy: one exact pass per volume, then a check pass that compares without changing anything and must find no difference, or the move rolls back |
+| Final copy | copy: one exact pass per volume, then a check pass that compares every entry's type, size, time, mode, owner and links without changing anything and must find no difference, or the move rolls back. It reads no file: the bytes are checked by each file's SHA-256 as it arrives |
 | Hold | Routes of a held service (and every forwarded one) get `Route.Hold`: Caddy's `try_duration` (60 s) and `try_interval` (250 ms), so a refused connection is tried again instead of answering 502. Dial failures are always retried, POSTs included. Caddy's retries end at any reload of its config (a deploy on the same server), each with a 502, so once a service with domains stopped, the source listens on its port itself and its connections wait in the control plane for the end of the hold (at most 60 s), then go to the active container: a connection Caddy made survives a reload. The switch turns that listener into the forward; a rollback closes it before the containers start again. A forward's connections wait for a hold of its service too, so moving back to a server that forwards the service holds its requests there as well |
 | Forwarding | At the switch each service with domains keeps its old host port on the source as a `server_forwards` row. The source listens there (`node.Proxy.Forward`) from the hold on, and its Caddy keeps routing the service's domains to that port; each connection is piped to the service's active container wherever it is now (`node.Containers.Dial`). The source's held requests go through the forward, and so do the stragglers: DNS caches, records Dock doesn't manage, Cloudflare catching up. Forwards last until the server is removed or the environment moves back to it |
 | Copy tool | `dock-sync`, a small static binary dock embeds next to dock-probe and bind-mounts into the two job containers of a pass (`JobSpec.Sync`). `recv` on the target lists its tree, then applies what `send` on the source sends back; the control plane pipes each one's output into the other's input over the existing job streams |
@@ -66,7 +66,7 @@ about a thousand lines of Go with no dependency beyond x/sys, ships inside
 dock like the probe, works
 with the job streams the node link has, and adds what rsync's quick check
 lacks for live passes: the racy-file rule, a hash per file and a check
-pass.
+pass (of the entries, not the bytes).
 
 **Hold in Caddy, forward from the source.** The source's Caddy is where
 requests arrive during the switch and for a while after it, whatever DNS
@@ -120,3 +120,58 @@ moving. Two ways out, neither built:
   (the archiving of ADR 0093's point-in-time recovery), then a hold just
   long enough to replay the tail. It is the escape hatch "Why this
   shape" names, and the better path for Postgres.
+
+## Amendment (2026-12-26): changed blocks
+
+dock-sync has the block-level deltas named above.
+
+- **Who hashes, and when.** A pass walks as before. Instead of sending a
+  changed file of 128 KB or more that the target has too, the source asks
+  for its sums. After the walk the target reads those files and answers
+  with a 64-bit sum of each 8 KB block, while the source reads its own and
+  sends the blocks that differ. Both sides read at once, so the hold pays
+  for the slower of the two. Sums aren't kept from the live passes: the
+  source has to read its changed files in the hold in any case.
+- **In place.** The target writes the blocks into its file and reads the
+  rest back for the SHA-256 of the whole file. A copy beside it would
+  write the whole file in the hold and need its size in free space. The
+  target is no truth until the switch.
+- **A pass that ends halfway.** The next pass and the check compare size,
+  time, mode, owner and links, never bytes, and a later move finds the
+  volume a failed one left. So a patched file gets the source's time only
+  once its bytes are on disk. A pass that patches flushes twice (`syncfs`),
+  however many files it has: once after every asked file got a time no
+  source has, before the first block is written, and once at the end, as
+  before, after which the patched files get the source's times. The check
+  pass flushes those before the switch. After a cut link or power the
+  files are patched again from the blocks they have. After a flush that
+  fails every file on the target gets another odd time and goes whole: the
+  page cache may show blocks the disk doesn't have, and a patch would keep
+  them. A file system that keeps whole seconds (ext3, ext4 with 128-byte
+  inodes) could give a half-patched file the source's time, so the target
+  tries it on an unnamed file (`O_TMPFILE`) and takes whole files when the
+  time comes back changed or it can't try. Linux reports write errors to
+  `syncfs` from 5.8 on.
+- **What a power cut can still do.** That order is the patched files' only. A
+  file that goes whole gets the source's time as soon as it is in place,
+  before the flush at the end of the pass, as it always did. A target that
+  loses power in between can be left with a file that has the source's size
+  and time but not its bytes, and later passes and the check take it for the
+  source's. Closing that means giving whole files their time after the
+  flush too.
+- **Whole seconds.** Volumes can't move to a file system that keeps those,
+  with or without blocks: the check compares times to the nanosecond, so it
+  finds differences and the move rolls back.
+- **A wrong result.** The sums (two CRC-32s) only choose blocks. A patched
+  file that misses its SHA-256 goes whole in the same pass.
+- **Compression.** From the sums on, the source's stream is deflated at
+  the fastest level: a fifth of the bytes for that Postgres. It costs time
+  only when a large file changed all over and the link is faster than
+  about 1 Gbit/s.
+- **Versions.** The target's list says it answers questions about blocks.
+  Without that the source sends whole files, so any mix of versions works
+  and the node protocol stays as it is.
+- **The budget ends the final copy.** Whole files made the live passes
+  slower than the final one. Now they can be faster: a Postgres writes its
+  dirty buffers when it stops. So the final copy ends at `max_hold`, and
+  the move rolls back.

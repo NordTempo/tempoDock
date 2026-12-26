@@ -36,13 +36,15 @@ const maxDifferences = 20
 // out, ending with opEnd. The manifest is spooled to a temporary file
 // first, so the target is done listing before it gets an operation.
 func Send(root string, manifest io.Reader, out io.Writer, mode Mode) (Report, error) {
-	spool, err := spoolManifest(manifest)
+	in := newReader(manifest)
+	spool, err := spoolManifest(in)
 	if err != nil {
 		return Report{}, fmt.Errorf("read the target's list: %w", err)
 	}
 	defer func() { _ = spool.Close(); _ = os.Remove(spool.Name()) }()
-	s := &sender{root: root, mode: mode, w: newWriter(out), t: newReader(spool), links: map[uint64]linked{}}
+	s := &sender{root: root, mode: mode, w: newWriter(out), t: newReader(spool), in: in, links: map[uint64]linked{}}
 	s.next()
+	s.blocks = s.cur != nil && s.cur.path == "" && s.cur.link == takesBlocks
 	err = walk(root, func(e entry) error {
 		s.rep.Entries++
 		for s.cur != nil && key(s.cur.path) < key(e.path) {
@@ -70,6 +72,9 @@ func Send(root string, manifest io.Reader, out io.Writer, mode Mode) (Report, er
 		s.remove(*s.cur)
 		err = s.t.err
 	}
+	if err == nil {
+		err = s.patches(out)
+	}
 	if err != nil {
 		return s.rep, err
 	}
@@ -88,12 +93,12 @@ func Send(root string, manifest io.Reader, out io.Writer, mode Mode) (Report, er
 	return s.rep, nil
 }
 
-func spoolManifest(in io.Reader) (*os.File, error) {
+func spoolManifest(r *reader) (*os.File, error) {
 	f, err := os.CreateTemp("", "dock-sync-manifest-*")
 	if err != nil {
 		return nil, err
 	}
-	r, w := newReader(in), newWriter(f)
+	w := newWriter(f)
 	for {
 		tag := r.byte()
 		if r.err != nil {
@@ -135,6 +140,15 @@ type sender struct {
 
 	links map[uint64]linked
 	rep   Report
+
+	// Patches (delta.go): the target's answers, whether it gives any, the
+	// files asked about, and of the file being sent the bytes the target
+	// has sums for, those it keeps and those read since the last flush.
+	in        *reader
+	blocks    bool
+	asked     []string
+	had, kept int64
+	unflushed int
 }
 
 type linked struct {
@@ -271,7 +285,13 @@ func (s *sender) entry(e entry, te *entry) error {
 		l.tino = 0
 		s.links[e.ino] = l
 	}
-	return s.file(e, te)
+	if s.patchable(e, te) {
+		s.w.byte(opAsk)
+		s.w.string(e.path)
+		s.asked = append(s.asked, e.path)
+		return nil
+	}
+	return s.file(e.path, te != nil)
 }
 
 func (s *sender) meta(op byte, e entry) {
@@ -284,45 +304,75 @@ func (s *sender) meta(op byte, e entry) {
 	s.rep.Changed++
 }
 
-func (s *sender) file(e entry, te *entry) error {
-	path, err := safePath(s.root, e.path)
+// file sends a file whole.
+func (s *sender) file(rel string, onTarget bool) error {
+	return s.content(opFile, rel, onTarget, func(b []byte) {
+		s.w.bytes(b)
+		s.rep.Bytes += int64(len(b))
+	})
+}
+
+func (s *sender) open(path string) (*os.File, syscall.Stat_t, error) {
+	var st syscall.Stat_t
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, st, err
+	}
+	if err = syscall.Fstat(int(f.Fd()), &st); err != nil {
+		err = &os.PathError{Op: "fstat", Path: path, Err: err}
+	} else if st.Mode&syscall.S_IFMT != syscall.S_IFREG {
+		err = &os.PathError{Op: "read", Path: path, Err: errReplaced}
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, st, err
+	}
+	return f, st, nil
+}
+
+// isGone reports whether opening a file failed because its path no longer
+// leads to one: it, or a directory above it, was removed or replaced.
+func isGone(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOTDIR)
+}
+
+var errReplaced = errors.New("something else took the file's place")
+
+// content sends op for a file: its bytes as put writes them, their SHA-256
+// and its metadata. In a Live pass a file that is gone is deleted on the
+// target instead.
+func (s *sender) content(op byte, rel string, onTarget bool, put func([]byte)) error {
+	path, err := safePath(s.root, rel)
 	if err != nil {
 		return err
 	}
 	start := time.Now()
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) {
-			if s.mode == Live {
-
-				if te != nil {
-					s.w.byte(opDelete)
-					s.w.string(e.path)
-					s.rep.Deleted++
-				}
-				return nil
-			}
+	f, pre, err := s.open(path)
+	if (isGone(err) || errors.Is(err, errReplaced)) && s.mode == Live {
+		if onTarget {
+			s.w.byte(opDelete)
+			s.w.string(rel)
+			s.rep.Deleted++
 		}
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	var pre, post syscall.Stat_t
-	if err := syscall.Fstat(int(f.Fd()), &pre); err != nil {
-		return &os.PathError{Op: "fstat", Path: path, Err: err}
-	}
-	s.w.byte(opFile)
-	s.w.string(e.path)
+	s.w.byte(op)
+	s.w.string(rel)
 	h := sha256.New()
 	buf := make([]byte, chunkSize)
 	var n int64
 	for {
-		k, rerr := f.Read(buf)
+		k, rerr := io.ReadFull(f, buf)
 		if k > 0 {
 			h.Write(buf[:k])
-			s.w.bytes(buf[:k])
+			put(buf[:k])
 			n += int64(k)
 		}
-		if errors.Is(rerr, io.EOF) {
+		if errors.Is(rerr, io.EOF) || errors.Is(rerr, io.ErrUnexpectedEOF) {
 			break
 		}
 		if rerr != nil {
@@ -332,10 +382,10 @@ func (s *sender) file(e entry, te *entry) error {
 			return s.w.err
 		}
 	}
+	s.keep()
 	s.w.uint(0)
-	if s.w.err == nil {
-		_, s.w.err = s.w.w.Write(h.Sum(nil))
-	}
+	s.w.raw(h.Sum(nil))
+	var post syscall.Stat_t
 	if err := syscall.Fstat(int(f.Fd()), &post); err != nil {
 		return &os.PathError{Op: "fstat", Path: path, Err: err}
 	}
@@ -352,6 +402,5 @@ func (s *sender) file(e entry, te *entry) error {
 		s.w.byte(0)
 	}
 	s.rep.Changed++
-	s.rep.Bytes += n
 	return s.w.err
 }

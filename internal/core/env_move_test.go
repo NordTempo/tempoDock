@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -824,6 +825,31 @@ func TestMoveRefusesALongHold(t *testing.T) {
 	}
 	m := p.waitMove(staging)
 	if m.Status != apitypes.MoveFailed || m.Step != apitypes.MoveSync || !strings.Contains(m.Error, "--max-hold") || m.DowntimeFrom != nil {
+		t.Fatalf("move = %+v", m)
+	}
+	assertStayed(t, p, lab, db, data)
+}
+
+// TestMoveEndsALongFinalCopy: a final copy that takes longer than the
+// passes before it said ends when the hold's budget does, and the
+// environment serves from its source again.
+func TestMoveEndsALongFinalCopy(t *testing.T) {
+	t.Parallel()
+	p, lab, db, _, data := movePool(t)
+	staging := EnvRef{"shop", "staging"}
+	lab.OnJobContext(func(ctx context.Context, spec node.JobSpec) (node.JobResult, error) {
+		if strings.Contains(spec.Script, " send "+syncVolRoot) {
+			<-ctx.Done()
+			return node.JobResult{}, ctx.Err()
+		}
+		return node.JobResult{}, fake.ErrDefault
+	})
+	p.c.moves.holdUnit = 100 * time.Millisecond
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp"), MaxHold: 5}); err != nil {
+		t.Fatal(err)
+	}
+	m := p.waitMove(staging)
+	if m.Status != apitypes.MoveFailed || m.Step != apitypes.MoveCopy || !strings.Contains(m.Error, "--max-hold") {
 		t.Fatalf("move = %+v", m)
 	}
 	assertStayed(t, p, lab, db, data)

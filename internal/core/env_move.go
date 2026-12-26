@@ -964,27 +964,34 @@ var syncReportLine = regexp.MustCompile(`dock-sync: entries=\d+ changed=(\d+) by
 func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentMove, src, dst node.Runtime, volume, root string, mode syncMode) (syncReport, error) {
 	manR, manW := io.Pipe()
 	opsR, opsW := io.Pipe()
+	// A job on another server returns only once what it writes is taken.
+	defer context.AfterFunc(ctx, func() {
+		_, _ = manR.CloseWithError(ctx.Err()), opsR.CloseWithError(ctx.Err())
+	})()
 	name := ss.public().DockerName(fmt.Sprintf("move%d_%d", m.ID, time.Now().UnixNano()))
 	recvScript := "exec " + node.SyncPath + " recv " + root
 	if root != syncVolRoot {
 		recvScript = "mkdir -p " + root + " && " + recvScript
 	}
 	sendScript := strings.Join(strings.Fields("exec "+node.SyncPath+" send "+string(mode)+" "+root), " ")
-	type result struct {
-		stderr string
-		err    error
-	}
-	received := make(chan result, 1)
+	// A side that fails fails the other one after it: the first is the cause.
+	failed := make(chan error, 2)
+	received := make(chan struct{})
 	go func() {
+		defer close(received)
 		var stderr tail
 		err := c.runSyncJob(ctx, m.ToServerID, dst, node.JobSpec{
 			Name: name + "_in", Labels: c.labels(ss, 0), Script: recvScript, Sync: true,
 			Mounts: []node.Mount{{Volume: volume, Path: syncVolRoot}},
 			Stream: &node.JobStream{Stdin: opsR, Stdout: manW, Stderr: &stderr},
 		}, &stderr)
-		_ = manW.CloseWithError(err)
+		if err != nil {
+			failed <- fmt.Errorf("write it on the target: %w", err)
+		}
+		// A plain end reaches a job on another server, an error doesn't, and
+		// each stream marks where it is complete.
+		_ = manW.Close()
 		_ = opsR.CloseWithError(errors.New("the target stopped reading"))
-		received <- result{stderr.String(), err}
 	}()
 	var stderr tail
 	err := c.runSyncJob(ctx, m.FromServerID, src, node.JobSpec{
@@ -992,46 +999,26 @@ func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentM
 		Mounts: []node.Mount{{Volume: volume, Path: syncVolRoot, ReadOnly: true}},
 		Stream: &node.JobStream{Stdin: manR, Stdout: opsW, Stderr: &stderr},
 	}, &stderr)
-	_ = opsW.CloseWithError(err)
+	if err != nil && mode == syncCheck {
+		failed <- fmt.Errorf("the copy on the target differs from the source after the final pass: %w", err)
+	} else if err != nil {
+		failed <- fmt.Errorf("read it on the source: %w", err)
+	}
+	_ = opsW.Close()
 	_ = manR.CloseWithError(errors.New("the source stopped reading"))
-	got := <-received
+	<-received
 	var rep syncReport
 	if mm := syncReportLine.FindStringSubmatch(stderr.String()); mm != nil {
 		rep.changed, _ = strconv.ParseInt(mm[1], 10, 64)
 		rep.bytes, _ = strconv.ParseInt(mm[2], 10, 64)
 		rep.racy, _ = strconv.ParseInt(mm[3], 10, 64)
 	}
-	switch {
-	case mode == syncCheck && err != nil:
-		return rep, fmt.Errorf("the copy on the target differs from the source after the final pass: %w", err)
-	case err != nil:
-		return rep, fmt.Errorf("read it on the source: %w", err)
-	case got.err != nil:
-		return rep, fmt.Errorf("write it on the target: %w", got.err)
+	select {
+	case err := <-failed:
+		return rep, err
+	default:
+		return rep, nil
 	}
-	return rep, nil
-}
-
-func (c *Core) syncSnapshots(ctx context.Context, es envScope, m store.EnvironmentMove, src, dst node.Runtime, svcs []movingService) error {
-	snaps, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: m.FromServerID})
-	if err != nil || len(snaps) == 0 {
-		return err
-	}
-	vol := c.snapshotVolume()
-	if err := dst.EnsureVolume(ctx, vol, node.Labels{ControlPlane: c.install}); err != nil {
-		return fmt.Errorf("create the snapshot volume on the target: %w", c.nodeErr(m.ToServerID, err))
-	}
-	for _, sn := range snaps {
-		i := slices.IndexFunc(svcs, func(s movingService) bool { return s.ss.svc.ID == sn.ServiceID })
-		if i < 0 {
-			continue
-		}
-		root := fmt.Sprintf("%s/%d", syncVolRoot, sn.ID)
-		if _, err := c.syncVolume(ctx, svcs[i].ss, m, src, dst, vol, root, syncFinal); err != nil {
-			return fmt.Errorf("copy snapshot %d of %s: %w", sn.ID, svcs[i].ss.svc.Name, err)
-		}
-	}
-	return nil
 }
 
 // holdPart starts the hold of an environment's requests.
@@ -1099,6 +1086,9 @@ func (c *Core) copyPart(ctx context.Context, p *movePart) error {
 	if err != nil {
 		return err
 	}
+	budget := time.Duration(m.MaxHoldS) * c.moves.holdUnit
+	inBudget, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	var wg sync.WaitGroup
 	errs := make([]error, len(svcs))
 	for i := range svcs {
@@ -1109,8 +1099,11 @@ func (c *Core) copyPart(ctx context.Context, p *movePart) error {
 		goErr(&wg, c.log, "copying a moving service's volumes", &errs[i], func() error {
 			for _, v := range s.vols {
 				for _, mode := range []syncMode{syncFinal, syncCheck} {
-					rep, err := c.syncVolume(ctx, s.ss, m, src, dst, v.DockerName, syncVolRoot, mode)
+					rep, err := c.syncVolume(inBudget, s.ss, m, src, dst, v.DockerName, syncVolRoot, mode)
 					s.row.CopiedBytes += rep.bytes
+					if err != nil && ctx.Err() == nil && inBudget.Err() != nil {
+						err = fmt.Errorf("the final copy didn't end within the %s the hold may take: more changed when the service stopped than while it ran; move at a quieter time, or allow a longer hold (--max-hold)", budget)
+					}
 					if err != nil {
 						c.setMoveService(ctx, es, m, s, "failed", "", s.row.CopiedBytes, err.Error())
 						return fmt.Errorf("copy %s's volume %s: %w", s.ss.svc.Name, v.Name, err)
