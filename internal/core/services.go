@@ -1182,7 +1182,7 @@ func (c *Core) namesThere(ctx context.Context, q *store.Queries, envID int64) (m
 // target itself with cfg, uses as an address: it answers to them until none
 // does. A service counts with what it runs or deploys, and one that never
 // deployed with its settings. A name another service or connection has
-// now is that one's.
+// now, or another service had after target, is that one's.
 func (c *Core) stillCalled(ctx context.Context, q *store.Queries, target store.Service, svcs []store.Service, cfg relconfig.Config) ([]string, error) {
 	places, err := q.ListServicePlaces(ctx, target.ID)
 	if err != nil {
@@ -1195,9 +1195,13 @@ func (c *Core) stillCalled(ctx context.Context, q *store.Queries, target store.S
 	if err != nil {
 		return nil, err
 	}
+	last, err := lastCalled(ctx, q, target.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
 	var names []string
 	for _, p := range places {
-		if p.EnvironmentID != nil && *p.EnvironmentID == target.EnvironmentID && !taken[p.Name] && !slices.Contains(names, p.Name) {
+		if p.EnvironmentID != nil && *p.EnvironmentID == target.EnvironmentID && last[p.Name] == target.ID && !taken[p.Name] && !slices.Contains(names, p.Name) {
 			names = append(names, p.Name)
 		}
 	}
@@ -1247,6 +1251,22 @@ func (c *Core) stillCalled(ctx context.Context, q *store.Queries, target store.S
 				return waiting[scope] || scope == links.Shared && len(waiting) > 0
 			})
 	}), nil
+}
+
+// lastCalled maps the names services had in an environment before to the
+// one that had each last.
+func lastCalled(ctx context.Context, q *store.Queries, envID int64) (map[string]int64, error) {
+	places, err := q.ListEnvironmentPlaces(ctx, &envID)
+	if err != nil {
+		return nil, err
+	}
+	last := map[string]int64{}
+	for _, p := range places {
+		if p.EnvironmentID != nil && *p.EnvironmentID == envID {
+			last[p.Name] = p.ServiceID
+		}
+	}
+	return last, nil
 }
 
 // answersTo reports whether a service's container has name on its
@@ -1316,6 +1336,9 @@ func (c *Core) renamedSince(ctx context.Context, q *store.Queries, ss svcScope, 
 			continue
 		}
 		if i != own && !r.CreatedAt.Before(p.LeftAt) {
+			if slices.ContainsFunc(places[i+1:], func(later store.ServicePlace) bool { return later.Name == p.Name }) {
+				continue
+			}
 			_, answers, err := c.answersTo(ctx, q, p.ServiceID, p.Name)
 			if err != nil {
 				return "", err

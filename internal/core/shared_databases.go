@@ -1293,20 +1293,22 @@ func envNames(envs []envScope) string {
 	return strings.Join(names, ", ")
 }
 
-// createService adds a service row, unless a connection to a shared
-// database has its name.
+// createService adds a service row, unless its name isn't nameFree.
 func (c *Core) createService(ctx context.Context, q *store.Queries, p store.CreateServiceParams) (store.Service, error) {
-	conns, err := q.ListEnvironmentConnections(ctx, p.EnvironmentID)
-	if err != nil {
-		return store.Service{}, err
-	}
-	if err := notAConnection(conns, p.Name); err != nil {
-		return store.Service{}, err
-	}
-	if err := c.notAnswered(ctx, q, p.EnvironmentID, 0, p.Name); err != nil {
+	if err := c.nameFree(ctx, q, p.EnvironmentID, p.Name); err != nil {
 		return store.Service{}, err
 	}
 	return q.CreateService(ctx, p)
+}
+
+// nameFree refuses name for a new service of an environment when a
+// connection to a shared database has it or another service answers to it.
+func (c *Core) nameFree(ctx context.Context, q *store.Queries, envID int64, name string) error {
+	conns, err := q.ListEnvironmentConnections(ctx, envID)
+	if err != nil {
+		return err
+	}
+	return cmp.Or(notAConnection(conns, name), c.notAnswered(ctx, q, envID, 0, name))
 }
 
 func notAConnection(conns []store.ListEnvironmentConnectionsRow, service string) error {

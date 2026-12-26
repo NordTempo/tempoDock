@@ -218,13 +218,22 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 		clones[s.ID] = cl
 		out.Services = append(out.Services, s.Name)
 	}
-	// A copy answers to the earlier names that its source does.
+	// A copy answers to the earlier names that its source does, and not to
+	// one that something else has or had last, which may not be copied.
+	taken, err := c.namesThere(ctx, q, src.env.ID)
+	if err != nil {
+		return left, err
+	}
+	last, err := lastCalled(ctx, q, src.env.ID)
+	if err != nil {
+		return left, err
+	}
 	places, err := q.ListEnvironmentPlaces(ctx, &src.env.ID)
 	if err != nil {
 		return left, err
 	}
 	for _, p := range places {
-		if cl, ok := clones[p.ServiceID]; ok {
+		if cl, ok := clones[p.ServiceID]; ok && !taken[p.Name] && last[p.Name] == p.ServiceID {
 			at := now()
 			if err := q.AddServicePlace(ctx, store.AddServicePlaceParams{ServiceID: cl.svc.ID, EnvironmentID: &dst.env.ID, Name: p.Name, NextRelease: 1, Since: at, LeftAt: at}); err != nil {
 				return left, err
