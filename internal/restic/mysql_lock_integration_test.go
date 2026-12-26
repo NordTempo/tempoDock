@@ -5,7 +5,7 @@ package restic
 import (
 	"bytes"
 	"context"
-	"fmt"
+	"crypto/rand"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -22,7 +22,7 @@ import (
 // client, which logs in over the socket.
 func startMySQL(t *testing.T, image string) func(ctx context.Context, script string) (string, error) {
 	t.Helper()
-	name := fmt.Sprintf("dock-resticmy-%d", time.Now().UnixNano())
+	name := "dock-resticmy-" + rand.Text()
 	if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "-e", "MYSQL_ROOT_PASSWORD=pw", "-e", "MYSQL_DATABASE=app", image, "--max-connections=10", "--wait-timeout=1").CombinedOutput(); err != nil {
 		t.Fatalf("start %s: %v: %s", image, err, out)
 	}

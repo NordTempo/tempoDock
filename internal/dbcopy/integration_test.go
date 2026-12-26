@@ -3,8 +3,8 @@
 package dbcopy
 
 import (
+	"crypto/rand"
 	"errors"
-	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -36,7 +36,7 @@ type lab struct {
 
 func newLab(t *testing.T) *lab {
 	t.Helper()
-	l := &lab{t: t, prefix: fmt.Sprintf("dock-copytest-%d", time.Now().UnixNano())}
+	l := &lab{t: t, prefix: "dock-copytest-" + rand.Text()}
 	l.docker("network", "create", l.prefix)
 	l.docker("volume", "create", l.prefix+"-copy")
 	t.Cleanup(func() {
