@@ -126,7 +126,9 @@ func checkBench(o options, t *table) error {
 	if err != nil {
 		return err
 	}
-	runs, calib, err := runBenchmarks(o, "", nil, ".")
+	short := o
+	short.benchTime, short.benchCount = "50ms", 3
+	runs, calib, err := runBenchmarks(short, "", nil, ".")
 	if err != nil {
 		return err
 	}
@@ -158,40 +160,41 @@ func checkBench(o options, t *table) error {
 		return measured, budget, allocsOK, nsOK
 	}
 
-	// Shared machines (CI runners, a busy laptop) have bursts of noise, and
-	// noise only adds time: benchmarks with a regression run once more and
-	// the fastest of all runs counts. Only those benchmarks (by top-level
-	// function, in their packages) run again, not their whole packages.
-	var again, funcs, slow []string
-	for name, rs := range runs.byName {
-		if _, ok := base.Benchmarks[name]; !ok {
-			continue
-		}
-		if _, _, allocsOK, nsOK := judge(name, summarize(rs)); !allocsOK || !nsOK {
+	over := func() (names, slow []string) {
+		for name, rs := range runs.byName {
+			if _, ok := base.Benchmarks[name]; !ok {
+				continue
+			}
+			_, _, allocsOK, nsOK := judge(name, summarize(rs))
+			if !allocsOK || !nsOK {
+				names = append(names, name)
+			}
 			if !nsOK {
 				slow = append(slow, name)
 			}
-			if !slices.Contains(again, runs.dir[name]) {
-				again = append(again, runs.dir[name])
-			}
-			if f := topLevel(name); !slices.Contains(funcs, f) {
-				funcs = append(funcs, f)
-			}
 		}
+		return names, slow
 	}
-	if len(again) > 0 {
-		pattern := "^(" + strings.Join(funcs, "|") + ")$"
 
-		if o.baseRev != "" {
-			atRev = timesAtBase(o, base, slow, runs.dir)
+	// Benchmarks over budget in the short run (by top-level function, in
+	// their packages) are measured in full, which counts instead. Those
+	// still slow are timed at the base revision too.
+	if again, _ := over(); len(again) > 0 {
+		var pkgs, funcs []string
+		for _, name := range again {
+			pkgs, funcs = append(pkgs, runs.dir[name]), append(funcs, topLevel(name))
 		}
-		fmt.Fprintf(os.Stderr, "perf: re-running benchmarks over budget: %s in %s\n", pattern, strings.Join(again, " "))
-		more, _, err := runBenchmarks(o, "", again, pattern)
+		slices.Sort(pkgs)
+		slices.Sort(funcs)
+		pkgs, pattern := slices.Compact(pkgs), "^("+strings.Join(slices.Compact(funcs), "|")+")$"
+		fmt.Fprintf(os.Stderr, "perf: measuring benchmarks over budget in full: %s in %s\n", pattern, strings.Join(pkgs, " "))
+		full, _, err := runBenchmarks(o, "", pkgs, pattern)
 		if err != nil {
 			return err
 		}
-		for name, rs := range more.byName {
-			runs.byName[name] = append(runs.byName[name], rs...)
+		maps.Copy(runs.byName, full.byName)
+		if _, slow := over(); o.baseRev != "" && len(slow) > 0 {
+			atRev = timesAtBase(o, base, slow, runs.dir)
 		}
 	}
 
@@ -219,7 +222,7 @@ func checkBench(o options, t *table) error {
 		t.withinTiming("bench "+name, measured, budget, nsOK)
 	}
 	for name := range base.Benchmarks {
-		if _, ok := runs.byName[name]; !ok && inPart(o.benchPart, strings.HasPrefix(name, "core.")) {
+		if _, ok := runs.byName[name]; !ok {
 			t.add("bench "+name, "missing", "in baseline", warn)
 		}
 	}
@@ -292,12 +295,6 @@ func summarize(rs []bench) bench {
 	}
 }
 
-// inPart reports whether -bench-part part ("" for all) includes a
-// benchmark; core says whether it is one of internal/core's own.
-func inPart(part string, core bool) bool {
-	return part == "" || core == (part == "core")
-}
-
 // topLevel is the benchmark function of a benchmark's name
 // (<package>.<Benchmark/sub>).
 func topLevel(name string) string {
@@ -319,7 +316,7 @@ func runBenchmarks(o options, dir string, pkgs []string, pattern string) (benchR
 			if e.IsDir() && (e.Name() == "node_modules" || e.Name() == ".git" || e.Name() == "web") {
 				return filepath.SkipDir
 			}
-			if pkg := "./" + filepath.ToSlash(filepath.Dir(p)); strings.HasSuffix(p, "_bench_test.go") && !slices.Contains(pkgs, pkg) && inPart(o.benchPart, pkg == "./internal/core") {
+			if pkg := "./" + filepath.ToSlash(filepath.Dir(p)); strings.HasSuffix(p, "_bench_test.go") && !slices.Contains(pkgs, pkg) {
 				pkgs = append(pkgs, pkg)
 			}
 			return nil

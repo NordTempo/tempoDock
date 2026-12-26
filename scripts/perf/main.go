@@ -51,7 +51,6 @@ type options struct {
 	sseClients           int
 	benchTime            string
 	benchCount           int
-	benchPart            string
 	nsTol, allocsTol     float64
 	update               bool
 
@@ -83,9 +82,8 @@ func main() {
 	skip := flag.String("skip", "", "comma-separated checks to leave out of -checks")
 	flag.DurationVar(&o.idle, "idle", 30*time.Second, "length of each idle measurement window")
 	flag.IntVar(&o.sseClients, "sse", 20, "SSE clients connected during the second idle window")
-	flag.StringVar(&o.benchTime, "benchtime", "200ms", "go test -benchtime")
-	flag.IntVar(&o.benchCount, "count", 5, "go test -count; the fastest run's ns/op and the median allocs/op are compared")
-	flag.StringVar(&o.benchPart, "bench-part", "", "check only these benchmarks: core (internal/core's) or rest (all the others)")
+	flag.StringVar(&o.benchTime, "benchtime", "200ms", "go test -benchtime of a full measurement: the baseline's, and a check's of benchmarks over budget in its short first run")
+	flag.IntVar(&o.benchCount, "count", 5, "go test -count of a full measurement; the fastest run's ns/op and the median allocs/op are compared")
 	flag.Float64Var(&o.nsTol, "ns-tolerance", 0.30, "allowed ns/op regression (fraction), after normalizing for machine speed")
 	flag.Float64Var(&o.allocsTol, "allocs-tolerance", 0.03, "allowed allocs/op regression (fraction, plus 2 allocs); allocations barely vary, so this fails CI too")
 	flag.BoolVar(&o.softTiming, "soft-timing", false, "report timing budgets as warnings (shared CI runners)")
@@ -98,10 +96,6 @@ func main() {
 		return slices.Contains(strings.Split(*skip, ","), c)
 	})
 
-	if !slices.Contains([]string{"", "core", "rest"}, o.benchPart) || (o.update && o.benchPart != "") {
-		fmt.Fprintln(os.Stderr, "perf: -bench-part is core or rest, and not for -update-baseline")
-		os.Exit(2)
-	}
 	if o.update {
 		if err := updateBaseline(o); err != nil {
 			fmt.Fprintln(os.Stderr, "perf:", err)
