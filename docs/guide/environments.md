@@ -89,9 +89,11 @@ last pass of a 1 GB Postgres taking 20 writes a second sent 4 MB. What a
 database keeps in memory until it stops counts too: a Postgres under heavy
 writes has up to its `shared_buffers` left to write then. Files under
 128 KB, new files and files with hard links go whole. So does every changed
-file, and the final copy takes longer, when the target's volumes are on a
-file system that keeps times in whole seconds or can't be asked (ext3, ext4
-with 128-byte inodes, NFS, CIFS). A failure before the switch rolls back:
+file when the target can't tell how exactly its volumes' file system keeps
+times, as on NFS. Volumes can't move to a file system that keeps them in whole
+seconds (ext3, or ext4 with 128-byte inodes: `tune2fs -l` shows the inode
+size): the check pass finds other times than on the source and the move rolls
+back, after the services had stopped. A failure before the switch rolls back:
 the environment stays where it was, its data untouched. After the switch the
 source keeps forwarding the services' domains to the target
 until the source server is removed, so DNS can catch up; Cloudflare
