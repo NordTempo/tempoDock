@@ -197,7 +197,20 @@ func TestPagesLeaveOutPartDays(t *testing.T) {
 	}
 	pages("rolled up", 6)
 
-	// An older version's rollups; half of the second day is pruned.
+	// An older version's rollups, with a day of custom events only.
+	signup := at(98, 144*time.Hour, "/")
+	signup.Kind, signup.Name = analytics.KindEvent, "signup"
+	write(t, s, "custom", 1, signup)
+	rollUp()
+	change("DELETE FROM rollups WHERE dim = 'page_next'")
+	if days, err := s.siteDays(ctx, daysWithoutPageNext); err != nil || len(days) != 6 {
+		t.Fatalf("days to fill: %v (%v), want the 6 with page views", days, err)
+	}
+	s.filled.Store(false)
+	rollUp()
+	pages("filled", 6)
+
+	// The same, with half of the second day pruned first.
 	change("DELETE FROM rollups WHERE dim = 'page_next'")
 	change("DELETE FROM events WHERE ts < $1", day0.Add(36*time.Hour))
 	s.filled.Store(false)
