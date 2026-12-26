@@ -242,7 +242,8 @@ func pipeCall(w http.ResponseWriter, r *http.Request, up io.Reader, conn net.Con
 	<-upDone
 }
 
-// flushWriter sends what is written at once, in small frames on a slow link.
+// flushWriter sends what is written at once. The frame after one that was
+// slow to leave is small.
 type flushWriter struct {
 	w    io.Writer
 	rc   *http.ResponseController

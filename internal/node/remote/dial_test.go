@@ -413,27 +413,33 @@ func TestDialStalledUploadDoesNotBlockTheLink(t *testing.T) {
 	waitFor(t, "goroutines to exit", func() bool { return runtime.NumGoroutine() <= baseline+1 })
 }
 
-// TestFramesFollowTheLink: a stream sends whole buffers while the link
-// takes them at once, and small frames as long as it doesn't.
+// TestFramesFollowTheLink: a stream sends whole buffers while each frame
+// leaves at once, a small frame after each one that had to wait, and whole
+// buffers again after that.
 func TestFramesFollowTheLink(t *testing.T) {
 	const buf = 32 << 10
 	for _, tc := range []struct {
-		name      string
-		perFrame  time.Duration
-		wantFirst []int
+		name       string
+		slowFrames int // how many frames, from the first, are slow to leave
+		first      []int
+		laterMax   int
 	}{
-		{"fast", 0, []int{buf, buf, buf}},
-		{"slow", 2 * slowFrame, []int{buf, slowChunk, slowChunk}},
+		{"fast", 0, []int{buf, buf, buf}, buf},
+		{"slow", 1000, []int{buf, slowChunk, slowChunk}, slowChunk},
+		{"slow, then fast", 2, []int{buf, slowChunk, slowChunk}, buf},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				sent := bytes.Repeat([]byte("tempo"), 4*buf/5)
+				sent := bytes.Repeat([]byte("dock"), 2*buf)
+				leave := func(f *frameSizes, p []byte) (int, error) {
+					if len(f.sizes) < tc.slowFrames {
+						time.Sleep(2 * slowFrame)
+					}
+					return f.Write(p)
+				}
 
 				var down frameSizes
-				fw := &flushWriter{w: writerFunc(func(p []byte) (int, error) {
-					time.Sleep(tc.perFrame)
-					return down.Write(p)
-				}), rc: http.NewResponseController(httptest.NewRecorder())}
+				fw := &flushWriter{w: writerFunc(func(p []byte) (int, error) { return leave(&down, p) }), rc: http.NewResponseController(httptest.NewRecorder())}
 				for p := range slices.Chunk(sent, buf) {
 					if n, err := fw.Write(p); n != len(p) || err != nil {
 						t.Fatalf("write = %d, %v", n, err)
@@ -442,25 +448,97 @@ func TestFramesFollowTheLink(t *testing.T) {
 
 				var up frameSizes
 				r := &chunkReader{Reader: bytes.NewReader(sent)}
-				for p := make([]byte, buf); ; time.Sleep(tc.perFrame) {
+				for p := make([]byte, buf); ; {
 					n, err := r.Read(p)
 					if err != nil {
 						break
 					}
-					_, _ = up.Write(p[:n])
+					_, _ = leave(&up, p[:n])
 				}
 
 				for dir, got := range map[string]frameSizes{"to the control plane": down, "to the node": up} {
 					if !bytes.Equal(got.data, sent) {
 						t.Errorf("%s: %d bytes arrived changed, sent %d", dir, len(got.data), len(sent))
 					}
-					if !slices.Equal(got.sizes[:3], tc.wantFirst) {
-						t.Errorf("%s: frames of %v bytes, want %v first", dir, got.sizes, tc.wantFirst)
+					if !slices.Equal(got.sizes[:3], tc.first) || slices.Max(got.sizes[3:]) != tc.laterMax {
+						t.Errorf("%s: frames of %v bytes, want %v first and then at most %d", dir, got.sizes, tc.first, tc.laterMax)
 					}
 				}
 			})
 		})
 	}
+}
+
+// TestFlushWriterCountsWhatItSent: when a later chunk fails, the caller
+// learns how much went out before it.
+func TestFlushWriterCountsWhatItSent(t *testing.T) {
+	const partial = 5
+	failed := errors.New("stream reset")
+	calls := 0
+	fw := &flushWriter{slow: true, rc: http.NewResponseController(httptest.NewRecorder()), w: writerFunc(func(p []byte) (int, error) {
+		if calls++; calls == 2 {
+			return partial, failed
+		}
+		return len(p), nil
+	})}
+	if n, err := fw.Write(make([]byte, 32<<10)); n != slowChunk+partial || !errors.Is(err, failed) {
+		t.Fatalf("write = %d, %v, want %d, %v", n, err, slowChunk+partial, failed)
+	}
+}
+
+// TestOpenCutsTheBody: on a connection slow to take each frame, a call's
+// body goes out in small ones.
+func TestOpenCutsTheBody(t *testing.T) {
+	sent := bytes.Repeat([]byte("dock"), 32<<10)
+	got := make(chan []byte, 1)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got <- b
+	}))
+	srv.Config.Protocols = h2Only()
+	srv.Start()
+	defer srv.Close()
+	tr := &http.Transport{Protocols: h2Only(), DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		var d net.Dialer
+		c, err := d.DialContext(ctx, network, srv.Listener.Addr().String())
+		return slowConn{c}, err
+	}}
+	cc, err := tr.NewClientConn(t.Context(), "http", "node:80")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cc.Close() }()
+
+	body := &askedReader{r: bytes.NewReader(sent)}
+	resp, err := open(t.Context(), newSession(t.Context(), 1, "homelab", cc), opDial, empty{}, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Close()
+	if b := <-got; !bytes.Equal(b, append([]byte("{}\n"), sent...)) {
+		t.Fatalf("%d bytes arrived changed, sent %d", len(b), len(sent))
+	}
+	if body.most != slowChunk {
+		t.Fatalf("a frame could carry %d bytes of the body, want %d", body.most, slowChunk)
+	}
+}
+
+type slowConn struct{ net.Conn }
+
+func (c slowConn) Write(p []byte) (int, error) {
+	time.Sleep(2 * slowFrame)
+	return c.Conn.Write(p)
+}
+
+// askedReader records the most bytes one read asked for.
+type askedReader struct {
+	r    io.Reader
+	most int
+}
+
+func (a *askedReader) Read(p []byte) (int, error) {
+	a.most = max(a.most, len(p))
+	return a.r.Read(p)
 }
 
 type frameSizes struct {
