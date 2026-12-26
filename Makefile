@@ -155,9 +155,11 @@ agent-eval:
 perf: web build build-analytics
 	go run ./scripts/perf $(PERF_FLAGS)
 
-## perf-bench: only the Go benchmarks against the baseline; needs no builds
+## perf-bench: only the Go benchmarks against the baseline; needs no
+## builds. PART=core runs internal/core's, PART=rest the others, as CI's
+## two perf-bench jobs do
 perf-bench:
-	go run ./scripts/perf -checks bench $(PERF_FLAGS)
+	go run ./scripts/perf -checks bench -bench-part '$(PART)' $(PERF_FLAGS)
 
 ## perf-artifacts: every check but the benchmarks (CI runs the two as jobs)
 perf-artifacts: web build build-analytics
