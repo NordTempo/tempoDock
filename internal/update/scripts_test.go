@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -378,6 +379,60 @@ func TestInstallShRefreshesTheBuildKitImage(t *testing.T) {
 		if wantConf := strings.Replace(conf, image, after, 1); string(got) != wantConf {
 			t.Errorf("%s: the config is now\n%s\nwant\n%s", image, got, wantConf)
 		}
+	}
+}
+
+// install.sh pulls an image only when the server lacks it: the pinned
+// digest, whole and for this server's platform. A tag never counts.
+func TestInstallShPullsOnlyMissingImages(t *testing.T) {
+	script, err := os.ReadFile("../../deploy/install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pins := map[string]string{}
+	for _, name := range []string{"BUILDKIT_IMAGE", "REGISTRY_IMAGE"} {
+		m := regexp.MustCompile(`(?m)^` + name + `="([a-z/]+:v?[0-9.]+@sha256:[0-9a-f]{64})"$`).FindSubmatch(script)
+		if m == nil {
+			t.Fatalf("install.sh doesn't pin %s as tag@sha256", name)
+		}
+		pins[name] = string(m[1])
+	}
+	if n := strings.Count(string(script), "docker pull"); n != 1 {
+		t.Errorf("install.sh has %d docker pulls; pull_image is the only one", n)
+	}
+	buildkit, registry := pins["BUILDKIT_IMAGE"], pins["REGISTRY_IMAGE"]
+
+	o := newOffline(t)
+	o.write(t, "fake/docker", `#!/bin/sh
+case "$1 $2" in
+"image inspect") [ -n "$FAKE_IMAGE" ] && echo "$FAKE_IMAGE" ;;
+"pull -q") echo "$3" >>"$HOME/pulled"; exit "${FAKE_PULL:-0}" ;;
+*) exit 2 ;;
+esac
+`, 0o755)
+	for _, c := range []struct {
+		name, run string
+		image     string // the platform Docker names for an image it has
+		pulled    []string
+	}{
+		{"here", `pull_image "$BUILDKIT_IMAGE"`, "linux/amd64", nil},
+		{"missing", `pull_image "$BUILDKIT_IMAGE"`, "", []string{buildkit}},
+		{"another platform's", `pull_image "$BUILDKIT_IMAGE"`, "linux/arm64", []string{buildkit}},
+		{"incomplete", `pull_image "$BUILDKIT_IMAGE"`, "/", []string{buildkit}},
+		{"a tag", "pull_image registry:3", "linux/amd64", []string{"registry:3"}},
+		{"the registry's, missing", `pull_image "$REGISTRY_IMAGE"`, "", []string{registry}},
+	} {
+		_ = os.Remove(filepath.Join(o.dir, "pulled"))
+		if out, err := o.installSh(t, []string{"ARCH=amd64", "FAKE_IMAGE=" + c.image}, "eval", c.run); err != nil {
+			t.Errorf("%s: %v: %s", c.name, err, out)
+		}
+		b, _ := os.ReadFile(filepath.Join(o.dir, "pulled"))
+		if got := strings.Fields(string(b)); !slices.Equal(got, c.pulled) {
+			t.Errorf("%s: pulled %q, want %q", c.name, got, c.pulled)
+		}
+	}
+	if _, err := o.installSh(t, []string{"ARCH=amd64", "FAKE_PULL=1"}, "eval", `pull_image "$BUILDKIT_IMAGE"; echo went on`); err == nil {
+		t.Error("a pull that failed didn't stop install.sh")
 	}
 }
 
