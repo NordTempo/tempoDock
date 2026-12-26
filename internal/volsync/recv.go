@@ -26,9 +26,18 @@ import (
 // counts at the end must match what it applied: a stream cut short, or
 // a file whose bytes don't match their hash, is an error.
 func Recv(root string, ops io.Reader, manifest io.Writer) (Report, error) {
+	return recv(root, ops, manifest, func(dir *os.File) error { return unix.Syncfs(int(dir.Fd())) })
+}
+
+func recv(root string, ops io.Reader, manifest io.Writer, syncfs func(*os.File) error) (Report, error) {
+	dir, err := os.Open(root)
+	if err != nil {
+		return Report{}, err
+	}
+	defer func() { _ = dir.Close() }()
 	w := newWriter(manifest)
 	var n uint64
-	err := walk(root, func(e entry) error {
+	err = walk(root, func(e entry) error {
 		n++
 		if e.path == "" {
 			e.link = takesBlocks
@@ -44,7 +53,7 @@ func Recv(root string, ops io.Reader, manifest io.Writer) (Report, error) {
 	if err := w.flush(); err != nil {
 		return Report{}, fmt.Errorf("send the list: %w", err)
 	}
-	a := &applier{root: root, r: newReader(ops), w: w, buf: make([]byte, chunkSize), dirTimes: map[string]int64{}}
+	a := &applier{root: root, r: newReader(ops), w: w, flush: func() error { return syncfs(dir) }, buf: make([]byte, chunkSize), dirTimes: map[string]int64{}}
 	if err := a.run(); err != nil {
 		return a.rep, err
 	}
@@ -66,6 +75,16 @@ type applier struct {
 	asked  []string
 	summed chan struct{}
 	wrong  []string
+
+	// flush puts the file system on disk, with the errors since the pass
+	// began. times are the patched files', set after the last flush.
+	flush func() error
+	times []fileTime
+}
+
+type fileTime struct {
+	path  string
+	mtime int64
 }
 
 func (a *applier) run() error {
@@ -95,6 +114,7 @@ func (a *applier) run() error {
 			a.summed = make(chan struct{})
 			go a.sums()
 			a.r.decompress()
+			err = a.markAsked()
 		case opPatch:
 			err = a.patch(a.r.string())
 		case opWrong:
@@ -162,15 +182,31 @@ func (a *applier) finish() error {
 			return err
 		}
 	}
-	f, err := os.Open(a.root)
-	if err != nil {
+	if err := a.toDisk(); err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
-	if err := unix.Syncfs(int(f.Fd())); err != nil {
-		return fmt.Errorf("flush %s to disk: %w", a.root, err)
+	for _, t := range a.times {
+		if err := setTime(t.path, t.mtime); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// toDisk flushes. After a flush that fails the page cache may show blocks
+// the disk doesn't have, which a patch would keep, and nothing says in which
+// files: all get the time distrusted.
+func (a *applier) toDisk() error {
+	err := a.flush()
+	if err == nil {
+		return nil
+	}
+	return errors.Join(fmt.Errorf("flush %s to disk: %w", a.root, err), walk(a.root, func(e entry) error {
+		if e.typ != typeFile {
+			return nil
+		}
+		return setTime(filepath.Join(a.root, e.path), distrusted)
+	}))
 }
 
 func boolInt(b bool) int {
@@ -318,7 +354,7 @@ func (a *applier) file(rel string) error {
 	}
 	done = true
 	a.rep.Changed++
-	return a.stamp(p, t)
+	return setTime(p, a.mtime(t))
 }
 
 // chunk reads the next size bytes of a file, valid until the next one.
@@ -362,12 +398,14 @@ func (t fileTail) apply(f *os.File) error {
 	return nil
 }
 
-func (a *applier) stamp(p string, t fileTail) error {
+// mtime is the time a file gets: 0 for a racy one, so that the next pass
+// sends it again.
+func (a *applier) mtime(t fileTail) int64 {
 	if t.racy {
 		a.rep.Racy++
-		return setTime(p, 0)
+		return 0
 	}
-	return setTime(p, t.mtime)
+	return t.mtime
 }
 
 func (a *applier) createTemp(dir string) (*os.File, string, error) {
@@ -435,8 +473,8 @@ func (a *applier) node(rel string, mode uint32, rdev uint64, uid, gid int, mtime
 }
 
 func setTime(p string, mtime int64) error {
-	ts := syscall.NsecToTimespec(mtime)
-	if err := syscall.UtimesNano(p, []syscall.Timespec{ts, ts}); err != nil {
+	ts := unix.NsecToTimespec(mtime)
+	if err := unix.UtimesNanoAt(unix.AT_FDCWD, p, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		return &os.PathError{Op: "utimes", Path: p, Err: err}
 	}
 	return nil

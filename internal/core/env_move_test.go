@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
+	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -853,6 +856,117 @@ func TestMoveEndsALongFinalCopy(t *testing.T) {
 		t.Fatalf("move = %+v", m)
 	}
 	assertStayed(t, p, lab, db, data)
+}
+
+// linkedNodes is the store of a hub whose join tokens name their server.
+type linkedNodes struct {
+	remote.Store
+	mu   sync.Mutex
+	keys map[string]remote.Server
+}
+
+func (l *linkedNodes) Join(_ context.Context, req remote.JoinRequest) (remote.Server, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	srv := remote.Server{ID: int64(len(l.keys) + 1), Name: req.Fingerprint}
+	l.keys[req.Fingerprint] = srv
+	return srv, nil
+}
+
+func (l *linkedNodes) NodeKey(_ context.Context, fingerprint string) (remote.NodeKey, bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	srv, ok := l.keys[fingerprint]
+	return remote.NodeKey{Server: srv}, ok, nil
+}
+
+// linkedRuntimes are fake servers behind real node links.
+func linkedRuntimes(t *testing.T, rts ...*fake.Runtime) []node.Runtime {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := remote.NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiet := slog.New(slog.DiscardHandler)
+	hub := remote.NewHub(remote.HubOptions{
+		Identity: id, Store: &linkedNodes{keys: map[string]remote.Server{}}, Logger: quiet,
+		Addrs: func() []string { return []string{ln.Addr().String()} }, OnStatus: func(remote.State) {},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	t.Cleanup(func() { cancel(); wg.Wait() })
+	wg.Go(func() { _ = hub.Serve(ctx, ln) })
+	var out []node.Runtime
+	for _, rt := range rts {
+		token, err := hub.MintJoinToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		link, err := remote.Join(ctx, token.String(), dir, remote.Facts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := &remote.Node{DataDir: dir, Runtime: rt, Facts: func(context.Context) (remote.Facts, error) { return remote.Facts{}, nil }, Logger: quiet}
+		wg.Go(func() { _ = n.Run(ctx) })
+		eventually(t, "the node to connect", func() bool { return hub.State(link.ServerID).Status != remote.StatusOffline })
+		out = append(out, hub.Client(link.ServerID))
+	}
+	return out
+}
+
+// TestStalledCopyEnds: both servers of a copy write and neither reads, over
+// real node links, until every buffer between them is full. The copy still
+// ends with its budget.
+func TestStalledCopyEnds(t *testing.T) {
+	t.Parallel()
+	p, _, db, _, _ := movePool(t)
+	ss, err := p.c.serviceFor(p.ctx, testSystem, db, apitypes.ScopeRead, "testing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rts []*fake.Runtime
+	var stalled [2]atomic.Int64 // when each side last got a write through
+	for i := range stalled {
+		rt := fake.New()
+		rt.OnJobContext(func(ctx context.Context, spec node.JobSpec) (node.JobResult, error) {
+			b := make([]byte, 64<<10)
+			for ctx.Err() == nil {
+				if _, err := spec.Stream.Stdout.Write(b); err != nil {
+					return node.JobResult{}, err
+				}
+				stalled[i].Store(time.Now().UnixNano())
+			}
+			return node.JobResult{}, ctx.Err()
+		})
+		rts = append(rts, rt)
+	}
+	links := linkedRuntimes(t, rts...)
+	ctx, cancel := context.WithCancel(p.ctx)
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() {
+		_, err := p.c.syncVolume(ctx, ss, store.EnvironmentMove{}, links[0], links[1], "data", syncVolRoot, syncFinal)
+		ended <- err
+	}()
+	eventually(t, "both directions to stall", func() bool {
+		quiet := time.Now().Add(-300 * time.Millisecond).UnixNano()
+		a, b := stalled[0].Load(), stalled[1].Load()
+		return a > 0 && b > 0 && a < quiet && b < quiet
+	})
+	cancel()
+	select {
+	case err := <-ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("the copy ended with %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the copy never ended: both servers wait for each other")
+	}
 }
 
 // TestMoveKeepsOneGeneratedDomainPerServer: moving back and forth keeps

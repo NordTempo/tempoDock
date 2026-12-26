@@ -330,6 +330,12 @@ func (s *sender) open(path string) (*os.File, syscall.Stat_t, error) {
 	return f, st, nil
 }
 
+// isGone reports whether opening a file failed because its path no longer
+// leads to one: it, or a directory above it, was removed or replaced.
+func isGone(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOTDIR)
+}
+
 var errReplaced = errors.New("something else took the file's place")
 
 // content sends op for a file: its bytes as put writes them, their SHA-256
@@ -342,7 +348,7 @@ func (s *sender) content(op byte, rel string, onTarget bool, put func([]byte)) e
 	}
 	start := time.Now()
 	f, pre, err := s.open(path)
-	if gone := errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) || errors.Is(err, errReplaced); gone && s.mode == Live {
+	if (isGone(err) || errors.Is(err, errReplaced)) && s.mode == Live {
 		if onTarget {
 			s.w.byte(opDelete)
 			s.w.string(rel)

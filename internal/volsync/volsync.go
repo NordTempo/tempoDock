@@ -30,10 +30,12 @@
 // tick wouldn't change its time (the "racy" case), gets modification time
 // 0 on the target, so the next pass sends it again. The last pass runs
 // with the source's writer stopped, so it is exact; a Check pass after it
-// compares without changing anything and must find nothing.
+// compares the same way, by size, time, mode, owner and links and never by
+// bytes, changes nothing and must find nothing.
 //
 // Not copied: sockets (ephemeral), extended attributes and ACLs, holes in
-// sparse files (they arrive filled), access times. Symlinks keep their
+// sparse files (they arrive filled), access times. A patched file keeps
+// the attributes and ACLs the target's copy had. Symlinks keep their
 // target and owner, not their own times.
 package volsync
 

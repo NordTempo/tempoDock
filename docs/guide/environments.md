@@ -74,7 +74,7 @@ memory has to stay free, counted [as when placing](servers.md);
 | prepare | Images, network and volumes are made on the target |
 | sync | Volumes and snapshots copy while the services keep running, in passes that each send only what changed |
 | stop | Caddy holds the environment's requests and its containers stop cleanly on the source |
-| copy | A last exact pass, then a check pass that must find no difference; the services copy side by side |
+| copy | A last exact pass, then a check pass that compares every file's size, time, mode and owner and must find no difference; the services copy side by side |
 | start | Every service starts on the target and passes its health check: the ones with volumes first, each group side by side |
 | switch | The environment, routes and domains point at the target, in one go; the hold ends |
 | cleanup | The source's containers go |

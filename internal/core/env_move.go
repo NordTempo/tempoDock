@@ -964,6 +964,10 @@ var syncReportLine = regexp.MustCompile(`dock-sync: entries=\d+ changed=(\d+) by
 func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentMove, src, dst node.Runtime, volume, root string, mode syncMode) (syncReport, error) {
 	manR, manW := io.Pipe()
 	opsR, opsW := io.Pipe()
+	// A job on another server returns only once what it writes is taken.
+	defer context.AfterFunc(ctx, func() {
+		_, _ = manR.CloseWithError(ctx.Err()), opsR.CloseWithError(ctx.Err())
+	})()
 	name := ss.public().DockerName(fmt.Sprintf("move%d_%d", m.ID, time.Now().UnixNano()))
 	recvScript := "exec " + node.SyncPath + " recv " + root
 	if root != syncVolRoot {

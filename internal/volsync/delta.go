@@ -23,6 +23,13 @@ const (
 	// flushEvery is how much of a file a side reads before it passes on
 	// what it found, so that both sides work at once.
 	flushEvery = 8 << 20
+	// unfinished is the time of a file from when it is asked about until
+	// its patch is on disk. A pass after a cut link or power patches it
+	// again: its sums are of what is there. distrusted is the time after a
+	// flush that failed: the next pass sends the file whole. Both are odd,
+	// so that no source has them, as one may well have 0.
+	unfinished = 1_987_654_321
+	distrusted = 2_987_654_321
 )
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
@@ -36,7 +43,7 @@ func blockSum(b []byte) uint64 {
 // patchable reports whether e can go as a patch of te. A file with more
 // names goes whole: a patch would reach the target's other names.
 func (s *sender) patchable(e entry, te *entry) bool {
-	return s.blocks && te != nil && te.typ == typeFile && e.nlink == 1 && te.nlink == 1 && min(e.size, te.size) >= minPatch
+	return s.blocks && te != nil && te.typ == typeFile && e.nlink == 1 && te.nlink == 1 && te.mtime != distrusted && min(e.size, te.size) >= minPatch
 }
 
 // patches sends the files asked about during the walk, then whole the ones
@@ -58,15 +65,20 @@ func (s *sender) patches(out io.Writer) error {
 	if err := s.w.flush(); err != nil {
 		return err
 	}
-	wrong := s.in.uint()
-	for ; wrong > 0 && s.in.err == nil; wrong-- {
-		if rel := s.in.string(); s.in.err == nil {
-			if err := s.file(rel, true); err != nil {
-				return err
-			}
+	// The target reads on once its whole list is taken.
+	var wrong []string
+	for n := s.in.uint(); n > 0 && s.in.err == nil; n-- {
+		wrong = append(wrong, s.in.string())
+	}
+	if err := s.answered(); err != nil {
+		return err
+	}
+	for _, rel := range wrong {
+		if err := s.file(rel, true); err != nil {
+			return err
 		}
 	}
-	return s.answered()
+	return nil
 }
 
 func (s *sender) answered() error {
@@ -193,18 +205,53 @@ func (a *applier) openAsked(rel string) (*os.File, int64) {
 	return f, 0
 }
 
+// openBase opens the file a patch goes into: nil when it is gone from the
+// target or something else took its place.
+func openBase(p string) (*os.File, error) {
+	f, err := os.OpenFile(p, os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if isGone(err) || errors.Is(err, syscall.EISDIR) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return nil, errors.Join(err, f.Close())
+	}
+	return f, nil
+}
+
+// markAsked puts the time unfinished of every asked file on disk, before
+// the first block is written. The target may lose power at any moment, and
+// a later move trusts a file that has the source's time.
+func (a *applier) markAsked() error {
+	for _, rel := range a.asked {
+		p, err := safePath(a.root, rel)
+		if err == nil {
+			err = setTime(p, unfinished)
+		}
+		if err != nil && !isGone(err) {
+			return err
+		}
+	}
+	return a.toDisk()
+}
+
 // patch writes the blocks that changed into a file in place. A file that
-// doesn't match its SHA-256 after that is listed by listWrong.
+// is gone or doesn't match its SHA-256 after that is listed by listWrong.
+// One that matches gets the source's time in finish, once it is on disk.
 func (a *applier) patch(rel string) error {
 	p, err := safePath(a.root, rel)
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(p, os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := openBase(p)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
+	if f != nil {
+		defer func() { _ = f.Close() }()
+	}
 	h := sha256.New()
 	var size int64
 	for {
@@ -217,6 +264,9 @@ func (a *applier) patch(rel string) error {
 		}
 		n := int64(v >> 1)
 		if v&1 == 1 {
+			if f == nil {
+				continue
+			}
 			if _, err := io.CopyBuffer(h, io.NewSectionReader(f, size, n), a.buf); err != nil {
 				return err
 			}
@@ -225,11 +275,14 @@ func (a *applier) patch(rel string) error {
 			if err != nil {
 				return err
 			}
+			a.rep.Bytes += n
+			if f == nil {
+				continue
+			}
 			h.Write(b)
 			if _, err := f.WriteAt(b, size); err != nil {
 				return err
 			}
-			a.rep.Bytes += n
 		}
 		size += n
 	}
@@ -238,14 +291,18 @@ func (a *applier) patch(rel string) error {
 		return err
 	}
 	a.rep.Changed++
-	if !t.intact {
+	if f == nil || !t.intact {
 		a.wrong = append(a.wrong, rel)
-		return setTime(p, 0)
+		return nil
 	}
 	if err := f.Truncate(size); err != nil {
 		return err
 	}
-	return errors.Join(t.apply(f), a.stamp(p, t))
+	if err := t.apply(f); err != nil {
+		return err
+	}
+	a.times = append(a.times, fileTime{p, a.mtime(t)})
+	return nil
 }
 
 // listWrong answers opWrong with the files whose patch failed, which the
