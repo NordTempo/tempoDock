@@ -222,7 +222,7 @@ type OrgFindings struct {
 	Findings []OrgFinding `json:"findings"`
 	// Truncated says there are more findings than the 2,000 worst Dock
 	// reads, so an empty list doesn't mean there are none.
-	Truncated bool `json:"truncated,omitempty" doc:"There are more findings than the 2,000 worst, which are all this looks at; ask for a higher severity, production only or one service to see the rest"`
+	Truncated bool `json:"truncated,omitempty" doc:"There are more findings than the 2,000 worst, which are all this looks at; ask for production only or one service to see the rest"`
 	// Unscanned names live services whose image has no findings yet,
 	// with why.
 	Unscanned []string `json:"unscanned,omitempty"`

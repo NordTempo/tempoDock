@@ -12607,7 +12607,7 @@ export interface components {
         };
         OrgFindings: {
             findings: components["schemas"]["OrgFinding"][] | null;
-            /** @description There are more findings than the 2,000 worst, which are all this looks at; ask for a higher severity, production only or one service to see the rest */
+            /** @description There are more findings than the 2,000 worst, which are all this looks at; ask for production only or one service to see the rest */
             truncated?: boolean;
             unscanned?: string[] | null;
         };

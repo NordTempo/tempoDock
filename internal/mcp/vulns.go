@@ -157,7 +157,7 @@ func orgVulnSummary(r apitypes.OrgFindings, production bool) string {
 	}
 	more := ""
 	if r.Truncated {
-		more = " There are more findings than Dock looks at here: pass service, production_only or a higher min_severity to see the rest."
+		more = " There are more findings than Dock looks at here: pass service or production_only to see the rest."
 	}
 	if len(r.Findings) == 0 {
 		sum := "No findings at that severity in " + where + "."

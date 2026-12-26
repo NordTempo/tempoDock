@@ -451,7 +451,7 @@ func printOrgFindings(g *globals, r apitypes.OrgFindings) error {
 		}
 	}
 	if r.Truncated {
-		g.io.Detail("There are more findings than this covers. See the rest with --production, --min critical or one service: `dock vulns -s SERVICE`.")
+		g.io.Detail("There are more findings than this covers. See the rest with --production or one service at a time: `dock vulns -s SERVICE`.")
 	}
 	for _, u := range r.Unscanned {
 		g.io.Detail("Not scanned: " + u)
