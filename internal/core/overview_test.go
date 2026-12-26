@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -201,6 +202,35 @@ func TestRollbackToMatchesReleaseList(t *testing.T) {
 	check("r3 is the 20th newest", 3)
 	h.deploy(web, "web:bad")
 	check("r3 is no longer listed", 0)
+}
+
+// Every environment has all of its own services, whatever their names.
+func TestOverviewKeepsEnvironmentsApart(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.service("a", apitypes.CreateServiceRequest{})
+	h.service("c", apitypes.CreateServiceRequest{})
+	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "staging"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"b", "d"} {
+		if _, err := h.c.CreateService(h.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.CreateServiceRequest{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o, err := h.c.Overview(h.ctx, testSystem, "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, e := range o.Environments {
+		for _, s := range e.Services {
+			got[e.Environment.Name] += s.Service.Name
+		}
+	}
+	if want := map[string]string{"production": "ac", "staging": "bd"}; !maps.Equal(got, want) {
+		t.Errorf("services by environment = %v, want %v", got, want)
+	}
 }
 
 // The overview's last failed deploy outlives a rollback and clears once a
