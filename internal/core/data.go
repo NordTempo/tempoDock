@@ -135,6 +135,9 @@ func (c *Core) UpdateDatabaseSettings(ctx context.Context, a Actor, ref ServiceR
 		if err != nil {
 			return err
 		}
+		if err := stillIn(ss, svc); err != nil {
+			return err
+		}
 		params = store.SetServiceDatabaseSettingsParams{ID: svc.ID, Database: svc.Database, DatabaseUrlVariable: svc.DatabaseUrlVariable}
 		if req.Database != nil {
 			params.Database = string(*req.Database)

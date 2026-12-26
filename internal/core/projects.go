@@ -359,7 +359,7 @@ func notMovingIn(ctx context.Context, q *store.Queries, es envScope, what string
 	_, err := q.GetOpenEnvironmentMove(ctx, es.env.ID)
 	switch {
 	case err == nil:
-		return conflict("%s is moving to another server; %s once the move ends (`dock env move %s --status`)", es, what, es.env.Name)
+		return conflict("%s is moving, or services move out of it or into it; %s once the move ends", es, what)
 	case store.IsNotFound(err):
 		return nil
 	default:
@@ -692,7 +692,7 @@ func (c *Core) RenameEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 			return err
 		}
 		if _, err := q.GetOpenEnvironmentMove(ctx, es.env.ID); err == nil {
-			return conflict("%s is moving to another server; rename it once the move ends (`dock env move %s --status`)", es, es.env.Name)
+			return conflict("%s is moving, or services move out of it or into it; rename it once the move ends", es)
 		} else if !store.IsNotFound(err) {
 			return err
 		}

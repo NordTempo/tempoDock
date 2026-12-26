@@ -1015,6 +1015,15 @@ func (c *Core) renameTx(ctx context.Context, q *store.Queries, ss svcScope, to s
 	return out, nil
 }
 
+// stillIn refuses a change to ss when svc, the service as it is now, went to
+// another project after ss was looked up.
+func stillIn(ss svcScope, svc store.Service) error {
+	if svc.EnvironmentID != ss.env.ID {
+		return conflict("%s moved to another project meanwhile; do it there", ss)
+	}
+	return nil
+}
+
 // inPlace fails when a service went to another project since es was looked up
 // as its place. A release of it read before this has the values of es.
 func (c *Core) inPlace(ctx context.Context, es envScope, serviceID int64) error {

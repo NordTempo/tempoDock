@@ -157,7 +157,7 @@ func (c *Core) openRun(ctx context.Context, a Actor, ss svcScope, spec runSpec) 
 	// A move waits for the runs it counts once it is in its hold: only a
 	// counted run can tell that none is, and only then where the
 	// environment is.
-	if err = c.moveHolds(ctx, ss.envScope, "run a command"); err == nil {
+	if err = c.moveHolds(ctx, ss, "run a command"); err == nil {
 		ss.env, err = c.store.GetEnvironment(ctx, ss.env.ID)
 	}
 	if err != nil {

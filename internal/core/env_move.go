@@ -312,7 +312,10 @@ func (c *Core) createMove(ctx context.Context, q *store.Queries, p *movePart, fr
 	if _, deleting := c.envDeletes.Load(es.project.ID); deleting {
 		return busy("an environment of project %s is being deleted; move %s once that finishes", es.project.Name, es.env.Name)
 	}
-	var err error
+	err := notMovingIn(ctx, q, es, "move it")
+	if err != nil {
+		return err
+	}
 	p.m, err = q.CreateEnvironmentMove(ctx, store.CreateEnvironmentMoveParams{
 		EnvironmentID: es.env.ID, FromServerID: from.ID, ToServerID: to.ID, MaxHoldS: int64(o.maxHold),
 		DrainID: o.drainID, CreatedBy: o.by, StartedAt: now(),
@@ -470,8 +473,10 @@ func (c *Core) EnvironmentMoveStatus(ctx context.Context, a Actor, ref EnvRef) (
 	return out, err
 }
 
-func (c *Core) moveHolds(ctx context.Context, es envScope, what string) error {
-	m, err := c.store.GetOpenEnvironmentMove(ctx, es.env.ID)
+// moveHolds refuses what for a service that a move is about to stop, or has
+// stopped.
+func (c *Core) moveHolds(ctx context.Context, ss svcScope, what string) error {
+	m, err := c.store.GetOpenEnvironmentMove(ctx, ss.env.ID)
 	switch {
 	case store.IsNotFound(err):
 		return nil
@@ -480,7 +485,13 @@ func (c *Core) moveHolds(ctx context.Context, es envScope, what string) error {
 	case m.Step == string(apitypes.MovePrepare) || m.Step == string(apitypes.MoveSync):
 		return nil
 	}
-	return conflict("%s is switching servers right now; %s again in a few seconds", es, what)
+	if m.ToEnvironmentID != nil {
+		rows, err := c.store.ListEnvironmentMoveServices(ctx, m.ID)
+		if err != nil || !slices.ContainsFunc(rows, func(r store.EnvironmentMoveService) bool { return r.ServiceID == ss.svc.ID }) {
+			return err
+		}
+	}
+	return conflict("%s is moving right now; %s again in a few seconds", ss, what)
 }
 
 // startMoves drives moves that go together, in one goroutine, and ends each
