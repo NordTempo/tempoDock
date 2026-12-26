@@ -249,12 +249,16 @@ func TestTrimScans(t *testing.T) {
 	if _, err := h.c.store.ListImageFindingsSeen(h.ctx, scan.ID); err != nil {
 		t.Fatal(err)
 	}
+	h.deploy(ref, "web:2")
 	// Kept while a release refers to it.
 	if n, err := h.c.scans.Trim(h.ctx, retentionBatch); err != nil || n != 0 {
 		t.Fatalf("trimmed %d, %v", n, err)
 	}
 	rel, _ := h.c.GetRelease(h.ctx, testSystem, ref, 1)
 	if err := h.store.ClearTrimmedReleaseScan(h.ctx, rel.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.c.scans.Sync(h.ctx); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := h.c.scans.Trim(h.ctx, retentionBatch); err != nil || n != 1 {
