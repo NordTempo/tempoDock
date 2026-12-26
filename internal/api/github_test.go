@@ -7,10 +7,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"path"
 	"path/filepath"
 	"strings"
@@ -26,6 +28,9 @@ import (
 )
 
 func TestHooksHandler(t *testing.T) {
+	old := hookReadIdle
+	hookReadIdle = time.Minute
+	t.Cleanup(func() { hookReadIdle = old })
 	ctx := context.Background()
 	dir := t.TempDir()
 	st := storetest.Open(t, filepath.Join(dir, "dock.db"))
@@ -95,35 +100,61 @@ func TestHooksHandler(t *testing.T) {
 			t.Errorf("%s: %d %q, want %d %q", name, status, says, tc.status, tc.says)
 		}
 	}
-	// Slow bodies to the real webhook hold every read slot; a stranger
-	// without the URL is still answered at once, before any slot.
-	var slow []*io.PipeWriter
-	for range maxHookReads {
+	// Slow deliveries, each to a webhook of its own, hold every read slot.
+	// A stranger without a webhook's address or a signature is still
+	// answered at once.
+	reading := make(chan struct{}, maxHookReads)
+	for i := range maxHookReads {
+		ref := web
+		ref.Service = fmt.Sprintf("slow-%d", i)
+		if _, err := c.CreateService(ctx, sys, ref.Env(), apitypes.CreateServiceRequest{Name: ref.Service}); err != nil {
+			t.Fatal(err)
+		}
+		conn, err := c.GitConnect(ctx, sys, ref, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		pr, pw := io.Pipe()
-		slow = append(slow, pw)
-		req, _ := http.NewRequest(http.MethodPost, srv.URL+hookPath, pr)
+		t.Cleanup(func() { _ = pw.Close() })
+		// The server says 100 Continue when it reads the body, so once it
+		// holds a slot.
+		trace := &httptrace.ClientTrace{Got100Continue: func() { reading <- struct{}{} }}
+		req, _ := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, srv.URL+"/hooks/github/"+path.Base(conn.Connection.WebhookURL), pr)
+		req.Header.Set("Expect", "100-continue")
+		req.Header.Set("X-Hub-Signature-256", good)
 		go func() {
 			if resp, err := http.DefaultClient.Do(req); err == nil {
 				_ = resp.Body.Close()
 			}
 		}()
-		_, _ = pw.Write([]byte("{"))
 	}
-	done := make(chan int, 1)
-	go func() {
-		status, _ := post("/hooks/github/"+strings.Repeat("0", 32), "push", good, body)
-		done <- status
-	}()
-	select {
-	case status := <-done:
-		if status != http.StatusNotFound {
-			t.Errorf("unknown hook with the slots taken: %d", status)
+	for range maxHookReads {
+		select {
+		case <-reading:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the slow deliveries never took every read slot")
 		}
-	case <-time.After(5 * time.Second):
-		t.Error("an unknown hook waited for a read slot")
 	}
-	for _, pw := range slow {
-		_ = pw.Close()
+	for name, tc := range map[string]struct {
+		path, sig string
+		status    int
+	}{
+		"unknown hook": {"/hooks/github/" + strings.Repeat("0", 32), good, http.StatusNotFound},
+		"no signature": {hookPath, "", http.StatusUnauthorized},
+	} {
+		done := make(chan int, 1)
+		go func() {
+			status, _ := post(tc.path, "push", tc.sig, body)
+			done <- status
+		}()
+		select {
+		case status := <-done:
+			if status != tc.status {
+				t.Errorf("%s with the slots taken: %d, want %d", name, status, tc.status)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s waited for a read slot", name)
+		}
 	}
 
 	// Nothing but webhook deliveries is served.

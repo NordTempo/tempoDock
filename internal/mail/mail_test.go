@@ -3,7 +3,6 @@ package mail_test
 import (
 	"context"
 	"io/fs"
-	"mime"
 	"net"
 	"os"
 	"path/filepath"
@@ -77,8 +76,20 @@ func TestBuildKeepsHeadersClosed(t *testing.T) {
 	}
 }
 
-// The invite says who, what and until when, escapes what users wrote in
-// its HTML, and has a subject that decodes as written.
+// Mail headers are ASCII, so a subject with other letters is encoded.
+func TestBuildEncodesTheSubject(t *testing.T) {
+	from, _ := mail.ParseAddress("dock@example.com")
+	b, err := mail.Build(mail.Message{From: *from, To: []mail.Address{*from}, Subject: "Join Blåbær", Text: "hi"}, time.Unix(0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "\r\nSubject: =?utf-8?q?Join_Bl=C3=A5b=C3=A6r?=\r\n"; !strings.Contains(string(b), want) {
+		t.Fatalf("no %q in:\n%s", want, b)
+	}
+}
+
+// The invite says who, what and until when, and escapes what users wrote
+// in its HTML.
 func TestInviteMail(t *testing.T) {
 	c, err := mail.InviteMail(mail.Invite{
 		Org: "Acme <script>", Role: "deploy", InvitedBy: "Ana Berg", Email: "kim@example.com",
@@ -97,9 +108,6 @@ func TestInviteMail(t *testing.T) {
 	}
 	if strings.Contains(c.HTML, "<script>") || !strings.Contains(c.HTML, "Acme &lt;script&gt;") {
 		t.Fatalf("HTML doesn't escape the org's name:\n%s", c.HTML)
-	}
-	if dec, err := new(mime.WordDecoder).DecodeHeader(mime.QEncoding.Encode("utf-8", c.Subject)); err != nil || dec != c.Subject {
-		t.Fatalf("subject round trip = %q, %v", dec, err)
 	}
 }
 

@@ -688,19 +688,32 @@ func TestAlertPermissionsAndSecrets(t *testing.T) {
 		}
 	}
 
-	h.channel(apitypes.CreateAlertChannelRequest{Name: "mail", Kind: apitypes.ChannelEmail, To: []string{"ops@example.com"}})
-	h.channel(apitypes.CreateAlertChannelRequest{Name: "slack", Kind: apitypes.ChannelSlack, URL: "https://hooks.slack.com/services/T0/B0/XYZSECRET"})
+	const secret = "XYZSECRET"
+	key := secret + strings.Repeat("k", 30-len(secret))
+	kinds := []apitypes.CreateAlertChannelRequest{
+		{Name: "slack", Kind: apitypes.ChannelSlack, URL: "https://hooks.slack.com/services/T0/B0/" + secret},
+		{Name: "discord", Kind: apitypes.ChannelDiscord, URL: "https://discord.com/api/webhooks/1/" + secret},
+		{Name: "webhook", Kind: apitypes.ChannelWebhook, URL: "https://hooks.example/x", Secret: secret},
+		{Name: "pushover", Kind: apitypes.ChannelPushover, User: key, Token: key},
+		{Name: "telegram", Kind: apitypes.ChannelTelegram, Token: "123456789:" + key, Chat: "-1001"},
+		{Name: "ntfy", Kind: apitypes.ChannelNtfy, URL: "https://ntfy.sh/" + secret, Token: "tk_" + secret},
+	}
+	for _, req := range kinds {
+		h.channel(req)
+	}
 	chs, err := h.c.ListAlertChannels(h.ctx, testSystem, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, _ := json.Marshal(chs)
-	if bytes.Contains(out, []byte("XYZSECRET")) || bytes.Contains(out, []byte("hunter22")) {
+	if out, _ := json.Marshal(chs); bytes.Contains(out, []byte(secret)) {
 		t.Fatalf("channels leak secrets: %s", out)
 	}
-	rows, _ := h.store.ListAlertChannels(h.ctx, 1)
+	rows, err := h.store.ListAlertChannels(h.ctx, 1)
+	if err != nil || len(rows) != len(kinds) {
+		t.Fatalf("%d channels stored, want %d: %v", len(rows), len(kinds), err)
+	}
 	for _, r := range rows {
-		if bytes.Contains(r.Config, []byte("XYZSECRET")) || bytes.Contains(r.Config, []byte("hunter22")) {
+		if bytes.Contains(r.Config, []byte(secret)) {
 			t.Fatalf("channel %s stored in plain text", r.Name)
 		}
 	}
