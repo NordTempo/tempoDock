@@ -138,5 +138,24 @@ elif ! printf '%s\n' "$out" | grep -qF "0002 also exists on main as 0002_main.sq
 	failures=$((failures + 1))
 fi
 
+# A push fetches the commit before it: a full clone keeps all its history,
+# and CI's shallow checkout, which lacks that commit, gets only that one.
+git checkout -q main
+before=$(git rev-parse HEAD)
+git commit -q --allow-empty -m pushed
+push() { # COMMITS [CLONE OPTION]: how many commits the clone has up to BEFORE
+	clone=$repo/clone$1
+	git clone -q ${2:-} "file://$repo" "$clone"
+	if ! out=$(cd "$clone" && GITHUB_EVENT_NAME=push BEFORE=$before "$script" 2>&1); then
+		echo "FAIL: a push in a clone ${2:-}: $out" >&2
+		failures=$((failures + 1))
+	elif got=$(git -C "$clone" rev-list --count "$before") && [ "$got" != "$1" ]; then
+		echo "FAIL: a push in a clone ${2:-}: $got commits up to BEFORE, want $1" >&2
+		failures=$((failures + 1))
+	fi
+}
+push 2
+push 1 --depth=1
+
 [ "$failures" -eq 0 ] && echo "numbering_test: ok"
 exit "$failures"

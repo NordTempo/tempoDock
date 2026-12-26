@@ -29,7 +29,7 @@ if [ -z "$base" ]; then
 	pull_request) base=HEAD^1 ;;
 	push)
 		case "${BEFORE:-}" in "" | 0000000000000000000000000000000000000000) exit 0 ;; esac
-		git fetch -q --depth=1 origin "$BEFORE"
+		"$(dirname "$0")/fetch-base.sh" "$BEFORE"
 		base=$BEFORE
 		;;
 	*) echo "numbering: pass the base revision (origin/main)" >&2; exit 2 ;;
