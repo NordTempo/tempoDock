@@ -138,5 +138,23 @@ elif ! printf '%s\n' "$out" | grep -qF "0002 also exists on main as 0002_main.sq
 	failures=$((failures + 1))
 fi
 
+# A push fetches the commit before it: into a full clone without making it
+# shallow, and into CI's shallow checkout, which lacks that commit.
+git checkout -q main
+before=$(git rev-parse HEAD^)
+for depth in "" --depth=1; do
+	clone=$repo/clone$depth
+	git clone -q $depth "file://$repo" "$clone"
+	was=$(git -C "$clone" rev-parse --is-shallow-repository)
+	if ! out=$(cd "$clone" && GITHUB_EVENT_NAME=push BEFORE=$before "$script" 2>&1); then
+		echo "FAIL: a push in a clone $depth: $out" >&2
+		failures=$((failures + 1))
+	fi
+	if [ "$(git -C "$clone" rev-parse --is-shallow-repository)" != "$was" ]; then
+		echo "FAIL: a push made a full clone shallow" >&2
+		failures=$((failures + 1))
+	fi
+done
+
 [ "$failures" -eq 0 ] && echo "numbering_test: ok"
 exit "$failures"

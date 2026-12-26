@@ -56,7 +56,7 @@ else
 	pull_request) base=HEAD^1 ;;
 	push)
 		case "${BEFORE:-}" in "" | 0000000000000000000000000000000000000000) all ;; esac
-		git fetch -q --depth=1 origin "$BEFORE" || all
+		"$(dirname "$0")/fetch-base.sh" "$BEFORE" || all
 		base=$BEFORE
 		;;
 	*) all ;;
