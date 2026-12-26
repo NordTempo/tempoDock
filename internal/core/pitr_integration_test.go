@@ -35,7 +35,8 @@ func buildDock(t *testing.T) string {
 	return path
 }
 
-// ADR 0093 with real Postgres, restic and MinIO: rows are written while
+// ADR 0093 with real Postgres, restic and MinIO, whose repository is locked
+// when a restore reads it: rows are written while
 // the database archives, a restore to a time between two writes holds
 // exactly the rows before it, a time after the last commit replays the
 // archive to its end, and a lost segment refuses with the time the
@@ -150,6 +151,7 @@ func TestIntegrationPointInTimeRestore(t *testing.T) {
 		}
 		return waitBackupRun(t, c, db, res.Restore.ID)
 	}
+	lockBeforeDumps(t, c)
 	if r := restore(between, "db-between"); r.Status != apitypes.BackupSucceeded {
 		t.Fatalf("restore between rows 10 and 11: %+v", r)
 	}

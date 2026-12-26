@@ -12,18 +12,22 @@ import (
 	"net"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/volume"
 	"github.com/moby/moby/client"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
+	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/docker"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -388,4 +392,60 @@ func freePortRange(t *testing.T, slot int64) int {
 	}
 	t.Fatal("no free host port range")
 	return 0
+}
+
+// lockBeforeDumps has each restic dump of c's jobs find the repository
+// locked by a check, as the weekly one locks it, and wait for it. The check
+// runs a tenth of a second at a time, so its lock isn't missed on a slow
+// host. Call it once a backup has installed restic, and with no other job
+// in the repository.
+func lockBeforeDumps(t *testing.T, c *Core) {
+	t.Helper()
+	cli, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cli.Close() }()
+	ctx := context.Background()
+	vols, err := cli.VolumeList(ctx, client.VolumeListOptions{Filters: client.Filters{}.Add("label", node.LabelControlPlane+"="+c.install)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(vols.Items, func(v volume.Volume) bool { return jobrun.ToolVolume(v.Name) })
+	if i < 0 {
+		t.Fatal("no backup has installed restic yet")
+	}
+	res, err := c.rt.RunJob(ctx, node.JobSpec{
+		Name: fmt.Sprintf("dock_it_lock_%d", time.Now().UnixNano()), Image: c.cfg.Backup.ResticImage,
+		Labels: node.Labels{ControlPlane: c.install}, Mounts: []node.Mount{{Volume: vols.Items[i].Name, Path: restic.BinDir}},
+		Script: `set -eu
+cd ` + restic.BinDir + `
+mv restic restic.real
+cat >restic <<'EOF'
+#!/bin/sh
+real="$0.real"
+case " $* " in *" dump "*)
+  before="$("$real" --no-lock list locks)" held='' tries=0
+  while [ -z "$held" ]; do
+    [ $tries -lt 20 ] || { echo "the test couldn't lock the repository" >&2; exit 1; }
+    tries=$((tries + 1))
+    "$real" --no-cache check --read-data >/dev/null 2>&1 &
+    check=$!
+    sleep 0.3
+    while kill -STOP $check 2>/dev/null && [ "$(cut -d' ' -f3 /proc/$check/stat)" = T ]; do
+      [ "$("$real" --no-lock list locks)" = "$before" ] || { held=1; break; }
+      kill -CONT $check
+      sleep 0.1
+    done
+    [ -n "$held" ] || wait $check || true
+  done
+  (sleep 2; kill -CONT $check) >/dev/null 2>&1 & ;;
+esac
+exec "$real" "$@"
+EOF
+chmod 755 restic`,
+	})
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("wrap restic: %v %+v", err, res)
+	}
 }

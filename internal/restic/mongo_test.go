@@ -47,7 +47,7 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	script = strings.ReplaceAll(script, BinDir+"/restic", filepath.Join(bin, "restic"))
+	script = strings.ReplaceAll(script, BinDir+"/restic --quiet", filepath.Join(bin, "restic"))
 	script = strings.ReplaceAll(script, "/tmp/dock-mongo.yaml", filepath.Join(dir, "auth.yaml"))
 	password := `it's "quoted" $HOME`
 	cmd := exec.Command("sh", "-c", script)

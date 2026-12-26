@@ -21,7 +21,8 @@ import (
 
 // Templates, backups and restores on the real Docker runtime: create a
 // Redis from its template, write data, back it up to the local restic
-// repository, restore it into a new service and read the data back there.
+// repository, restore it into a new service while the repository is locked
+// and read the data back there.
 // Postgres's run in TestIntegrationPostgresRolesRestore and
 // TestIntegrationMoveBackups.
 func TestIntegrationTemplateBackupRestore(t *testing.T) {
@@ -51,6 +52,7 @@ func TestIntegrationTemplateBackupRestore(t *testing.T) {
 	if done.Status != apitypes.BackupSucceeded || done.Snapshot == "" || done.SizeBytes == 0 {
 		t.Fatalf("backup: %+v", done)
 	}
+	lockBeforeDumps(t, c)
 	res, err := c.RestoreBackup(ctx, testSystem, cache, apitypes.RestoreBackupRequest{Snapshot: done.Snapshot[:8]})
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +112,8 @@ func TestIntegrationFirstBackupsAtOnce(t *testing.T) {
 
 // A Postgres backup carries the server's roles: a table policy TO a role
 // made inside the server restores into a new service, where the role is
-// created (without its password) before pg_restore needs it.
+// created (without its password) before pg_restore needs it. The restore
+// waits for the repository's lock.
 func TestIntegrationPostgresRolesRestore(t *testing.T) {
 	t.Parallel()
 	c := dockerHarness(t)
@@ -150,6 +153,7 @@ func TestIntegrationPostgresRolesRestore(t *testing.T) {
 	if done.Status != apitypes.BackupSucceeded {
 		t.Fatalf("backup: %+v", done)
 	}
+	lockBeforeDumps(t, c)
 	res, err := c.RestoreBackup(ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: done.Snapshot[:8]})
 	if err != nil {
 		t.Fatal(err)
