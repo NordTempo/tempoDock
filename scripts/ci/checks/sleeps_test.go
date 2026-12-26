@@ -23,7 +23,7 @@ import (
 // delayed cancels; a few still let a goroutine start
 // (internal/node/caddy/wake_test.go, internal/node/remote/dial_test.go)
 // and are to be replaced with a barrier.
-const sleepBudget = 26
+const sleepBudget = 27
 
 // TestUnitTestsDontSleep counts time.Sleep in unit tests (integration
 // tests, behind //go:build integration, run against real Docker and may

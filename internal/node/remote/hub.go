@@ -351,14 +351,14 @@ func (h *Hub) handle(ctx context.Context, raw net.Conn, release func()) (dock bo
 	return true, h.connect(ctx, hsCtx, conn, key, keyFP)
 }
 
-func (h *Hub) newClientConn(ctx context.Context, conn net.Conn) (*http.ClientConn, error) {
+func (h *Hub) newClientConn(ctx context.Context, conn *tls.Conn) (*http.ClientConn, error) {
 	ka := or(h.o.KeepAlive, DefaultKeepAlive)
 	tr := &http.Transport{
 		Protocols:              h2Only(),
 		HTTP2:                  &http.HTTP2Config{SendPingTimeout: ka, PingTimeout: ka},
 		MaxResponseHeaderBytes: maxHeaderBytes,
 		DialContext: func(context.Context, string, string) (net.Conn, error) {
-			return opaqueConn{conn}, nil
+			return newOpaqueConn(conn), nil
 		},
 	}
 	return tr.NewClientConn(ctx, "http", "node:80")

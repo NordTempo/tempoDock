@@ -235,22 +235,38 @@ func pipeCall(w http.ResponseWriter, r *http.Request, up io.Reader, conn net.Con
 		}
 		_ = conn.Close()
 	}()
-	_, _ = io.Copy(flushWriter{w, rc}, conn)
+	_, _ = io.Copy(&flushWriter{w: w, rc: rc}, conn)
 
 	_ = conn.Close()
 	_ = r.Body.Close()
 	<-upDone
 }
 
+// flushWriter sends what is written at once. The frame after one that was
+// slow to leave is small.
 type flushWriter struct {
-	w  io.Writer
-	rc *http.ResponseController
+	w    io.Writer
+	rc   *http.ResponseController
+	slow bool
 }
 
-func (f flushWriter) Write(p []byte) (int, error) {
-	n, err := f.w.Write(p)
-	if err == nil {
-		err = f.rc.Flush()
+func (f *flushWriter) Write(p []byte) (int, error) {
+	done := 0
+	for done < len(p) {
+		chunk := p[done:]
+		if f.slow {
+			chunk = chunk[:min(len(chunk), slowChunk)]
+		}
+		start := time.Now()
+		n, err := f.w.Write(chunk)
+		done += n
+		if err == nil {
+			err = f.rc.Flush()
+		}
+		if err != nil {
+			return done, err
+		}
+		f.slow = time.Since(start) > slowFrame
 	}
-	return n, err
+	return done, nil
 }

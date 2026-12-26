@@ -772,7 +772,7 @@ func (o *responder) fail(e *Error) {
 }
 
 func serveConn(ctx context.Context, conn *tls.Conn, h http.Handler, ka time.Duration, log *slog.Logger) error {
-	wc := &watchedConn{Conn: opaqueConn{conn}, done: make(chan struct{})}
+	wc := &watchedConn{Conn: newOpaqueConn(conn), done: make(chan struct{})}
 	srv := &http.Server{
 		Handler:        h,
 		Protocols:      h2Only(),

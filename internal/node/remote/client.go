@@ -798,7 +798,7 @@ func open(ctx context.Context, s *session, op string, args any, body io.Reader) 
 	}
 	var r io.Reader = bytes.NewReader(append(line, '\n'))
 	if body != nil {
-		r = io.MultiReader(r, body)
+		r = &chunkReader{Reader: io.MultiReader(r, body)}
 		if c, ok := body.(io.Closer); ok {
 
 			r = struct {
