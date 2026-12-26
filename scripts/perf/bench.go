@@ -117,7 +117,7 @@ func writeBaseline(o options, old, b baseline) error {
 
 // allocsNoise is the rise in a benchmark's allocations (a fraction, plus
 // 2 allocations) that counts as noise: map growth and the like move a
-// median of 5 runs by under 2% (and most by under 0.5%). A rise past it,
+// run by under 2% (and most by under 0.5%). A rise past it,
 // still within the gate, warns (checkBench).
 const allocsNoise = 0.01
 
@@ -126,9 +126,9 @@ func checkBench(o options, t *table) error {
 	if err != nil {
 		return err
 	}
-	short := o
-	short.benchTime, short.benchCount = "50ms", 3
-	runs, calib, err := runBenchmarks(short, "", nil, ".")
+	once := o
+	once.benchCount = 1
+	runs, calib, err := runBenchmarks(once, "", nil, ".")
 	if err != nil {
 		return err
 	}
@@ -160,41 +160,40 @@ func checkBench(o options, t *table) error {
 		return measured, budget, allocsOK, nsOK
 	}
 
-	over := func() (names, slow []string) {
-		for name, rs := range runs.byName {
-			if _, ok := base.Benchmarks[name]; !ok {
-				continue
-			}
-			_, _, allocsOK, nsOK := judge(name, summarize(rs))
-			if !allocsOK || !nsOK {
-				names = append(names, name)
-			}
+	// Shared machines (CI runners, a busy laptop) have bursts of noise, and
+	// noise only adds time: benchmarks with a regression run o.benchCount
+	// times more and the fastest of all runs counts. Only those benchmarks (by top-level
+	// function, in their packages) run again, not their whole packages.
+	var again, funcs, slow []string
+	for name, rs := range runs.byName {
+		if _, ok := base.Benchmarks[name]; !ok {
+			continue
+		}
+		if _, _, allocsOK, nsOK := judge(name, summarize(rs)); !allocsOK || !nsOK {
 			if !nsOK {
 				slow = append(slow, name)
 			}
+			if !slices.Contains(again, runs.dir[name]) {
+				again = append(again, runs.dir[name])
+			}
+			if f := topLevel(name); !slices.Contains(funcs, f) {
+				funcs = append(funcs, f)
+			}
 		}
-		return names, slow
 	}
+	if len(again) > 0 {
+		pattern := "^(" + strings.Join(funcs, "|") + ")$"
 
-	// Benchmarks over budget in the short run (by top-level function, in
-	// their packages) are measured in full, which counts instead. Those
-	// still slow are timed at the base revision too.
-	if again, _ := over(); len(again) > 0 {
-		var pkgs, funcs []string
-		for _, name := range again {
-			pkgs, funcs = append(pkgs, runs.dir[name]), append(funcs, topLevel(name))
+		if o.baseRev != "" {
+			atRev = timesAtBase(o, base, slow, runs.dir)
 		}
-		slices.Sort(pkgs)
-		slices.Sort(funcs)
-		pkgs, pattern := slices.Compact(pkgs), "^("+strings.Join(slices.Compact(funcs), "|")+")$"
-		fmt.Fprintf(os.Stderr, "perf: measuring benchmarks over budget in full: %s in %s\n", pattern, strings.Join(pkgs, " "))
-		full, _, err := runBenchmarks(o, "", pkgs, pattern)
+		fmt.Fprintf(os.Stderr, "perf: re-running benchmarks over budget: %s in %s\n", pattern, strings.Join(again, " "))
+		more, _, err := runBenchmarks(o, "", again, pattern)
 		if err != nil {
 			return err
 		}
-		maps.Copy(runs.byName, full.byName)
-		if _, slow := over(); o.baseRev != "" && len(slow) > 0 {
-			atRev = timesAtBase(o, base, slow, runs.dir)
+		for name, rs := range more.byName {
+			runs.byName[name] = append(runs.byName[name], rs...)
 		}
 	}
 

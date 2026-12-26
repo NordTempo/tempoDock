@@ -263,9 +263,9 @@ masking secret values in logs (`BenchmarkRedactLine`, `BenchmarkRedactBuildLog`)
 - **Comparing across machines.** A fixed pure-Go workload is timed next to
   the benchmarks; ns/op is compared relative to it, so a slower CI runner
   doesn't read as a regression. The fastest run counts (noise only
-  adds time). A check first runs every benchmark shortly, 3 times 50 ms;
-  one over budget is then measured in full, 5 times 200 ms as for the
-  baseline (alone, not its whole package), and that counts instead.
+  adds time). A check runs every benchmark once (200 ms), and one
+  over budget 5 times more (alone, not its whole package) before it
+  fails.
   One number can't stand for every kind of code, though: GitHub's
   runners time the workload about as fast as the baseline's machine but
   tight, allocation-free loops 1.5-2.8x slower (`BenchmarkDrainEnqueue`
@@ -287,8 +287,8 @@ masking secret values in logs (`BenchmarkRedactLine`, `BenchmarkRedactBuildLog`)
   tmpfs and 38-54 µs on a shared disk (WAL writes, checkpoint fsyncs),
   and the same code read anywhere from 16 to 60 µs on CI. API latency budgets scale with the same factor on
   machines slower than the baseline's.
-- **Allocations gate, timings warn.** Allocations barely vary (the
-  median of 5 runs moves under 2%, most under 0.5%), so they fail CI past
+- **Allocations gate, timings warn.** Allocations barely vary (a
+  run moves under 2%, most under 0.5%), so they fail CI past
   3% (+2) of the baseline, on shared runners too, and any rise past 1%
   (+2) warns. Fix such a rise or re-record it in the pull request that
   made it, with the reason: a looser gate let small rises add up unseen
