@@ -4,6 +4,7 @@ package mongotest
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"net"
 	"os/exec"
@@ -39,7 +40,7 @@ func (s *Server) Stop() { _ = exec.Command("docker", "rm", "-fv", s.name).Run() 
 
 // Start starts a server and waits until its root user logs in.
 func Start() (*Server, error) {
-	name := fmt.Sprintf("dock-mongotest-%d", time.Now().UnixNano())
+	name := "dock-mongotest-" + rand.Text()
 	out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::27017",
 		"-e", "MONGO_INITDB_ROOT_USERNAME="+Root, "-e", "MONGO_INITDB_ROOT_PASSWORD="+Password,
 		Image, "mongod", "--wiredTigerCacheSizeGB", "0.25").CombinedOutput()

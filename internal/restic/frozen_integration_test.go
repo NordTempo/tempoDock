@@ -3,7 +3,7 @@
 package restic
 
 import (
-	"fmt"
+	"crypto/rand"
 	"os/exec"
 	"strings"
 	"testing"
@@ -45,7 +45,7 @@ INSERT INTO app.notes (body) SELECT body FROM app.notes"`, mysql},
 				}
 				return out
 			}
-			name := fmt.Sprintf("dock-resticfz-%d", time.Now().UnixNano())
+			name := "dock-resticfz-" + rand.Text()
 			must("network", "create", name)
 			t.Cleanup(func() { _ = exec.Command("docker", "network", "rm", name).Run() })
 			server := must("run", "-d", "--network", name, "--network-alias", "db", "-e", tc.env, tc.image)

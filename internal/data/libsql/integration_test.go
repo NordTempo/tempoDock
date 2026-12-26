@@ -4,6 +4,7 @@ package libsql
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,7 +29,7 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	name := fmt.Sprintf("dock-libsqltest-%d", time.Now().UnixNano())
+	name := "dock-libsqltest-" + rand.Text()
 	public, _ := PublicKey(key)
 	out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::8080", "-e", "SQLD_AUTH_JWT_KEY="+public,
 		"--entrypoint", "/bin/sqld", image, "--db-path", "/tmp/iku.db", "--http-listen-addr", "0.0.0.0:8080", "--no-welcome").CombinedOutput()
