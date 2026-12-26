@@ -263,8 +263,6 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-          cache: true
-          cache_dependency_path: web/pnpm-lock.yaml
       # Shared runners are too noisy for timing budgets: they warn here and
       # are enforced locally (make perf). Sizes, memory and allocs still fail.
       # A change to the UI alone checks only what the UI moves: the
@@ -394,8 +392,6 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: mobile/package.json
-          cache: true
-          cache_dependency_path: mobile/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm exec expo export --platform web --output-dir "$RUNNER_TEMP/mobile-web"
@@ -420,8 +416,6 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-          cache: true
-          cache_dependency_path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       # Typecheck, Biome, the client against web/openapi.json, and the
       # recorder against its build.
@@ -478,8 +472,6 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-          cache: true
-          cache_dependency_path: web/pnpm-lock.yaml
       - name: make check on a trivial change
         run: |
           printf '\nvar _   =   0\n' >> internal/pack/pack.go
@@ -507,8 +499,6 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: site/package.json
-          cache: true
-          cache_dependency_path: site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm build
