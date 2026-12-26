@@ -888,6 +888,55 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.sees(emptyHome);
   },
 
+  // Each page asks for what it shows, once, and for a service's charts
+  // without waiting for its releases.
+  async "page-loads"(page) {
+    const answers = (part: string) =>
+      page.events.flatMap((e) =>
+        e.kind === "response" && e.url.includes(part) ? [e.url] : [],
+      );
+    await open(page, "/acme/shop");
+    if (answers("/audit?").length > 0)
+      throw new Error("a project's services loaded its activity");
+    await page.click({ role: "link", name: "Activity", in: "Project" });
+    await page.sees({ role: "link", name: "All activity" });
+    if (answers("/audit?").length !== 1)
+      throw new Error("the Activity tab didn't load its activity once");
+
+    await open(page, "/acme/shop");
+    const held: string[] = [];
+    page.cdp.on("Fetch.requestPaused", (p) => held.push(String(p.requestId)));
+    await page.cdp.send("Fetch.enable", {
+      patterns: [{ urlPattern: "*/services/web/releases*" }],
+    });
+    try {
+      await page.click({
+        role: "link",
+        name: "web",
+        in: "production services",
+      });
+      await until(
+        "the charts load while the releases are held back",
+        async () =>
+          held.length > 0 &&
+          answers("/services/web/stats?").length > 0 &&
+          answers("/services/web/traffic?").length > 0,
+      );
+    } finally {
+      for (const requestId of held)
+        await page.cdp.send("Fetch.continueRequest", { requestId });
+      await page.cdp.send("Fetch.disable");
+    }
+    await page.sees({ role: "link", name: /^CPU/ });
+    await page.settled();
+    const charts = [
+      ...answers("/services/web/stats?"),
+      ...answers("/services/web/traffic?"),
+    ];
+    if (new Set(charts).size !== charts.length)
+      throw new Error(`a chart loaded twice: ${charts.join(" ")}`);
+  },
+
   async "error-done"(page) {
     const title = "ReferenceError: Stripe is not defined";
     const state = async () => {

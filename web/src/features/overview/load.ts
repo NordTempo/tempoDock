@@ -8,21 +8,17 @@ import { startOpen } from "./startOpen";
 // they import lands in the first page load.
 
 /**
- * Loads what ProjectView reads: the overview and the project's activity,
- * and for the environments that start open (`named` is the address's)
- * their changes to apply and what uses what, so nothing moves the rows
- * later; someone who can't read those gets the page without. Answers the
- * overview.
+ * Loads what ProjectView's services read: the overview, and for the
+ * environments that start open (`named` is the address's) their changes
+ * to apply and what uses what, so nothing moves the rows later; someone
+ * who can't read those gets the page without. Answers the overview.
  */
 export async function loadProject(
   queryClient: QueryClient,
   project: string,
   named?: string,
 ) {
-  const [overview] = await Promise.all([
-    queryClient.ensureQueryData(queries.overview(project)),
-    queryClient.ensureQueryData(queries.audit({ project })),
-  ]);
+  const overview = await queryClient.ensureQueryData(queries.overview(project));
   const open = startOpen(overview.environments, named);
   await Promise.all(
     overview.environments
