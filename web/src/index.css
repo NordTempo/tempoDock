@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * Self-hosted fonts (public/fonts, OFL licensed, license texts next to them):
+ * Self-hosted fonts (src/fonts; OFL licensed, license texts in public/fonts):
  * Inter and JetBrains Mono variable fonts, subset to Latin plus the arrows,
  * shapes and dingbats the status glyphs use. Each family fills the other's
  * gaps (Inter has no ✕ or ▾, JetBrains Mono no ↻ or ↵), so both stacks list
@@ -12,7 +12,7 @@
   font-style: normal;
   font-weight: 400 700;
   font-display: swap;
-  src: url("/fonts/inter-latin.woff2") format("woff2");
+  src: url("./fonts/inter-latin.woff2") format("woff2");
 }
 
 @font-face {
@@ -20,7 +20,7 @@
   font-style: normal;
   font-weight: 400 700;
   font-display: swap;
-  src: url("/fonts/jetbrains-mono-latin.woff2") format("woff2");
+  src: url("./fonts/jetbrains-mono-latin.woff2") format("woff2");
 }
 
 /*

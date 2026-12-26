@@ -80,6 +80,7 @@ type assets struct {
 // initialAssets sums the files dist/index.html loads up front. Fonts count
 // once each, whether preloaded or declared in an initial stylesheet (an
 // upper bound: a browser fetches a declared font only when text uses it).
+// It fails on a font that every load would ask for again or load twice.
 func initialAssets(dist string) (assets, error) {
 	index, err := os.ReadFile(filepath.Join(dist, "index.html"))
 	if err != nil {
@@ -115,15 +116,11 @@ func initialAssets(dist string) (assets, error) {
 	a := assets{js: entry + preload, jsFiles: entries + preloads, css: css}
 
 	fonts := map[string]bool{}
-	add := func(from, ref string) {
+	resolve := func(from, ref string) string {
 		if strings.HasPrefix(ref, "/") {
-			fonts[filepath.Join(dist, ref)] = true
-		} else {
-			fonts[filepath.Join(from, ref)] = true
+			return filepath.Join(dist, ref)
 		}
-	}
-	for _, m := range fontPreloadRe.FindAllSubmatch(index, -1) {
-		add(dist, string(m[1]))
+		return filepath.Join(from, ref)
 	}
 	for _, m := range stylesheetRe.FindAllSubmatch(index, -1) {
 		sheet := filepath.Join(dist, strings.TrimPrefix(string(m[1]), "/"))
@@ -132,10 +129,18 @@ func initialAssets(dist string) (assets, error) {
 			return assets{}, err
 		}
 		for _, f := range fontURLRe.FindAllSubmatch(b, -1) {
-			add(filepath.Dir(sheet), string(f[1]))
+			fonts[resolve(filepath.Dir(sheet), string(f[1]))] = true
+		}
+	}
+	for _, m := range fontPreloadRe.FindAllSubmatch(index, -1) {
+		if p := resolve(dist, string(m[1])); !fonts[p] {
+			return assets{}, fmt.Errorf("index.html preloads %s, which no stylesheet names: the page loads its font twice", m[1])
 		}
 	}
 	for p := range fonts {
+		if filepath.Dir(p) != filepath.Join(dist, "assets") {
+			return assets{}, fmt.Errorf("%s is not under /assets/, so every page load asks for it again: keep fonts in web/src/fonts", p)
+		}
 		st, err := os.Stat(p)
 		if err != nil {
 			return assets{}, err
