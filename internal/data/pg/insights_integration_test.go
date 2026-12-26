@@ -315,8 +315,9 @@ func countTrips(tg *data.Target) (trips, dials *atomic.Int64) {
 }
 
 // TestRoundTrips: a database can be a network away, so the whole Health
-// tab is one trip a query (8) plus BEGIN, one SAVEPOINT and ROLLBACK, and
-// a page is no slower the first time its filter is used.
+// tab is one trip a query (8) plus BEGIN, one SAVEPOINT and ROLLBACK, a
+// page is no slower the first time its filter is used, and the status is
+// one trip from the first.
 func TestRoundTrips(t *testing.T) {
 	ctx := ctxT(t)
 	e := newEngine(t)
@@ -352,6 +353,12 @@ func TestRoundTrips(t *testing.T) {
 		}
 	}
 	count(page())
+	if n := count(func() error {
+		_, err := e.Status(ctx, tg)
+		return err
+	}); n != 1 {
+		t.Errorf("the first status on a connection: %d trips, want 1", n)
+	}
 	if first, again := count(page(apitypes.DataFilter{Column: "qty", Op: apitypes.FilterEq, Value: "3"})), count(page()); first != again {
 		t.Errorf("a page with a new filter: %d trips, a page seen before: %d", first, again)
 	}

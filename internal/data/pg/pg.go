@@ -91,7 +91,7 @@ func (e *Engine) Status(ctx context.Context, t data.Target) (data.ServerInfo, er
 	var num int
 	var readsAll, masked bool
 	err = cn.Conn.QueryRow(ctx, "SELECT current_setting('server_version_num')::int, pg_has_role(current_user, 'pg_read_all_data', 'MEMBER'), to_regrole($1) IS NOT NULL",
-		string(data.RoleReaderMasked)).Scan(&num, &readsAll, &masked)
+		pgx.QueryExecModeExec, string(data.RoleReaderMasked)).Scan(&num, &readsAll, &masked)
 	if err != nil {
 		cn.Broken = true
 		return data.ServerInfo{}, fmt.Errorf("%w: %w", data.ErrUnreachable, err)

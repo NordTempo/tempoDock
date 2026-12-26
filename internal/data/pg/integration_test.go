@@ -309,6 +309,7 @@ func TestSchemaCountsUnanalysed(t *testing.T) {
 	}
 	tg := target(40)
 	tg.Database = "counts"
+	trips, _ := countTrips(&tg)
 	// Grants are per database; the owner's tables created after setup are
 	// readable through default privileges.
 	if _, err := newEngine(t).Setup(ctx, tg, owner, tg.Reader, tg.Writer); err != nil {
@@ -348,6 +349,28 @@ func TestSchemaCountsUnanalysed(t *testing.T) {
 		return *tb.ExactRows
 	}
 
+	// readCounts reads the schema on a used connection: its counts by
+	// table, and its trips.
+	readCounts := func(e *Engine) (map[string]int64, int64) {
+		t.Helper()
+		e.Forget(tg.ServiceID)
+		used, err := e.acquire(ctx, tg, data.RoleReader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.release(used)
+		before := trips.Load()
+		s, err := e.Schema(ctx, tg, data.Call{Actor: "test"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, got := trips.Load()-before, map[string]int64{}
+		for _, tb := range s.Tables {
+			got[tb.Name] = exact(tb)
+		}
+		return got, n
+	}
+
 	// Counting big's 300,000 rows within the production timeout depends on
 	// the machine; that it is counted at all is what's tested here.
 	e := newEngine(t)
@@ -382,6 +405,50 @@ func TestSchemaCountsUnanalysed(t *testing.T) {
 	if exact(got["big"]) != -1 || exact(got["a4"]) != 4 || exact(got["a1"]) != 1 {
 		t.Fatalf("over the cap: a1 %d, a4 %d, big %d", exact(got["a1"]), exact(got["a4"]), exact(got["big"]))
 	}
+	// BEGIN, the catalog, the four counts together and ROLLBACK.
+	if got, n := readCounts(e); n != 4 || got["a1"] != 1 || got["a2"] != 2 || got["a3"] != 3 || got["a4"] != 4 {
+		t.Fatalf("four counts: %v in %d trips, want 4", got, n)
+	}
+
+	// Each count has the timeout to itself: a slow one, whichever its
+	// place, and an unreadable one stay unknown, and the others are
+	// counted. All four have one size, so they are counted by name.
+	second := newEngine(t)
+	second.countTimeout = time.Second
+	for _, name := range []string{"a1", "a2", "a4"} {
+		if err := simpleExec(ctx, cn, fmt.Sprintf("ALTER TABLE %s ENABLE ROW LEVEL SECURITY; CREATE POLICY slow ON %[1]s USING ((SELECT true FROM pg_sleep(5)))", name)); err != nil {
+			t.Fatal(err)
+		}
+		got, n := readCounts(second)
+		for i, other := range []string{"a1", "a2", "a3", "a4"} {
+			if want := int64(i + 1); other == name && got[other] != -1 || other != name && got[other] != want {
+				t.Errorf("%s slow: %v", name, got)
+			}
+		}
+		if n != 4 {
+			t.Errorf("%s slow: %d trips, want 4", name, n)
+		}
+		if err := simpleExec(ctx, cn, fmt.Sprintf("DROP POLICY slow ON %s; ALTER TABLE %[1]s DISABLE ROW LEVEL SECURITY", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Three counts that take 0.4 s each are over the timeout together.
+	for _, name := range []string{"a1", "a2", "a3"} {
+		if err := simpleExec(ctx, cn, fmt.Sprintf("ALTER TABLE %s ENABLE ROW LEVEL SECURITY; CREATE POLICY slowish ON %[1]s USING ((SELECT true FROM pg_sleep(0.4)))", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := readCounts(second); got["a1"] != 1 || got["a2"] != 2 || got["a3"] != 3 || got["a4"] != 4 {
+		t.Errorf("counts within the timeout one by one: %v", got)
+	}
+
+	// Row-level security hides rows from the reader's count, too.
+	if err := simpleExec(ctx, cn, "DROP POLICY slowish ON a1; REVOKE SELECT ON a2 FROM dock_reader"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := readCounts(second); got["a1"] != 0 || got["a2"] != -1 || got["a3"] != 3 || got["a4"] != 4 {
+		t.Errorf("a1's rows hidden, a2 not readable: %v", got)
+	}
 
 	// Analysed tables keep their estimate and get no count.
 	main, err := e.Schema(ctx, target(1), data.Call{}, nil)
@@ -392,6 +459,50 @@ func TestSchemaCountsUnanalysed(t *testing.T) {
 		if tb.Name == "items" && (tb.ExactRows != nil || tb.EstimatedRows != 250) {
 			t.Fatalf("analysed items: %+v", tb)
 		}
+	}
+}
+
+// TestCountUnanalysedKeepsTheTransaction: a table gone since the catalog
+// was read stays unknown, the read's own statement timeout is back after
+// the counts, and a canceled read stops at once.
+func TestCountUnanalysedKeepsTheTransaction(t *testing.T) {
+	ctx := ctxT(t)
+	tg := target(75)
+	e := newEngine(t)
+	table := func(name string) apitypes.DataTable {
+		return apitypes.DataTable{Schema: "public", Name: name, Kind: apitypes.TableKindTable, EstimatedRows: -1}
+	}
+	if err := e.read(ctx, tg, data.RoleReader, data.Call{}, 7*time.Second, func(cn *conn) error {
+		cat := &catalog{tables: []apitypes.DataTable{table("customers"), table("gone"), table("nokey")}}
+		if err := e.countUnanalysed(ctx, cn, cat); err != nil {
+			return err
+		}
+		if c, n := cat.tables[0].ExactRows, cat.tables[2].ExactRows; c == nil || *c != 5 || cat.tables[1].ExactRows != nil || n == nil || *n != 30 {
+			t.Errorf("counts around a dropped table: %+v", cat.tables)
+		}
+		var timeout string
+		if err := cn.Conn.QueryRow(ctx, "SHOW statement_timeout").Scan(&timeout); err != nil || timeout != "7s" {
+			t.Errorf("statement timeout after the counts: %q %v", timeout, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	ownerExec(t, ctx, `CREATE TABLE slow_count (id int); ALTER TABLE slow_count ENABLE ROW LEVEL SECURITY;
+CREATE POLICY slow ON slow_count USING ((SELECT true FROM pg_sleep(20))); INSERT INTO slow_count VALUES (1)`)
+	t.Cleanup(func() {
+		ownerExec(t, context.Background(), "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'dock_reader' AND query LIKE '%slow_count%'; DROP TABLE slow_count")
+	})
+	e.countTimeout = 20 * time.Second
+	canceled, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err := e.read(canceled, tg, data.RoleReader, data.Call{}, time.Minute, func(cn *conn) error {
+		return e.countUnanalysed(canceled, cn, &catalog{tables: []apitypes.DataTable{table("slow_count"), table("slow_count"), table("slow_count")}})
+	})
+	if took := time.Since(start); !errors.Is(err, context.DeadlineExceeded) || took > 5*time.Second {
+		t.Errorf("canceled: %v after %s", err, took)
 	}
 }
 
