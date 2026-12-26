@@ -1143,6 +1143,47 @@ func TestMoveFreesRetiredPorts(t *testing.T) {
 	}
 }
 
+// A port on the target that something outside Dock holds fails one move,
+// not every move after it.
+func TestMoveAvoidsAPortThatWasBusy(t *testing.T) {
+	t.Parallel()
+	p, lab, db, web, data := movePool(t)
+	staging := EnvRef{"shop", "staging"}
+	var busy int64
+	p.c.moves.hook = func(id int64, s apitypes.MoveStep) {
+		if s != apitypes.MoveCopy || busy != 0 {
+			return
+		}
+		rows, err := p.store.ListEnvironmentMoveServices(p.ctx, id)
+		if err != nil {
+			t.Error(err)
+		}
+		for _, r := range rows {
+			if r.ServiceID == p.serviceID(web) {
+				busy = r.HostPort
+				p.rt.Occupy(int(busy))
+			}
+		}
+	}
+	move := func() apitypes.EnvironmentMove {
+		t.Helper()
+		if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
+			t.Fatal(err)
+		}
+		return p.waitMove(staging)
+	}
+	if m := move(); m.Status != apitypes.MoveFailed || !strings.Contains(m.Error, "address already in use") {
+		t.Fatalf("move to a busy port = %+v", m)
+	}
+	assertStayed(t, p, lab, db, data)
+	if m := move(); m.Status != apitypes.MoveSucceeded {
+		t.Fatalf("the next move = %+v", m)
+	}
+	if got := p.hostPort(web); int64(got) == busy {
+		t.Errorf("web still got port %d", got)
+	}
+}
+
 // TestForwardKeepsCrawlerRules: the server a service moved away from
 // still applies its site's crawler rules on the forward, which reaches
 // the app without the new server's proxy, but counts nothing there
