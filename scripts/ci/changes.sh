@@ -20,9 +20,9 @@
 #         how it is linted and measured: the analytics job, and perf-artifacts'
 #         analytics and traces checks (they count as go too).
 #   rest  the integration-rest job: every go change but one to only the
-#         packages and scripts listed below, which its tests don't link. A
-#         push to main always runs it with go, so main has run what a pull
-#         request skipped.
+#         packages and scripts listed below, which its tests don't link. Every
+#         push to main sets it, whatever it changes: its run may have
+#         replaced the waiting one of a merge whose pull request skipped it.
 #
 # The API's contract sets go, web and mobile: its Go types and handlers, the OpenAPI
 # specs generated from them, the UI's clients generated from those, and
@@ -67,7 +67,7 @@ else
 		;;
 	*) all ;;
 	esac
-	files=$(git diff --name-only "$base" HEAD) || all
+	files=$(git diff --no-renames --name-only "$base" HEAD) || all
 fi
 [ -n "$files" ] || all
 
@@ -158,5 +158,5 @@ while IFS= read -r f; do
 done <<EOF2
 $files
 EOF2
-[ "$go" = true ] || rest=false
+[ "$go" = true ] || rest=$main
 printf 'go=%s\nweb=%s\nsite=%s\nmobile=%s\ndev=%s\nstore=%s\nrest=%s\n' "$go" "$web" "$site" "$mobile" "$dev" "$store" "$rest" >>"$out"

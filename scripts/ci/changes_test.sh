@@ -87,10 +87,11 @@ for p in $deps; do
 done
 
 # Every package of this module that integration-rest's tests, the
-# programs they start and Dock's Caddy link must run them.
+# programs they start and Dock's Caddy link (on Linux, where they run)
+# must run them.
 packages=$(scripts/integration-tests.sh --list | cut -d' ' -f1 | grep -v '^./internal/core$' | sort -u)
-deps=$(go list -test -deps -tags integration $packages ./cmd/dock-probe ./cmd/dock-sync)
-caddy=$(cd cmd/dock-caddy && go list -test -deps ./...)
+deps=$(GOOS=linux go list -test -deps -tags integration $packages ./cmd/dock-probe ./cmd/dock-sync)
+caddy=$(cd cmd/dock-caddy && GOOS=linux go list -test -deps ./...)
 deps=$(printf '%s\n' "$deps" "$caddy" | sed -n 's/ .*//; s/\.test$//; s|^github.com/NordTempo/tempoDock/||p' | sort -u)
 [ -n "$deps" ] || { echo "changes_test.sh: found no package integration-rest's tests link" >&2; exit 1; }
 for p in $deps; do
