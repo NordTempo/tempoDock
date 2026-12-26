@@ -23,7 +23,7 @@ inputs:
     description: the go.sum files keying the job's GitHub cache (no host cache only)
     default: go.sum
   cache-name:
-    description: the name of the job's GitHub cache, when a matrix's jobs compile different packages or two jobs the same
+    description: the name of the job's GitHub cache, when two jobs compile the same
     default: ${{ github.job }}
 outputs:
   host-cache:

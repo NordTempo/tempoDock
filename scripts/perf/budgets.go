@@ -14,7 +14,7 @@ import (
 // older one: the binary limits and benchmarks recorded with more
 // allocations. A raise is a warning, so it shows in CI's perf comment and
 // the pull request has to say why; a cut is info. Only the checks in
-// o.checks, and o.benchPart's benchmarks, are compared.
+// o.checks are compared, as only they can be re-recorded.
 func budgetChanges(o options, old, cur baseline) []row {
 	var rows []row
 	limit := func(bytes int64, abs int64) int64 {
@@ -40,7 +40,7 @@ func budgetChanges(o options, old, cur baseline) []row {
 	if slices.Contains(o.checks, "bench") {
 		var raised []string
 		for _, name := range slices.Sorted(maps.Keys(cur.Benchmarks)) {
-			if b, ok := old.Benchmarks[name]; ok && cur.Benchmarks[name].AllocsOp > b.AllocsOp && inPart(o.benchPart, strings.HasPrefix(name, "core.")) {
+			if b, ok := old.Benchmarks[name]; ok && cur.Benchmarks[name].AllocsOp > b.AllocsOp {
 				raised = append(raised, fmt.Sprintf("%s %.0f → %.0f", name, b.AllocsOp, cur.Benchmarks[name].AllocsOp))
 			}
 		}

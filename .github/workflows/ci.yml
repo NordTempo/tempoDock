@@ -241,9 +241,8 @@ jobs:
   # Performance budgets (docs/performance.md): binary size, CLI start-up,
   # daemon idle memory/CPU/wake-ups, API latency, UI bundle and benchmarks
   # against scripts/perf/baseline.json, and the analytics store's idle
-  # cost, dashboards and ingest. Three jobs: the Go
-  # benchmarks in two parts (internal/core's and the others), which need no
-  # builds, and everything else, which builds
+  # cost, dashboards and ingest. Two jobs: the Go
+  # benchmarks, which need no builds, and everything else, which builds
   # the UIs and binaries (and so checks that they build). Each builds its
   # own inputs, so they run alongside the Go and web checks.
   perf-artifacts:
@@ -289,10 +288,6 @@ jobs:
   perf-bench:
     needs: changes
     if: needs.changes.outputs.go == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [core, rest]
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       # Two commits deep: HEAD^1 is the base this change is compared with
@@ -302,10 +297,8 @@ jobs:
         with:
           fetch-depth: 2
       - uses: ./.github/actions/setup-go
-        with:
-          cache-name: perf-bench-${{ matrix.part }}
       # Timing warns, allocations fail (see perf-artifacts).
-      - run: make perf-bench PART=${{ matrix.part }} PERF_FLAGS="-soft-timing -base-rev HEAD^1 -markdown $RUNNER_TEMP/perf.md"
+      - run: make perf-bench PERF_FLAGS="-soft-timing -base-rev HEAD^1 -markdown $RUNNER_TEMP/perf.md"
       - if: ${{ !cancelled() }}
         run: if [ -f "$RUNNER_TEMP/perf.md" ]; then cat "$RUNNER_TEMP/perf.md" >> "$GITHUB_STEP_SUMMARY"; fi
       # Capped: on GitHub's 5xx the action retries for about 11 minutes
@@ -314,7 +307,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         timeout-minutes: 2
         with:
-          name: perf-bench-${{ matrix.part }}
+          name: perf-bench
           path: ${{ runner.temp }}/perf.md
           if-no-files-found: ignore
           retention-days: 3
@@ -345,23 +338,16 @@ jobs:
         continue-on-error: true
         timeout-minutes: 2
         with:
-          name: perf-bench-core
-          path: perf/perf-bench-core
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: ${{ needs.perf-bench.result != 'skipped' }}
-        continue-on-error: true
-        timeout-minutes: 2
-        with:
-          name: perf-bench-rest
-          path: perf/perf-bench-rest
+          name: perf-bench
+          path: perf/perf-bench
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const fs = require('node:fs');
             const marker = '<!-- dock-perf -->';
             const result = { 'perf-artifacts': '${{ needs.perf-artifacts.result }}', 'perf-bench': '${{ needs.perf-bench.result }}' };
-            const part = (job, title, dir = job) => {
-              const f = `perf/${dir}/perf.md`;
+            const part = (job, title) => {
+              const f = `perf/${job}/perf.md`;
               const md = fs.existsSync(f) ? fs.readFileSync(f, 'utf8')
                 : result[job] === 'skipped' ? 'Skipped: the change touches no Go.'
                 : result[job] === 'success' ? `No results: ${job} passed, but its results couldn't be downloaded (see this job's log).`
@@ -373,8 +359,7 @@ jobs:
               marker,
               `## Performance budgets\n\nFor ${sha}. Timing budgets only warn on shared runners; \`make perf\` enforces them locally. Budgets and how to read them: docs/performance.md.`,
               part('perf-artifacts', 'Binaries, daemons and UI'),
-              part('perf-bench', "Benchmarks: internal/core's", 'perf-bench-core'),
-              part('perf-bench', 'Benchmarks: all others', 'perf-bench-rest'),
+              part('perf-bench', 'Benchmarks'),
             ].join('\n\n');
             const { owner, repo } = context.repo;
             const issue_number = context.issue.number;

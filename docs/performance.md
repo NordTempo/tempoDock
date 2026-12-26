@@ -4,8 +4,8 @@
 server with the apps it hosts, so every megabyte and every wake-up it costs
 is taken from them. These rules apply to every change, by people and agents
 alike. `make perf` checks the budgets. CI runs the same checks on every
-pull request as three jobs (`make perf-artifacts`, and `make perf-bench`
-in two parts, with `-soft-timing`) and posts the results as a comment on it (the
+pull request as two jobs (`make perf-artifacts` and `make perf-bench`,
+with `-soft-timing`) and posts the results as a comment on it (the
 `perf-comment` job), updated on each push. A change to the UI alone
 (`scripts/ci/changes.sh`) runs only the binary and UI checks, and no
 benchmarks, and the analytics and trace stores are measured only when
@@ -218,7 +218,6 @@ its time is the disk's fsync).
 ```sh
 make perf                        # builds the UI, dock and dock-analytics, checks everything
 make perf-bench                  # only the Go benchmarks; builds nothing
-make perf-bench PART=core        # only internal/core's; PART=rest: all the others
 make perf-artifacts              # everything but the benchmarks (CI's perf-artifacts job)
 make perf PERF_FLAGS='-checks daemon,ui'      # only some checks: binary,cli,daemon,served-ui,ui,bench,analytics,traces
 make perf PERF_FLAGS='-skip bench'            # all but some
@@ -263,9 +262,10 @@ masking secret values in logs (`BenchmarkRedactLine`, `BenchmarkRedactBuildLog`)
   path.
 - **Comparing across machines.** A fixed pure-Go workload is timed next to
   the benchmarks; ns/op is compared relative to it, so a slower CI runner
-  doesn't read as a regression. The fastest of 5 runs counts (noise only
-  adds time), and a benchmark over budget is run once more (alone, not
-  its whole package) before it fails.
+  doesn't read as a regression. The fastest run counts (noise only
+  adds time). A check runs every benchmark once (200 ms), and one
+  over budget 5 times more (alone, not its whole package) before it
+  fails.
   One number can't stand for every kind of code, though: GitHub's
   runners time the workload about as fast as the baseline's machine but
   tight, allocation-free loops 1.5-2.8x slower (`BenchmarkDrainEnqueue`
@@ -287,8 +287,8 @@ masking secret values in logs (`BenchmarkRedactLine`, `BenchmarkRedactBuildLog`)
   tmpfs and 38-54 µs on a shared disk (WAL writes, checkpoint fsyncs),
   and the same code read anywhere from 16 to 60 µs on CI. API latency budgets scale with the same factor on
   machines slower than the baseline's.
-- **Allocations gate, timings warn.** Allocations barely vary (the
-  median of 5 runs moves under 2%, most under 0.5%), so they fail CI past
+- **Allocations gate, timings warn.** Allocations barely vary (a
+  run moves under 2%, most under 0.5%), so they fail CI past
   3% (+2) of the baseline, on shared runners too, and any rise past 1%
   (+2) warns. Fix such a rise or re-record it in the pull request that
   made it, with the reason: a looser gate let small rises add up unseen
