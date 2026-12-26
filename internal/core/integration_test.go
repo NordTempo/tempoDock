@@ -165,6 +165,7 @@ func dockerHarnessWithTools(t *testing.T, probe, self string) *Core {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		waitDeploys(c)
 		c.Close()
 		removeInstall(t, c.install)
 		_ = st.Close()
@@ -173,11 +174,25 @@ func dockerHarnessWithTools(t *testing.T, probe, self string) *Core {
 	return c
 }
 
+// waitDeploys waits up to 15 seconds for c's deploys to end. Docker finishes
+// creating a container whose caller was cancelled, so a deploy cut off by
+// Close can leave one that appears after removeInstall is done.
+func waitDeploys(c *Core) {
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		c.deploys.mu.Lock()
+		running := len(c.deploys.runs)
+		c.deploys.mu.Unlock()
+		if running == 0 {
+			return
+		}
+	}
+}
+
 // removeInstall removes every container, network and volume labelled with
 // install, a test harness's own install ID, and fails the test when one
-// stays behind. Docker finishes creating a container whose caller was
-// cancelled, so a deploy cut off by Close can add one after the first list:
-// each try at a network or volume removes the containers there are by then.
+// stays behind. A container can still appear after the first list (see
+// waitDeploys), so each try at a network or volume removes the containers
+// there are by then.
 func removeInstall(t *testing.T, install string) {
 	t.Helper()
 	cli, err := client.New(client.FromEnv)
