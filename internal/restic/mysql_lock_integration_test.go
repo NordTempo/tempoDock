@@ -84,9 +84,9 @@ SQL`); err != nil {
 		out string
 		err error
 	}
-	// backup runs the job with a limit of 10 seconds and a restic that takes
-	// slow seconds before it reads the dump.
-	backup := func(slow int) <-chan result {
+	// backup runs the job with a limit of limit seconds and a restic that
+	// takes slow seconds before it reads the dump.
+	backup := func(limit, slow int) <-chan result {
 		done := make(chan result, 1)
 		go func() {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
@@ -100,7 +100,7 @@ restic() {
   [ ! -f /tmp/dumped ] || { rm /tmp/dumped; return 1; }
 }
 R=restic DOCK_TAG=dock-s1 DOCK_KEEP_DAILY=1 DOCK_KEEP_WEEKLY=1 DOCK_KEEP_MONTHLY=1
-`+strings.NewReplacer("=1800", "=10", "sleep 10", "sleep 2").Replace(body))
+`+strings.NewReplacer("=1800", "="+strconv.Itoa(limit), "sleep 10", "sleep 2").Replace(body))
 			done <- result{out, err}
 		}()
 		return done
@@ -129,7 +129,7 @@ R=restic DOCK_TAG=dock-s1 DOCK_KEEP_DAILY=1 DOCK_KEEP_WEEKLY=1 DOCK_KEEP_MONTHLY
 			_, _ = inMySQL(t.Context(), `{ echo "SET SESSION wait_timeout = 100; LOCK TABLES notes WRITE;"; sleep 60; } | $CLIENT -uroot app`)
 		}()
 		until("the lock", held)
-		done := backup(0)
+		done := backup(10, 0)
 		until("the backup to wait", sessions("HOST LIKE '127.0.0.1:%' AND STATE LIKE 'Waiting for%'", "= 1"))
 		return done
 	}
@@ -148,7 +148,7 @@ sleep 0.5; ! $CLIENT -uroot -e 'SELECT 1' 2>/dev/null`)
 	}
 	until("the session with the lock to be left alone", held)
 	letGo()
-	if got := <-backup(14); got.err != nil {
+	if got := <-backup(4, 7); got.err != nil {
 		t.Errorf("a slow backup was stopped: %v\n%s", got.err, got.out)
 	}
 	done = locked()

@@ -22,6 +22,7 @@ import (
 // copies the rest and a check pass finds nothing different. A Postgres
 // started on the copy has every row whose insert was acknowledged.
 func TestSyncKeepsEveryCommittedWrite(t *testing.T) {
+	t.Parallel()
 	const pgImage = "postgres:17-alpine"
 	e := newEnv(t)
 	e.Sync = buildSync(t)

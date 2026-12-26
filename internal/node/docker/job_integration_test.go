@@ -44,6 +44,7 @@ func TestRunJobStdin(t *testing.T) {
 // run, also when ctx ends mid-job. Another control plane's container is
 // not found and nothing is paused.
 func TestRunJobPause(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := ctxTimeout(t, 2*time.Minute)
 	labels := node.Labels{ControlPlane: e.prefix, Project: "p", Environment: "e", Service: "s", Release: "1"}
