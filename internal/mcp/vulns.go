@@ -22,7 +22,7 @@ func (h *handler) addVulnTools(s *mcpkit.Server[core.Actor]) {
 			EnvInput
 			Service        string `json:"service,omitempty" doc:"Default: the whole organization."`
 			ProductionOnly bool   `json:"production_only,omitempty"`
-			MinSeverity    string `json:"min_severity,omitempty" doc:"critical, high (default), medium or low."`
+			MinSeverity    string `json:"min_severity,omitempty" enum:"critical,high,medium,low,negligible,unknown" doc:"Default high."`
 			FixableOnly    bool   `json:"fixable_only,omitempty"`
 		}) (mcpkit.Reply, error) {
 			minSeverity := apitypes.VulnSeverity(in.MinSeverity)
