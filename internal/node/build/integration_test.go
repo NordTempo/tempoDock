@@ -76,8 +76,32 @@ func init() {
 	})
 }
 
+// removeOrphans removes the BuildKit containers, with their caches, that
+// test runs killed before their afterTests created before the given time.
+func removeOrphans(ctx context.Context, docker *client.Client, before time.Time) {
+	list, err := docker.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: client.Filters{}.
+		Add("name", "^/dock-test-[0-9]+-buildkit$").
+		Add("label", node.LabelManaged+"=true", node.LabelRole+"="+roleBuildKit)})
+	if err != nil {
+		return
+	}
+	for _, c := range list.Items {
+		name := strings.TrimPrefix(c.Names[0], "/")
+		if c.Labels[node.LabelOwner] != name || !time.Unix(c.Created, 0).Before(before) {
+			continue
+		}
+		if _, err := docker.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true}); err != nil {
+			continue
+		}
+		_, _ = docker.VolumeRemove(ctx, name+"-cache", client.VolumeRemoveOptions{Force: true})
+	}
+}
+
+var orphansOnce sync.Once
+
 func newBuilder(t *testing.T, docker *client.Client, memoryMB int) *Builder {
 	t.Helper()
+	orphansOnce.Do(func() { removeOrphans(t.Context(), docker, time.Now().Add(-24*time.Hour)) })
 	cfg := config.Default().BuildKit
 	cfg.MemoryMB = memoryMB
 	b := New(docker, cfg, t.TempDir())

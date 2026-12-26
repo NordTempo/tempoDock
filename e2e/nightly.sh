@@ -467,6 +467,7 @@ outer() {
 
 	if ! $KEEP; then
 		(cd "$CODE" && E2E_SLOT=$E2E_SLOT e2e/vm/down.sh) >/dev/null 2>&1
+		rm -rf "$HOME_DIR/tmp"
 	fi
 
 	commit=$(awk '$1 == "commit" {print $2}' "$RUN_DIR/versions" 2>/dev/null)
@@ -479,6 +480,7 @@ outer() {
 		[[ -z ${ONLY[*]} ]] && ! $HERE && $REPORT || partial="(${ONLY[*]:-by hand}) "
 		history "pass ${partial:-}${commit:0:9} over $from: $total steps and scenarios in $took"
 		say "passed"
+		$KEEP || rm -rf "$RUN_DIR/release"
 		$REPORT && "$CODE/e2e/nightly-report.sh" pass "$RUN_DIR"
 		exit 0
 	fi
