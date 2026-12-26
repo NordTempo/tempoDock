@@ -2,8 +2,9 @@ package analytics
 
 // Pages and events (ADR 0121): each page's visitors, views, time on it,
 // bounces and exits, and each custom event's count, with their series
-// over the range; and one event's properties by value. They read raw
-// events, so they see as far back as the site's event retention.
+// over the range; and one event's properties by value. Events and
+// filtered pages are read from raw events, pages without filters from the
+// daily rollups too, for as far back as the store has them.
 
 // MaxPages caps a PagesQuery's pages, MaxEvents an EventsQuery's events
 // and MaxEventProps an EventPropsQuery's rows.
@@ -24,8 +25,10 @@ type PagesQuery struct {
 	Limit  int    `json:"limit"`
 }
 
-// PageStats is one page in a range. Visitors are about 2% off
-// (HyperLogLog), as a filtered dashboard's are.
+// PageStats is one page in a range. Visitors are exact without filters,
+// and add up over the range's days: a visitor is another one each UTC day.
+// With filters they are estimated (HyperLogLog), as a filtered
+// dashboard's are: typically 10% off, and at times more than the views.
 type PageStats struct {
 	Path     string `json:"path"`
 	Visitors int64  `json:"visitors"`

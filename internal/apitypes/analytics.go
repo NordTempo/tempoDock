@@ -1025,7 +1025,7 @@ type SitePages struct {
 // SitePage is one page in a range.
 type SitePage struct {
 	Path     string `json:"path"`
-	Visitors int64  `json:"visitors" doc:"About 2% off"`
+	Visitors int64  `json:"visitors" doc:"Exact; with filters an estimate, typically 10% off"`
 	Views    int64  `json:"views"`
 	Entries  int64  `json:"entries" doc:"Sessions that began on it"`
 	Bounces  int64  `json:"bounces" doc:"Sessions that began on it and saw no other page"`
@@ -1060,7 +1060,7 @@ type SiteEvents struct {
 type SiteEvent struct {
 	Name     string `json:"name"`
 	Count    int64  `json:"count"`
-	Visitors int64  `json:"visitors" doc:"About 2% off"`
+	Visitors int64  `json:"visitors" doc:"An estimate, typically 10% off"`
 	// Previous is its count in the range of the same length just before.
 	Previous int64        `json:"previous"`
 	Series   []CountPoint `json:"series" doc:"Count per bucket"`

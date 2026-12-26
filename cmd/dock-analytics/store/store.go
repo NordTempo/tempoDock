@@ -72,7 +72,7 @@ type Store struct {
 
 	places map[placeKey]struct{}
 
-	placesFilled atomic.Bool
+	filled atomic.Bool
 
 	cities atomic.Pointer[CityFinder]
 

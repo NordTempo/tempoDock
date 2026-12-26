@@ -300,7 +300,7 @@ func registerSites(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "list-site-pages", Method: http.MethodGet, Path: sitesPath + "/{site}/pages",
 		Summary: "A site's pages", Tags: tags,
-		Description: "Each page's visitors, views, entries, bounces, exits, time on page and LCP in the range, the most visited first, with its visitors per hour or day. Filters narrow the page views counted. Reads raw events, so no further back than the site's event retention.",
+		Description: "Each page's visitors, views, entries, bounces, exits, time on page and LCP in the range, the most visited first, with its visitors per hour or day. Filters narrow the page views counted. Reaches no further back than the site's event retention.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		SitePath
 		StatsParams

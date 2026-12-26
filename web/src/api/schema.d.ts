@@ -6742,7 +6742,7 @@ export interface paths {
         };
         /**
          * A site's pages
-         * @description Each page's visitors, views, entries, bounces, exits, time on page and LCP in the range, the most visited first, with its visitors per hour or day. Filters narrow the page views counted. Reads raw events, so no further back than the site's event retention.
+         * @description Each page's visitors, views, entries, bounces, exits, time on page and LCP in the range, the most visited first, with its visitors per hour or day. Filters narrow the page views counted. Reaches no further back than the site's event retention.
          */
         get: operations["list-site-pages"];
         put?: never;
@@ -14793,7 +14793,7 @@ export interface components {
             series: components["schemas"]["CountPoint"][] | null;
             /**
              * Format: int64
-             * @description About 2% off
+             * @description An estimate, typically 10% off
              */
             visitors: number;
         };
@@ -14953,7 +14953,7 @@ export interface components {
             views: number;
             /**
              * Format: int64
-             * @description About 2% off
+             * @description Exact; with filters an estimate, typically 10% off
              */
             visitors: number;
         };

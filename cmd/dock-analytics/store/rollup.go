@@ -163,11 +163,9 @@ func (s *Store) RunRollups(ctx context.Context, logf func(string, ...any)) {
 func (s *Store) BuildRollups(ctx context.Context) error {
 
 	var fillErr error
-	if !s.placesFilled.Load() {
-		if fillErr = s.fillPlaces(ctx); fillErr != nil {
-			fillErr = fmt.Errorf("add cities to earlier rollups: %w", fillErr)
-		} else {
-			s.placesFilled.Store(true)
+	if !s.filled.Load() {
+		if fillErr = s.fillEarlierDays(ctx); fillErr == nil {
+			s.filled.Store(true)
 		}
 	}
 	work, err := s.rollupWork(ctx)
@@ -220,14 +218,18 @@ func (s *Store) fillCities(ctx context.Context) error {
 }
 
 func (s *Store) rollupWork(ctx context.Context) ([]siteDay, error) {
-	s.gate.RLock()
-	defer s.gate.RUnlock()
-	rows, err := s.db.QueryContext(ctx, `
+	return s.siteDays(ctx, `
 SELECT site_id, day::TIMESTAMP FROM rollup_days WHERE stale
 UNION
 (SELECT DISTINCT site_id, ts::DATE::TIMESTAMP FROM events WHERE ts >= $1 AND ts < $2
  EXCEPT SELECT site_id, day::TIMESTAMP FROM rollup_days)
 ORDER BY 2`, s.builtThrough(), s.now().UTC().Truncate(day))
+}
+
+func (s *Store) siteDays(ctx context.Context, query string, args ...any) ([]siteDay, error) {
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +252,74 @@ func (s *Store) setBuiltThrough(t time.Time) {
 	s.rolledTo = t
 }
 
-var rollupDims = append(slices.Clip(analytics.Dimensions), dimPlace)
+var rollupDims = append(slices.Clip(analytics.Dimensions), dimPlace, dimPageNext)
+
+const fillTrimDays = 30
+
+// fillEarlierDays gives days rolled up by a version without one of the
+// store's own dimensions that dimension's rows, from their raw events: one
+// day per transaction, with the memory given back every fillTrimDays.
+// Rebuilding a day drops all its rows, so a day an older version rebuilds
+// after a downgrade is found again too.
+func (s *Store) fillEarlierDays(ctx context.Context) error {
+	for _, f := range []struct {
+		dim  analytics.Dimension
+		days string
+	}{{dimPlace, daysWithoutPlaces}, {dimPageNext, daysWithoutPageNext}} {
+		days, err := s.siteDays(ctx, f.days)
+		if err != nil {
+			return fmt.Errorf("find rollups without a %s: %w", f.dim, err)
+		}
+		filled := 0
+		for i := 0; i < len(days); {
+			j := i
+			for j < len(days) && days[j].day.Equal(days[i].day) {
+				j++
+			}
+			if err := s.fillDay(ctx, f.dim, days[i:j]); err != nil {
+				return fmt.Errorf("add each %s to the rollup of %s: %w", f.dim, days[i].day.Format(time.DateOnly), err)
+			}
+			if filled++; filled%fillTrimDays == 0 {
+				if _, err := s.TryTrim(ctx); err != nil {
+					return err
+				}
+			}
+			i = j
+		}
+	}
+	return nil
+}
+
+func (s *Store) fillDay(ctx context.Context, dim analytics.Dimension, sites []siteDay) error {
+	d := sites[0].day
+	var p params
+	ids := make([]string, len(sites))
+	for i, x := range sites {
+		ids[i] = p.add(uint32(x.site))
+	}
+	date, lo, hi := "DATE '"+d.Format(time.DateOnly)+"'", p.add(d), p.add(d.Add(day))
+	scope := "site_id IN (" + strings.Join(ids, ", ") + ") AND ts >= " + lo + " AND ts < " + hi
+	sel := rollupSQL(dim, date, scope)
+	if dim == dimPageNext {
+		sel = "SELECT * FROM (" + sel + ") AS f (day, site_id, dim, value, visitors, n)\nWHERE site_id IN (SELECT site_id FROM (" +
+			wholeDays(" AND day = "+date, " AND "+scope) + "))"
+	}
+	s.sizing.Lock()
+	defer s.sizing.Unlock()
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, "INSERT INTO rollups "+sel, p...); err != nil {
+		return err
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return tx.Commit()
+}
 
 func (s *Store) buildDay(ctx context.Context, d time.Time, sites []int64) error {
 	s.gate.RLock()
@@ -335,6 +404,10 @@ func rollupSQL(d analytics.Dimension, dayP, scope string) string {
 		return head + fmt.Sprintf(`v, count(DISTINCT vis), count(*) FROM (
     SELECT site_id, %s AS v, any_value(visitor_id) AS vis FROM events WHERE %s AND kind = %d GROUP BY site_id, session_id
 ) GROUP BY site_id, v`, exitPage, scope, analytics.KindPageview)
+	case dimPageNext:
+		return head + fmt.Sprintf(`path, count(*) FILTER (WHERE entry AND nx IS NULL),
+       least(round(coalesce(sum(epoch_ms(nx) - epoch_ms(ts)), 0) / %d), 4294967295)::BIGINT
+FROM (%s) GROUP BY site_id, path`, pageNextUnit, nextViews(fmt.Sprintf("%s AND kind = %d", scope, analytics.KindPageview)))
 	default:
 	}
 	c := columns[d]

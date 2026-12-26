@@ -10,8 +10,8 @@ import (
 // Pages and events (ADR 0121): each page's visitors, views, time on it,
 // bounces, exits and LCP, and each custom event's count with its change
 // and properties. Read with project read permission, like the rest of a
-// site's analytics. They read raw events, so they see no further back
-// than the site's event retention.
+// site's analytics. They see no further back than the site's event
+// retention.
 
 // Pages returns a site's pages in a range that match its filters,
 // the most visited first: at most limit, each with its visitors per
@@ -31,6 +31,11 @@ func (s *Service) Pages(ctx context.Context, site Site, q StatsQuery, limit int)
 		out.StoreError = AnalyticsOff
 		return out, nil
 	}
+	_, cutoff, err := s.eventRetention(ctx, site)
+	if err != nil {
+		return out, err
+	}
+	query.From = max(query.From, min(cutoff, query.To-1))
 	limit = min(max(limit, 1), analytics.MaxPages)
 	pages, err := cl.Pages(ctx, analytics.PagesQuery{Query: query, Bucket: analytics.Bucket(out.Bucket), Limit: limit})
 	if out.StoreOnline, out.StoreError, err = StoreStatus(err); err != nil || !out.StoreOnline {

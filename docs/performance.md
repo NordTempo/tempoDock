@@ -134,7 +134,9 @@ last request (`Store.Trim`). It returns freed memory in 4 MB steps
 near the limit too. Sessions and Users pick a page by counts, which can
 spill to disk, before they read the rest about it, and Journeys reads
 its range in slices; `TestYearInLittleMemory` keeps a year of them
-within a small limit.
+within a small limit. Pages adds up daily rollups, so a year of a busy
+site (17M events) takes 0.3 s instead of 3 s; with filters it still reads
+every page view.
 
 ### The trace store
 

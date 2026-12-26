@@ -57,6 +57,20 @@ func TestSitePagesAndEvents(t *testing.T) {
 	if long, err := h.c.SiteEvents(h.ctx, testSystem, "shop", "shop.example.com", year, 10); err != nil || long.Compared {
 		t.Errorf("a year's events = %+v, %v; want no comparison", long, err)
 	}
+	// Pages see no further back than the event retention, whatever the
+	// store still has.
+	days := 1
+	if _, err := h.c.UpdateSite(h.ctx, testSystem, "shop", "shop.example.com", apitypes.UpdateSiteRequest{Settings: apitypes.SiteSettings{EventRetentionDays: &days}}); err != nil {
+		t.Fatal(err)
+	}
+	h.rt.AppendSpool(fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"rl":%d,"k":1,"p":"/old","v":3}`, ms-3*86_400_000, site, svc, rel))
+	eventually(t, "the store to have the old visit", func() bool {
+		st, err := h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", year)
+		return err == nil && st.Overview.Visitors == 3
+	})
+	if kept, err := h.c.SitePages(h.ctx, testSystem, "shop", "shop.example.com", year, 10); err != nil || len(kept.Pages) != 2 || kept.Notice == "" {
+		t.Errorf("a year's pages = %+v, %v; want the two since yesterday and a notice", kept, err)
+	}
 	props, err := h.c.SiteEventProps(h.ctx, testSystem, "shop", "shop.example.com", "signup", q, 10)
 	if err != nil || len(props.Props) != 2 || props.Props[0].Key != "plan" {
 		t.Errorf("props = %+v, %v; want plan's two values", props.Props, err)
