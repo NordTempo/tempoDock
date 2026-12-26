@@ -37,7 +37,6 @@ exec nc -lk -p 8080 -e /tmp/h.sh`
 // probe's reason in Inspect; Restart brings it back, and leaves a stopped
 // container alone.
 func TestLivenessCheck(t *testing.T) {
-	t.Parallel()
 	e := newEnv(t)
 	e.Probe = buildProbe(t)
 	ctx := ctxTimeout(t, 2*time.Minute)
