@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -37,13 +38,21 @@ func (c *Core) ListImages(ctx context.Context, a Actor, production bool) (apityp
 	if err := a.require(apitypes.ScopeRead, "reading images"); err != nil {
 		return apitypes.ImageList{}, err
 	}
-	rows, err := c.store.ListOrgImages(ctx, a.OrgID)
+	rows, err := c.visibleReleases(ctx, a, production)
 	if err != nil {
 		return apitypes.ImageList{}, err
 	}
-	rows = slices.DeleteFunc(rows, func(r store.ListOrgImagesRow) bool {
+	return c.imageList(ctx, a.OrgID, rows)
+}
+
+func (c *Core) visibleReleases(ctx context.Context, a Actor, production bool) ([]store.ListOrgImagesRow, error) {
+	rows, err := c.store.ListOrgImages(ctx, a.OrgID)
+	return slices.DeleteFunc(rows, func(r store.ListOrgImagesRow) bool {
 		return !a.canSee(a.OrgID, r.ProjectID, r.EnvironmentID) || production && r.EnvKind != string(apitypes.KindProduction)
-	})
+	}), err
+}
+
+func (c *Core) imageList(ctx context.Context, org int64, rows []store.ListOrgImagesRow) (apitypes.ImageList, error) {
 	var ids []int64
 	for _, r := range rows {
 		if r.ImageScanID != nil && !slices.Contains(ids, *r.ImageScanID) {
@@ -59,7 +68,7 @@ func (c *Core) ListImages(ctx context.Context, a Actor, production bool) (apityp
 		for _, s := range list {
 			scans[s.ID] = s
 		}
-		if err := c.netOrgScans(ctx, a.OrgID, scans, rows); err != nil {
+		if err := c.netOrgScans(ctx, org, scans, rows); err != nil {
 			return apitypes.ImageList{}, err
 		}
 	}
@@ -333,12 +342,27 @@ func (c *Core) scanRelease(ctx context.Context, ss svcScope, number int64) (stor
 
 // OrgFindings is what is vulnerable in the org's live releases, at
 // least min severity, worst first: `dock vulns --all` and agents' "what
-// is vulnerable in production". Scope: read.
+// is vulnerable in production". It reads the 2,000 worst of the releases
+// the actor can see, and sets Truncated when those have more. Scope: read.
 func (c *Core) OrgFindings(ctx context.Context, a Actor, production bool, minSeverity apitypes.VulnSeverity) (apitypes.OrgFindings, error) {
 	if err := a.require(apitypes.ScopeRead, "reading vulnerabilities"); err != nil {
 		return apitypes.OrgFindings{}, err
 	}
-	rows, err := c.store.ListOrgFindings(ctx, store.ListOrgFindingsParams{OrgID: a.OrgID, MinSeverity: int64(vulns.SeverityLevel(minSeverity)), MaxRows: maxOrgFindings})
+	live, err := c.visibleReleases(ctx, a, production)
+	if err != nil {
+		return apitypes.OrgFindings{}, err
+	}
+	ids := make([]int64, 0, len(live))
+	byRelease := make(map[int64]store.ListOrgImagesRow, len(live))
+	for _, r := range live {
+		ids = append(ids, r.ReleaseID)
+		byRelease[r.ReleaseID] = r
+	}
+	idsJSON, err := json.Marshal(ids)
+	if err != nil {
+		return apitypes.OrgFindings{}, err
+	}
+	rows, err := c.store.ListReleaseFindings(ctx, store.ListReleaseFindingsParams{ReleaseIds: string(idsJSON), MinSeverity: int64(vulns.SeverityLevel(minSeverity)), MaxRows: maxOrgFindings + 1})
 	if err != nil {
 		return apitypes.OrgFindings{}, err
 	}
@@ -346,18 +370,18 @@ func (c *Core) OrgFindings(ctx context.Context, a Actor, production bool, minSev
 	if err != nil {
 		return apitypes.OrgFindings{}, err
 	}
-	out := apitypes.OrgFindings{Findings: []apitypes.OrgFinding{}}
-	for _, r := range rows {
-		prod := r.EnvKind == string(apitypes.KindProduction)
-		if !a.canSee(a.OrgID, r.ProjectID, r.EnvironmentID) || production && !prod || ig.Hides(r.VulnID, r.Package, vulns.Use{Project: r.ProjectID, Service: r.ServiceID}) {
+	out := apitypes.OrgFindings{Findings: []apitypes.OrgFinding{}, Truncated: len(rows) > maxOrgFindings}
+	for _, f := range rows[:min(len(rows), maxOrgFindings)] {
+		r := byRelease[f.ReleaseID]
+		if ig.Hides(f.VulnID, f.Package, vulns.Use{Project: r.ProjectID, Service: r.ServiceID}) {
 			continue
 		}
 		out.Findings = append(out.Findings, apitypes.OrgFinding{
-			Finding: vulns.ToFinding(r.Severity, r.VulnID, r.Package, r.Version, r.PkgType, r.FixedIn, r.Kev, r.Epss, 0),
-			Project: r.Project, Environment: r.Environment, Service: r.Service, Release: r.Number, Production: prod,
+			Finding: vulns.ToFinding(f.Severity, f.VulnID, f.Package, f.Version, f.PkgType, f.FixedIn, f.Kev, f.Epss, 0),
+			Project: r.Project, Environment: r.Environment, Service: r.Service, Release: r.Number, Production: r.EnvKind == string(apitypes.KindProduction),
 		})
 	}
-	images, err := c.ListImages(ctx, a, production)
+	images, err := c.imageList(ctx, a.OrgID, live)
 	if err != nil {
 		return out, err
 	}

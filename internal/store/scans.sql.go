@@ -885,85 +885,6 @@ func (q *Queries) ListLiveBaseImages(ctx context.Context, maxRows int64) ([]List
 	return items, nil
 }
 
-const listOrgFindings = `-- name: ListOrgFindings :many
-SELECT f.severity, f.vuln_id, f.package, f.version, f.pkg_type, f.fixed_in, f.kev, f.epss,
-       s.id AS service_id, s.name AS service, e.id AS environment_id, e.name AS environment, e.kind AS env_kind, p.id AS project_id, p.name AS project, r.number
-FROM projects p
-JOIN environments e ON e.project_id = p.id AND e.archived_at IS NULL
-JOIN services s ON s.environment_id = e.id AND s.archived_at IS NULL
-JOIN releases r ON r.service_id = s.id AND r.status = 'active'
-JOIN image_findings f ON f.scan_id = r.image_scan_id AND f.severity >= +?1
-WHERE p.org_id = +?2 AND p.archived_at IS NULL
-ORDER BY f.severity DESC, f.vuln_id LIMIT +?3
-`
-
-type ListOrgFindingsParams struct {
-	MinSeverity int64
-	OrgID       int64
-	MaxRows     int64
-}
-
-type ListOrgFindingsRow struct {
-	Severity      int64
-	VulnID        string
-	Package       string
-	Version       string
-	PkgType       string
-	FixedIn       string
-	Kev           int64
-	Epss          float64
-	ServiceID     int64
-	Service       string
-	EnvironmentID int64
-	Environment   string
-	EnvKind       string
-	ProjectID     int64
-	Project       string
-	Number        int64
-}
-
-// Findings at or above a severity in the org's live releases, worst
-// first, with where they run: `dock vulns --all` and agents.
-func (q *Queries) ListOrgFindings(ctx context.Context, arg ListOrgFindingsParams) ([]ListOrgFindingsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOrgFindings, arg.MinSeverity, arg.OrgID, arg.MaxRows)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOrgFindingsRow
-	for rows.Next() {
-		var i ListOrgFindingsRow
-		if err := rows.Scan(
-			&i.Severity,
-			&i.VulnID,
-			&i.Package,
-			&i.Version,
-			&i.PkgType,
-			&i.FixedIn,
-			&i.Kev,
-			&i.Epss,
-			&i.ServiceID,
-			&i.Service,
-			&i.EnvironmentID,
-			&i.Environment,
-			&i.EnvKind,
-			&i.ProjectID,
-			&i.Project,
-			&i.Number,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listOrgImages = `-- name: ListOrgImages :many
 SELECT r.id AS release_id, r.number, r.image_ref, r.image_scan_id, r.finished_at,
        s.id AS service_id, s.name AS service, s.auto_update, e.id AS environment_id, e.name AS environment, e.kind AS env_kind, p.id AS project_id, p.name AS project
@@ -1153,6 +1074,68 @@ func (q *Queries) ListProjectImageScans(ctx context.Context, projectID int64) ([
 			&i.BaseMoved,
 			&i.BaseCheckedAt,
 			&i.BaseLatest,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReleaseFindings = `-- name: ListReleaseFindings :many
+SELECT r.id AS release_id, f.severity, f.vuln_id, f.package, f.version, f.pkg_type, f.fixed_in, f.kev, f.epss
+FROM releases r
+JOIN image_findings f ON f.scan_id = r.image_scan_id AND f.severity >= +?1
+WHERE r.id IN (SELECT value FROM json_each(CAST(?2 AS TEXT)))
+ORDER BY f.severity DESC, f.vuln_id LIMIT +?3
+`
+
+type ListReleaseFindingsParams struct {
+	MinSeverity int64
+	ReleaseIds  string
+	MaxRows     int64
+}
+
+type ListReleaseFindingsRow struct {
+	ReleaseID int64
+	Severity  int64
+	VulnID    string
+	Package   string
+	Version   string
+	PkgType   string
+	FixedIn   string
+	Kev       int64
+	Epss      float64
+}
+
+// Findings at or above a severity in some releases (a JSON array of
+// IDs), worst first: `dock vulns --all` and agents. The caller picks
+// only releases the reader may see.
+func (q *Queries) ListReleaseFindings(ctx context.Context, arg ListReleaseFindingsParams) ([]ListReleaseFindingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReleaseFindings, arg.MinSeverity, arg.ReleaseIds, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReleaseFindingsRow
+	for rows.Next() {
+		var i ListReleaseFindingsRow
+		if err := rows.Scan(
+			&i.ReleaseID,
+			&i.Severity,
+			&i.VulnID,
+			&i.Package,
+			&i.Version,
+			&i.PkgType,
+			&i.FixedIn,
+			&i.Kev,
+			&i.Epss,
 		); err != nil {
 			return nil, err
 		}

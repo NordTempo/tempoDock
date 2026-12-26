@@ -116,7 +116,7 @@ The service's overview says so only while the live image has critical or
 high findings, with what fixes the worst: rebuilding on a newer base
 image (operating system packages) or upgrading the app's dependencies.
 Images in the sidebar lists every image the organization runs. `dock
-vulns` prints a service's, `dock vulns --all --production` everything
+vulns` prints a service's, `dock vulns --all --production` the worst
 in production, `dock scan` matches again, `dock sbom` prints the package
 list (`--format cyclonedx-json` or `spdx-json` for other tools). An image built from a Dockerfile names the image it was
 built on, and once a day Dock checks whether that tag has a newer image:

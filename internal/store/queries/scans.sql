@@ -129,17 +129,14 @@ JOIN releases r ON r.service_id = s.id AND r.status = 'active'
 JOIN image_scans i ON i.id = r.image_scan_id
 WHERE e.project_id = +sqlc.arg(project_id);
 
--- name: ListOrgFindings :many
--- Findings at or above a severity in the org's live releases, worst
--- first, with where they run: `dock vulns --all` and agents.
-SELECT f.severity, f.vuln_id, f.package, f.version, f.pkg_type, f.fixed_in, f.kev, f.epss,
-       s.id AS service_id, s.name AS service, e.id AS environment_id, e.name AS environment, e.kind AS env_kind, p.id AS project_id, p.name AS project, r.number
-FROM projects p
-JOIN environments e ON e.project_id = p.id AND e.archived_at IS NULL
-JOIN services s ON s.environment_id = e.id AND s.archived_at IS NULL
-JOIN releases r ON r.service_id = s.id AND r.status = 'active'
+-- name: ListReleaseFindings :many
+-- Findings at or above a severity in some releases (a JSON array of
+-- IDs), worst first: `dock vulns --all` and agents. The caller picks
+-- only releases the reader may see.
+SELECT r.id AS release_id, f.severity, f.vuln_id, f.package, f.version, f.pkg_type, f.fixed_in, f.kev, f.epss
+FROM releases r
 JOIN image_findings f ON f.scan_id = r.image_scan_id AND f.severity >= +sqlc.arg(min_severity)
-WHERE p.org_id = +sqlc.arg(org_id) AND p.archived_at IS NULL
+WHERE r.id IN (SELECT value FROM json_each(CAST(sqlc.arg(release_ids) AS TEXT)))
 ORDER BY f.severity DESC, f.vuln_id LIMIT +sqlc.arg(max_rows);
 
 -- name: ListOrphanImageScans :many

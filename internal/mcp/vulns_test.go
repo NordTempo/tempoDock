@@ -1,6 +1,7 @@
 package mcp_test
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -101,5 +102,29 @@ func TestServiceVulnerabilitiesRespectFilters(t *testing.T) {
 				t.Errorf("summary = %q", res.summary)
 			}
 		})
+	}
+}
+
+// With more findings than Dock looks at, an answer that a filter empties
+// never says there are none; a misspelled severity is refused.
+func TestListVulnerabilitiesTruncated(t *testing.T) {
+	f := newFixture(t)
+	findings := make([]node.Finding, 2001)
+	for i := range findings {
+		findings[i] = node.Finding{ID: fmt.Sprintf("CVE-2020-%d", 10000+i), Severity: node.SeverityCritical, Package: "libc", Version: "1", Type: "deb", EPSS: -1}
+	}
+	f.rt.SetScanFindings("nginx", findings)
+	s := f.connect("shop-agent", nil)
+	call(t, s, "deploy_image", map[string]any{"service": "web", "image": "nginx:1"})
+	waitFor(t, func() bool {
+		return strings.HasPrefix(call(t, s, "list_vulnerabilities", map[string]any{}).summary, "At least 2000 distinct vulnerabilities")
+	})
+	res := call(t, s, "list_vulnerabilities", map[string]any{"fixable_only": true})
+	if strings.Contains(res.summary, "No findings") || !strings.Contains(res.summary, "There are more findings") || !strings.Contains(res.json, `"truncated":true`) {
+		t.Errorf("fixable only = %q %s", res.summary, res.json)
+	}
+	bad := call(t, s, "list_vulnerabilities", map[string]any{"min_severity": "hihg"})
+	if !bad.isError || !strings.Contains(bad.summary+bad.json, "critical, high, medium, low") {
+		t.Errorf("misspelled severity = %q %s", bad.summary, bad.json)
 	}
 }

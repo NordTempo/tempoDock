@@ -155,8 +155,15 @@ func orgVulnSummary(r apitypes.OrgFindings, production bool) string {
 	if production {
 		where = "production"
 	}
+	more := ""
+	if r.Truncated {
+		more = " There are more findings than Dock looks at here: pass service or production_only to see the rest."
+	}
 	if len(r.Findings) == 0 {
 		sum := "No findings at that severity in " + where + "."
+		if r.Truncated {
+			sum = "None of the worst findings in " + where + " match." + more
+		}
 		if len(r.Unscanned) > 0 {
 			sum += fmt.Sprintf(" %d services are not scanned yet.", len(r.Unscanned))
 		}
@@ -191,7 +198,11 @@ func orgVulnSummary(r apitypes.OrgFindings, production bool) string {
 		}
 		top = append(top, fmt.Sprintf("%s %s%s: %s %s in %s; %s", f.ID, f.Severity, kev, f.Package, f.Version, strings.Join(seen[k], ", "), fix))
 	}
-	sum := fmt.Sprintf("%d distinct vulnerabilities in %s. %s.", len(order), where, strings.Join(top, ". "))
+	count := fmt.Sprint(len(order))
+	if r.Truncated {
+		count = "At least " + count
+	}
+	sum := fmt.Sprintf("%s distinct vulnerabilities in %s. %s.%s", count, where, strings.Join(top, ". "), more)
 	if len(r.Unscanned) > 0 {
 		sum += fmt.Sprintf(" Not scanned yet: %s.", strings.Join(r.Unscanned[:min(3, len(r.Unscanned))], "; "))
 	}

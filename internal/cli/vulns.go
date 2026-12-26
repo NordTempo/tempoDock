@@ -36,8 +36,9 @@ dependencies. Images are scanned on builders once no build or deploy has
 run for a minute, and matched again as the vulnerability database
 updates.
 
-With --all, every finding at or above --min in the organization's live
-releases, worst first, with where it runs and the version that fixes it.`,
+With --all, the findings at or above --min in the organization's live
+releases, worst first, with where each runs and the version that fixes
+it. It looks at the 2,000 worst and says so when there are more.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
@@ -431,9 +432,12 @@ func printImageDetail(g *globals, d apitypes.ImageDetail, t target) error {
 }
 
 func printOrgFindings(g *globals, r apitypes.OrgFindings) error {
-	if len(r.Findings) == 0 {
+	switch {
+	case len(r.Findings) == 0 && r.Truncated:
+		g.io.Detail("None of the worst findings match.")
+	case len(r.Findings) == 0:
 		g.io.Detail("No findings at that severity in live releases.")
-	} else {
+	default:
 		tbl := g.io.Table("severity", "vulnerability", "package", "fixed in", "service")
 		for _, f := range r.Findings {
 			id := f.ID
@@ -445,6 +449,9 @@ func printOrgFindings(g *globals, r apitypes.OrgFindings) error {
 		if err := tbl.Flush(); err != nil {
 			return err
 		}
+	}
+	if r.Truncated {
+		g.io.Detail("There are more findings than this covers. See the rest with --production or one service at a time: `dock vulns -s SERVICE`.")
 	}
 	for _, u := range r.Unscanned {
 		g.io.Detail("Not scanned: " + u)

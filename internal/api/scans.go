@@ -40,7 +40,7 @@ func registerScans(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "list-vulnerabilities", Method: http.MethodGet, Path: orgPath + "/vulnerabilities",
 		Summary: "List vulnerabilities in live releases", Tags: tags,
-		Description: "Findings at or above a severity in the organization's live releases, worst first, with where they run and the version that fixes them, and the live services not scanned yet. Scope: read.",
+		Description: "Findings at or above a severity in the organization's live releases, worst first (at most the 2,000 worst; truncated says there are more), with where they run and the version that fixes them, and the live services not scanned yet. Scope: read.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Production bool                  `query:"production" doc:"Only production environments"`
 		Min        apitypes.VulnSeverity `query:"min" default:"high" enum:"critical,high,medium,low,negligible,unknown"`
