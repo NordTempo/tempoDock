@@ -7,7 +7,7 @@ import type { LiveEvent, ProjectOverview } from "./types.ts";
 // Vite loads live.ts, which imports as the app does and needs a page.
 let vite: ViteDevServer;
 let applyLiveEvent: typeof import("./live.ts").applyLiveEvent;
-let readAfterGap: typeof import("./soon.ts").readAfterGap;
+let eventsMissed: typeof import("./soon.ts").eventsMissed;
 
 before(async () => {
   const storage = { getItem: () => null, setItem() {}, removeItem() {} };
@@ -22,7 +22,7 @@ before(async () => {
     server: { middlewareMode: true, hmr: false, ws: false, watch: null },
   });
   ({ applyLiveEvent } = await vite.ssrLoadModule("/src/data/live.ts"));
-  ({ readAfterGap } = await vite.ssrLoadModule("/src/data/soon.ts"));
+  ({ eventsMissed } = await vite.ssrLoadModule("/src/data/soon.ts"));
 });
 after(() => vite?.close());
 
@@ -103,7 +103,8 @@ test("a release goes live while the connection is lost", async () => {
     release: release(2, "starting"),
   } as LiveEvent);
 
-  const read = readAfterGap(client, () => true);
+  eventsMissed();
+  const read = client.invalidateQueries();
   const after = structuredClone(overview);
   Object.assign(after.environments[0]?.services[0] ?? {}, {
     active_release: release(2, "active"),

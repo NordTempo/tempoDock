@@ -1,9 +1,4 @@
-import type {
-  Query,
-  QueryClient,
-  QueryFilters,
-  QueryKey,
-} from "@tanstack/react-query";
+import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 
 const SPACING = 1000;
 const LONGEST = 10_000;
@@ -37,13 +32,6 @@ export function soon(id: string, read: () => Promise<unknown>) {
   );
 }
 
-/** The reads an invalidation of these queries wouldn't start anew. */
-const leftRunning = (queryClient: QueryClient, filters: QueryFilters) =>
-  queryClient
-    .getQueryCache()
-    .findAll({ ...filters, fetchStatus: "fetching" })
-    .filter((q) => q.state.data === undefined || !q.isActive());
-
 /**
  * Invalidates the queries and waits for their reads. One an invalidation
  * leaves running, as it loads for the first time or no page shows it, may
@@ -53,7 +41,10 @@ export async function readAnew(
   queryClient: QueryClient,
   filters: { queryKey: QueryKey; predicate: (query: Query) => boolean },
 ) {
-  const running = leftRunning(queryClient, filters);
+  const running = queryClient
+    .getQueryCache()
+    .findAll({ ...filters, fetchStatus: "fetching" })
+    .filter((q) => q.state.data === undefined || !q.isActive());
   const ended = Promise.allSettled(running.map((q) => q.promise));
   await queryClient.invalidateQueries(filters);
   if (!running.length) return;
@@ -67,52 +58,15 @@ export async function readAnew(
   );
 }
 
-/**
- * Runs `run`, or once more after the run that `state` says is under way,
- * however many calls come meanwhile and also when that run fails. The
- * first call ends with the last run, and fails if that one did.
- */
-export async function oneAtATime(
-  state: { running: boolean; again: boolean },
-  run: () => Promise<unknown>,
-) {
-  if (state.running) {
-    state.again = true;
-    return;
-  }
-  state.running = true;
-  try {
-    do {
-      state.again = false;
-      await run().catch((error) => {
-        if (!state.again) throw error;
-      });
-    } while (state.again);
-  } finally {
-    state.running = false;
-  }
-}
-
 let gaps = 0;
 
 /**
- * Reads everything `predicate` takes again after events were missed. No
- * patch from before (patchLive) is applied to these reads: they may
- * answer with what a missed event said since. A read this leaves running
- * (see readAnew) is followed by another once it answered, which the
- * returned promise doesn't wait for.
+ * Call it when events were missed, before the queries are read again: an
+ * event from before (patchLive) isn't applied to those reads, which may
+ * answer with what a missed one said since.
  */
-export function readAfterGap(
-  queryClient: QueryClient,
-  predicate: (query: Query) => boolean,
-) {
+export function eventsMissed() {
   gaps++;
-  for (const query of leftRunning(queryClient, { predicate }))
-    query.promise?.then(
-      () => queryClient.invalidateQueries({ predicate: (q) => q === query }),
-      () => {},
-    );
-  return queryClient.invalidateQueries({ predicate });
 }
 
 /**
@@ -129,7 +83,6 @@ export function patchLive(
   const queries = queryClient.getQueryCache().findAll({ queryKey });
   const gap = gaps;
   const apply = () => {
-    if (gap !== gaps) return;
     const stale = queries.filter((q) => q.state.isInvalidated);
     patch();
     for (const query of stale) query.invalidate();
@@ -138,7 +91,9 @@ export function patchLive(
     const read = query.promise;
     if (!read || read === ended || query.state.fetchStatus !== "fetching")
       return;
-    void read.then(apply, () => replay(query, read));
+    void read.then(apply, () => {
+      if (gap === gaps) replay(query, read);
+    });
   };
   apply();
   for (const query of queries) replay(query);

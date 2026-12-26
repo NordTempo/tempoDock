@@ -44,7 +44,7 @@ import { orgVisit } from "./orgVisit";
 import { outgoingEnded, outgoingKey } from "./outgoing";
 import { followProjectRename, reconcileProjectNames } from "./projectRename";
 import { findService, forgetEnvironment, keys, queries } from "./queries";
-import { oneAtATime, patchLive, readAfterGap } from "./soon";
+import { eventsMissed, patchLive } from "./soon";
 import type {
   Environment,
   LiveEvent,
@@ -1017,19 +1017,31 @@ export function useLiveUpdates() {
     () => queryClient.getQueryData(queries.session().queryKey)?.name,
   );
   const recoverOnce = useEffectEvent(async () => {
-    try {
-      await reconcileProjectNames(queryClient, router, org);
-    } finally {
-      if (org === currentOrg()) {
-        const projects = queryClient
-          .getQueryCache()
-          .find({ queryKey: keys.projects, exact: true });
-        await readAfterGap(queryClient, (q) => q !== projects);
-      }
-    }
+    eventsMissed();
+    await reconcileProjectNames(queryClient, router, org);
+    if (org !== currentOrg()) return;
+    const projects = queryClient
+      .getQueryCache()
+      .find({ queryKey: keys.projects, exact: true });
+    await queryClient.invalidateQueries({ predicate: (q) => q !== projects });
   });
   const gap = useRef({ running: false, again: false });
-  const recover = () => oneAtATime(gap.current, () => recoverOnce());
+  const recover = async () => {
+    const g = gap.current;
+    if (g.running) {
+      g.again = true;
+      return;
+    }
+    g.running = true;
+    try {
+      do {
+        g.again = false;
+        await recoverOnce();
+      } while (g.again);
+    } finally {
+      g.running = false;
+    }
+  };
   const attempt = useLiveAttempt();
   useEventStream<LiveEvent>(
     `/api/v1/events${streamQuery(org, user)}`,
