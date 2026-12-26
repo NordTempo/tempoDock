@@ -874,9 +874,12 @@ const (
 	unreachableExit = "75"
 )
 
+// shell starts every job script. Scripts run restic as $R, which is quiet:
+// a call that waits for another job's lock otherwise says so on stdout, in
+// front of the dump or list the script reads there.
 const shell = `set -eu
 if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
-R="` + BinDir + `/restic ${DOCK_RESTIC_OPTS:-}"
+R="` + BinDir + `/restic --quiet ${DOCK_RESTIC_OPTS:-}"
 T=""
 if command -v timeout >/dev/null 2>&1; then T="timeout -s KILL ` + reachTimeout + `"; fi
 reach() {
@@ -913,11 +916,11 @@ const CreateScript = shell + `reach "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD" "${D
 [ "$rc" = 0 ] || $R init >/dev/null
 `
 
-const retention = `if ! $R forget --quiet --retry-lock ` + RetryLock + ` --tag "$DOCK_TAG" --group-by tags --keep-daily "$DOCK_KEEP_DAILY" --keep-weekly "$DOCK_KEEP_WEEKLY" --keep-monthly "$DOCK_KEEP_MONTHLY" --prune >/dev/null; then
+const retention = `if ! $R forget --retry-lock ` + RetryLock + ` --tag "$DOCK_TAG" --group-by tags --keep-daily "$DOCK_KEEP_DAILY" --keep-weekly "$DOCK_KEEP_WEEKLY" --keep-monthly "$DOCK_KEEP_MONTHLY" --prune >/dev/null; then
   echo "dock: retention (forget --prune) failed; older snapshots are kept" >&2
 fi
 if [ -n "${DOCK_MANUAL_TAG:-}" ]; then
-  if ! $R forget --quiet --retry-lock ` + RetryLock + ` --tag "$DOCK_MANUAL_TAG" --group-by tags --keep-last ` + keepManual + ` --prune >/dev/null; then
+  if ! $R forget --retry-lock ` + RetryLock + ` --tag "$DOCK_MANUAL_TAG" --group-by tags --keep-last ` + keepManual + ` --prune >/dev/null; then
     echo "dock: retention of manual backups (forget --prune) failed; older ones are kept" >&2
   fi
 fi
@@ -930,7 +933,7 @@ const keepManual = "5"
 // SnapshotsMarker precedes the snapshot list in a backup's output.
 const SnapshotsMarker = "dock-snapshots:"
 
-const backupFlags = `--json --quiet --retry-lock ` + RetryLock + ` --host ` + Host + ` --tag "${DOCK_SNAPSHOT_TAG:-$DOCK_TAG}"`
+const backupFlags = `--json --retry-lock ` + RetryLock + ` --host ` + Host + ` --tag "${DOCK_SNAPSHOT_TAG:-$DOCK_TAG}"`
 
 // BackupScript is the job script for src: dump with the database's own
 // tool (or read the mounted volumes), stream into restic, apply retention.
@@ -1284,7 +1287,7 @@ fi
 if [ "$target" != 0 ]; then
   $R init --from-repo "$RESTIC_FROM_REPOSITORY" --copy-chunker-params >/dev/null
 fi
-$R copy --quiet --retry-lock ` + RetryLock + ` --from-repo "$RESTIC_FROM_REPOSITORY"
+$R copy --retry-lock ` + RetryLock + ` --from-repo "$RESTIC_FROM_REPOSITORY"
 export RESTIC_REPOSITORY="$RESTIC_FROM_REPOSITORY" RESTIC_PASSWORD="$RESTIC_FROM_PASSWORD"
 ` + listSnapshots
 

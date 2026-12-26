@@ -12,18 +12,22 @@ import (
 	"net"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/volume"
 	"github.com/moby/moby/client"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
+	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/docker"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -388,4 +392,60 @@ func freePortRange(t *testing.T, slot int64) int {
 	}
 	t.Fatal("no free host port range")
 	return 0
+}
+
+// lockBeforeDumps has each restic dump of c's jobs find the repository
+// locked, as a check or a prune locks it, and wait for it: changing the
+// password takes the same lock and holds it until its new password is
+// written, which here is none, so it refuses and changes nothing. No other
+// job may use the repository.
+func lockBeforeDumps(t *testing.T, c *Core) {
+	t.Helper()
+	beforeRestic(t, c, `case " $* " in *" dump "*)
+  pw="$(mktemp -u)"
+  mkfifo "$pw"
+  { "$real" key passwd --new-password-file "$pw"; cat "$pw"; } >/dev/null 2>&1 &
+  exec 3>"$pw"
+  [ -n "$("$real" --no-lock list locks)" ] || { echo "the test couldn't lock the repository" >&2; exit 1; }
+  sleep 3 >/dev/null 2>&1 &
+  exec 3>&- ;;
+esac`)
+}
+
+// beforeRestic has c's jobs run script, in sh, before each restic call: "$@"
+// is the call and $real the restic it then goes to. Another call replaces
+// the script. Call it once a backup has installed restic.
+func beforeRestic(t *testing.T, c *Core, script string) {
+	t.Helper()
+	cli, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cli.Close() }()
+	ctx := context.Background()
+	vols, err := cli.VolumeList(ctx, client.VolumeListOptions{Filters: client.Filters{}.Add("label", node.LabelControlPlane+"="+c.install)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(vols.Items, func(v volume.Volume) bool { return jobrun.ToolVolume(v.Name) })
+	if i < 0 {
+		t.Fatal("no backup has installed restic yet")
+	}
+	res, err := c.rt.RunJob(ctx, node.JobSpec{
+		Name: fmt.Sprintf("dock_it_restic_%d", time.Now().UnixNano()), Image: c.cfg.Backup.ResticImage,
+		Labels: node.Labels{ControlPlane: c.install}, Mounts: []node.Mount{{Volume: vols.Items[i].Name, Path: restic.BinDir}},
+		Script: `set -eu
+cd ` + restic.BinDir + `
+[ -f restic.real ] || mv restic restic.real
+cat >restic <<'EOF'
+#!/bin/sh
+real="$0.real"
+` + script + `
+exec "$real" "$@"
+EOF
+chmod 755 restic`,
+	})
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("wrap restic: %v %+v", err, res)
+	}
 }

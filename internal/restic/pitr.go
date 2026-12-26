@@ -29,7 +29,7 @@ func BaseTag(serviceID int64) string { return Tag(serviceID) + "-base" }
 const ForgetFailed = "dock: removing old base backups failed; they are kept"
 
 const forget = `if [ -n "${DOCK_FORGET:-}" ]; then
-  if ! $R forget --quiet --retry-lock ` + RetryLock + ` --prune $DOCK_FORGET >/dev/null; then
+  if ! $R forget --retry-lock ` + RetryLock + ` --prune $DOCK_FORGET >/dev/null; then
     echo "` + ForgetFailed + `" >&2
   fi
 fi

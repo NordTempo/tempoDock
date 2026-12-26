@@ -2,10 +2,12 @@ package restic
 
 import (
 	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,9 +31,9 @@ func TestBackupScript(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, w := range append(want,
-			"set -eu", `R="/dock-restic/restic ${DOCK_RESTIC_OPTS:-}"`, `--tag "${DOCK_SNAPSHOT_TAG:-$DOCK_TAG}"`, "--host dock", "--retry-lock 10m",
+			"set -eu", `R="/dock-restic/restic --quiet ${DOCK_RESTIC_OPTS:-}"`, `--tag "${DOCK_SNAPSHOT_TAG:-$DOCK_TAG}"`, "--host dock", "--retry-lock 10m",
 			`--tag "$DOCK_MANUAL_TAG" --group-by tags --keep-last 5 --prune`, `${DOCK_MANUAL_TAG:+--tag "$DOCK_MANUAL_TAG"}`,
-			`forget --quiet --retry-lock 10m --tag "$DOCK_TAG" --group-by tags --keep-daily "$DOCK_KEEP_DAILY"`, "--prune",
+			`forget --retry-lock 10m --tag "$DOCK_TAG" --group-by tags --keep-daily "$DOCK_KEEP_DAILY"`, "--prune",
 			"echo "+SnapshotsMarker, `snapshots --json --retry-lock 10m --tag "$DOCK_TAG"`) {
 			if !strings.Contains(s, w) {
 				t.Errorf("%s script lacks %q:\n%s", kind, w, s)
@@ -259,6 +261,33 @@ func TestRepoEnvAddressing(t *testing.T) {
 	}
 }
 
+// Scripts run restic only as $R, which is quiet: a call that isn't mixes
+// "repo already locked, waiting" into what the script reads.
+func TestEveryResticCallIsQuiet(t *testing.T) {
+	call := regexp.MustCompile("(BinDir ?\\+ ?[`\"]|" + BinDir + ")/restic ")
+	var calls []string
+	for _, dir := range []string{"../../internal", "../../cmd"} {
+		err := filepath.WalkDir(dir, func(file string, _ fs.DirEntry, err error) error {
+			if err != nil || !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
+				return err
+			}
+			src, err := os.ReadFile(file)
+			for line := range strings.Lines(string(src)) {
+				if call.MatchString(line) {
+					calls = append(calls, strings.TrimSpace(line))
+				}
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := "R=\"` + BinDir + `/restic --quiet ${DOCK_RESTIC_OPTS:-}\""; !slices.Equal(calls, []string{want}) {
+		t.Errorf("restic runs as %q, want only %s: use $R in scripts", calls, want)
+	}
+}
+
 // A job whose repository doesn't answer fails with UnreachableExit and a
 // message naming the endpoint. CreateScript creates one that answers
 // "doesn't exist" (restic's exit 10) and leaves an existing one alone; the
@@ -283,7 +312,7 @@ func TestPreludeReach(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "restic"), []byte("#!/bin/sh\n"+tc.stub+"\n"), 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "restic"), []byte("#!/bin/sh\n[ \"$1\" = --quiet ] || exit 9\nshift\n"+tc.stub+"\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			// A second: the stub's shell must start within it on a loaded

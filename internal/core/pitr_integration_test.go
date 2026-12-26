@@ -37,9 +37,10 @@ func buildDock(t *testing.T) string {
 
 // ADR 0093 with real Postgres, restic and MinIO: rows are written while
 // the database archives, a restore to a time between two writes holds
-// exactly the rows before it, a time after the last commit replays the
-// archive to its end, and a lost segment refuses with the time the
-// archive still reaches.
+// exactly the rows before it, also when it waits for the repository's
+// lock, one in place that fails puts the data back and archiving goes on,
+// a time after the last commit replays the archive to its end, and a lost
+// segment refuses with the time the archive still reaches.
 func TestIntegrationPointInTimeRestore(t *testing.T) {
 	t.Parallel()
 	c := dockerHarnessWithTools(t, buildProbe(t), buildDock(t))
@@ -135,21 +136,16 @@ func TestIntegrationPointInTimeRestore(t *testing.T) {
 		t.Fatalf("times %q: %v", at, err)
 	}
 	between := time.UnixMicro((t10 + t11) / 2)
-	// The last segment holds only a restore point, written after end: the
-	// archive holds every commit up to end, and none comes after.
-	end := time.Now()
-	psql(db, "SELECT pg_create_restore_point('end')")
-	psql(db, "SELECT pg_switch_wal()")
-	window(func(p *apitypes.PITR) bool { return p.Through != nil && p.Through.After(end) }, "archiving past the last write")
-
 	restore := func(to time.Time, as string) apitypes.BackupRun {
 		t.Helper()
-		res, err := c.RestoreBackup(ctx, testSystem, db, apitypes.RestoreBackupRequest{ToTime: &to, As: as})
+		res, err := c.RestoreBackup(ctx, testSystem, db, apitypes.RestoreBackupRequest{ToTime: &to, As: as, InPlace: as == ""})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return waitBackupRun(t, c, db, res.Restore.ID)
 	}
+	window(func(p *apitypes.PITR) bool { return p.Through != nil && p.Through.After(between) }, "archiving past the time between the rows")
+	lockBeforeDumps(t, c)
 	if r := restore(between, "db-between"); r.Status != apitypes.BackupSucceeded {
 		t.Fatalf("restore between rows 10 and 11: %+v", r)
 	}
@@ -157,14 +153,34 @@ func TestIntegrationPointInTimeRestore(t *testing.T) {
 		t.Fatalf("rows restored to between 10 and 11: %s", got)
 	}
 	noSecrets(t, c, docker, db, ServiceRef{project, "production", "db-between"})
+
+	// One in place whose base backup is damaged puts db's data back, and
+	// the archive goes on: a row written then is restored to below.
+	beforeRestic(t, c, `case " $* " in *" dump "*) echo damaged ;; esac`)
+	if r := restore(between, ""); r.Status != apitypes.BackupFailed || !strings.Contains(r.Error, "the data was put back from snapshot") {
+		t.Fatalf("restore in place of a damaged base backup: %+v", r)
+	}
+	beforeRestic(t, c, "")
+	if got := psql(db, "SELECT count(*) FROM notes"); got != "20" {
+		t.Fatalf("rows after the failed restore in place: %s", got)
+	}
+	psql(db, "INSERT INTO notes (id) VALUES (21)")
+
+	// The last segment holds only a restore point, written after end: the
+	// archive holds every commit up to end, and none comes after.
+	end := time.Now()
+	psql(db, "SELECT pg_create_restore_point('end')")
+	psql(db, "SELECT pg_switch_wal()")
+	window(func(p *apitypes.PITR) bool { return p.Through != nil && p.Through.After(end) }, "archiving past the last write")
+
 	// No commit after it: the archive replays to its end.
 	if r := restore(end, "db-end"); r.Status != apitypes.BackupSucceeded {
 		t.Fatalf("restore after the last commit: %+v", r)
 	}
-	if got := psql(ServiceRef{project, "production", "db-end"}, "SELECT count(*) FROM notes"); got != "20" {
+	if got := psql(ServiceRef{project, "production", "db-end"}, "SELECT count(*) FROM notes"); got != "21" {
 		t.Fatalf("rows restored to the end: %s", got)
 	}
-	if got := psql(db, "SELECT count(*) FROM notes"); got != "20" {
+	if got := psql(db, "SELECT count(*) FROM notes"); got != "21" {
 		t.Fatalf("the live database changed: %s", got)
 	}
 

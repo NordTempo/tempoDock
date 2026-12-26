@@ -63,7 +63,7 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	script = strings.ReplaceAll(script, BinDir+"/restic", filepath.Join(bin, "restic"))
+	script = strings.ReplaceAll(script, BinDir+"/restic --quiet", filepath.Join(bin, "restic"))
 
 	run := func() (string, error) {
 		cmd := exec.Command("sh", "-c", script)
