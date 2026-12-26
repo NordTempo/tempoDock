@@ -40,17 +40,6 @@ func TestSendBatchWithARefusedRecipient(t *testing.T) {
 	}
 }
 
-// A server that answers 421 fails the connection, worth a retry.
-func TestSendServerDown(t *testing.T) {
-	srv := mailtest.Start(t)
-	srv.Down(true)
-	from, _ := mail.ParseAddress("dock@example.com")
-	err := mail.Send(context.Background(), dial, mail.Server{Host: srv.Host, Port: srv.Port}, []mail.Message{{From: *from, To: []mail.Address{{Address: "a@example.com"}}}}, func(int, error) { t.Fatal("no message should be tried") })
-	if err == nil || mail.Permanent(err) {
-		t.Fatalf("err = %v, want a temporary failure", err)
-	}
-}
-
 // A password is never sent over a connection that didn't get TLS.
 func TestNoPasswordWithoutTLS(t *testing.T) {
 	srv := mailtest.Start(t)

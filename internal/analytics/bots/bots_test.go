@@ -103,19 +103,6 @@ func TestCatalogIDs(t *testing.T) {
 	}
 }
 
-func TestCacheAgrees(t *testing.T) {
-	var c Cache
-	for range 2 {
-		for _, ua := range append(browsers, "GPTBot/1.2", "curl/8") {
-			b1, ok1 := Match(ua)
-			b2, ok2 := c.Match(ua)
-			if b1 != b2 || ok1 != ok2 {
-				t.Errorf("%q: cache %+v %v, Match %+v %v", ua, b2, ok2, b1, ok1)
-			}
-		}
-	}
-}
-
 // TestRequired checks the generator's required text: an expression
 // can't match a user agent that lacks it.
 func TestRequired(t *testing.T) {

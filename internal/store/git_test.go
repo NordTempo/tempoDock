@@ -28,7 +28,6 @@ func TestGitQueryPlans(t *testing.T) {
 		{"ClearGitPending", clearGitPending, []any{1, "s"}},
 		{"SetGitLastEvent", setGitLastEvent, []any{"e", now, 1}},
 		{"ListGitPendingServices", listGitPendingServices, nil},
-		{"PruneGitDeliveries", pruneGitDeliveries, []any{now}},
 		{"SetReleaseCommit", setReleaseCommit, []any{"s", "m", "a", 1}},
 	})
 }

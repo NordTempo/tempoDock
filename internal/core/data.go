@@ -33,10 +33,6 @@ var DataWords = datapanel.Words{
 	EnableQueryStats: "For a Postgres template database whose start command doesn't load it yet, it stages that change instead (state staged; needs deploy): it applies with the next deploy, which restarts the database, and Dock creates the extension then. Needs Data panel full.",
 }
 
-// ErrDataNotImplemented was returned by the phase 1 stubs. Nothing returns
-// it any more; it stays for code written against them.
-var ErrDataNotImplemented error = &Error{Code: apitypes.CodeValidation, Msg: "the database panel is not available yet"}
-
 // DataInfo returns a database service's panel state and the caller's
 // access. Services that aren't databases are not_found. Anyone who can see
 // the service gets it; the database is only contacted for callers with

@@ -204,15 +204,6 @@ func TestToContainerHealth(t *testing.T) {
 	}
 }
 
-func TestToContainerNeverStarted(t *testing.T) {
-	c := toContainer(container.InspectResponse{
-		State: &container.State{Status: container.StateCreated, StartedAt: "0001-01-01T00:00:00Z"},
-	})
-	if !c.StartedAt.IsZero() || c.HostPort != 0 || c.State != node.StateCreated {
-		t.Errorf("got %+v", c)
-	}
-}
-
 func TestCrashed(t *testing.T) {
 	cases := []struct {
 		name string

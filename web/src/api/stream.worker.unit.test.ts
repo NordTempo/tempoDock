@@ -32,7 +32,30 @@ await import("./stream.worker.ts");
 mock.timers.enable({ apis: ["Date"] });
 
 const SILENCE = 60_000;
-const soon = () => new Promise((done) => setTimeout(done, 20));
+let inFlight = 0;
+
+/** Counts what a port posts until the other end has handled it. */
+function track(port: MessagePort, other: MessagePort) {
+  const post = port.postMessage.bind(port);
+  port.postMessage = (message: unknown) => {
+    inFlight++;
+    post(message);
+  };
+  other.addEventListener("message", () => inFlight--);
+}
+
+/** Waits until every message, either way, has been handled. */
+async function soon() {
+  const start = performance.now();
+  while (inFlight > 0) {
+    assert(
+      performance.now() - start < 5000,
+      `${inFlight} messages undelivered`,
+    );
+    await new Promise((done) => setImmediate(done));
+  }
+}
+
 const open: MessagePort[] = [];
 
 /** A tab that joined, with the event types it has heard. */
@@ -44,6 +67,8 @@ async function join({ names = ["release"], answers = true } = {}) {
     if (data.type === "ping" && answers) port1.postMessage("pong");
   };
   connect(new MessageEvent("connect", { ports: [port2] }));
+  track(port1, port2);
+  track(port2, port1);
   const follow: Follow = { url: "/api/v1/events", names, silence: SILENCE };
   port1.postMessage(follow);
   open.push(port1);
@@ -58,11 +83,10 @@ const stream = () => {
 };
 
 afterEach(async () => {
-  for (const port of open.splice(0)) {
-    port.postMessage("close");
-    port.close();
-  }
+  const ports = open.splice(0);
+  for (const port of ports) port.postMessage("close");
   await soon();
+  for (const port of ports) port.close();
   FakeSource.opened = [];
 });
 

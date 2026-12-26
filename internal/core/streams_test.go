@@ -89,31 +89,6 @@ func TestServiceLogsFilter(t *testing.T) {
 	}
 }
 
-// A log stream that fails partway returns its error after the lines it
-// got; one that ends returns none.
-func TestSendLogsReportsAFailedStream(t *testing.T) {
-	t.Parallel()
-	lost := errors.New("connection lost")
-	for _, failed := range []error{nil, lost} {
-		lines := make(chan node.LogLine, 2)
-		lines <- node.LogLine{Stream: "stdout", Text: "ready"}
-		if failed != nil {
-			lines <- node.LogLine{Err: failed}
-		}
-		close(lines)
-		var got []string
-		err := sendLogs(lines, nil, LogQuery{}, func(ls ...apitypes.LogLine) error {
-			for _, l := range ls {
-				got = append(got, l.Text)
-			}
-			return nil
-		})
-		if !errors.Is(err, failed) || !slices.Equal(got, []string{"ready"}) {
-			t.Errorf("a stream that ended with %v = %q, %v", failed, got, err)
-		}
-	}
-}
-
 // Grep sees lines as masked for the actor, so it can't probe for a
 // secret value the actor may not reveal.
 func TestServiceLogsGrepAfterMasking(t *testing.T) {

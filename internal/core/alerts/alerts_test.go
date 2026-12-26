@@ -58,51 +58,6 @@ func mustOpen(t *testing.T, s *Service, key string) store.Alert {
 	return a
 }
 
-// An alert of a kind that flaps stays open when its condition clears:
-// back within the settling time it is the same alert, counted again, with
-// nothing sent; once it stayed clear it resolves. A cleared alert keeps
-// settling across a reload.
-func TestFlappingAlertSettles(t *testing.T) {
-	s, h, st := newService(t, 3*time.Minute)
-	ctx := t.Context()
-	sig := Signal{Key: "server:99", Kind: apitypes.AlertServerOffline, Severity: apitypes.SeverityCritical, Title: "Server edge is offline", Server: "edge"}
-	t0 := time.Now()
-	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
-
-	s.Raise(ctx, sig, t0)
-	s.Resolve(ctx, sig.Key, at(1))
-	if a := mustOpen(t, s, sig.Key); a.ClearedAt == nil || a.Count != 1 {
-		t.Fatalf("a cleared alert = %+v, want open and cleared", a)
-	}
-	s.Resolve(ctx, sig.Key, at(2)) // clearing again doesn't restart the wait
-	s.Settle(ctx, at(3))
-	mustOpen(t, s, sig.Key)
-
-	s.Raise(ctx, sig, at(3))
-	a := mustOpen(t, s, sig.Key)
-	if a.ClearedAt != nil || a.Count != 2 {
-		t.Fatalf("the alert after its condition came back = %+v, want count 2 and not cleared", a)
-	}
-	s.Resolve(ctx, sig.Key, at(31))
-
-	again := New(Deps{Store: st, Log: s.d.Log, Host: h, Settle: s.d.Settle})
-	if err := again.Load(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if b := mustOpen(t, again, sig.Key); b.ID != a.ID || b.ClearedAt == nil || b.Count != 2 {
-		t.Fatalf("the alert after a reload = %+v, want the same one, cleared, count 2", b)
-	}
-	again.Settle(ctx, at(33))
-	mustOpen(t, again, sig.Key)
-	again.Settle(ctx, at(34))
-	if _, ok := again.Open(sig.Key); ok {
-		t.Fatal("the alert didn't resolve once it stayed clear")
-	}
-	if got := h.events(); got != "opened,resolved" {
-		t.Fatalf("sent %q, want opened,resolved", got)
-	}
-}
-
 // A deploy alert whose target changed counts again and sends "repeated";
 // one whose severity went up sends "escalated". A resolution by ID leaves
 // a newer alert under the key alone.

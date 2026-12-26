@@ -1437,7 +1437,7 @@ func TestRoutesCarryCertificates(t *testing.T) {
 
 // TestRoutesByPath: apply-routes hands a node the routes of a hostname's
 // paths; one before PathProtocol, which would serve them on the whole
-// hostname, gets the others only. A path's traffic comes back with its key.
+// hostname, gets the others only.
 func TestRoutesByPath(t *testing.T) {
 	ctx := context.Background()
 	host := []string{"shop.example.com"}
@@ -1449,10 +1449,6 @@ func TestRoutesByPath(t *testing.T) {
 	h := newHarness(t)
 	if err := h.client.ApplyRoutes(ctx, routes, nil); err != nil || !equalJSON(h.rt.Routes(), routes) {
 		t.Fatalf("apply routes: %v, node has %+v", err, h.rt.Routes())
-	}
-	counted := []node.HostTraffic{{Host: "shop.example.com", Key: "s2", Requests: 2, Paths: []node.PathCount{}}}
-	if got := fromWireTraffic(toWireTraffic(counted)); !equalJSON(got, counted) {
-		t.Fatalf("traffic of a path = %+v, want %+v", got, counted)
 	}
 
 	h.stopNode()

@@ -270,12 +270,29 @@ func waitRelease(t *testing.T, c *Core, ref ServiceRef, number int64) apitypes.R
 			t.Fatal(err)
 		}
 		if rel.Status.Done() {
+			if rel.Diagnosis != nil {
+				logContainer(t, c, ref, rel.Diagnosis.ID)
+			}
 			return rel
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("release %d of %s stuck in %s", number, ref, rel.Status)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// logContainer adds the last lines of a failed release's container to the
+// test's log, which go test prints when the test fails.
+func logContainer(t *testing.T, c *Core, ref ServiceRef, diagnosis int64) {
+	t.Helper()
+	d, err := c.GetDiagnosis(context.Background(), testSystem, ref, diagnosis)
+	if err != nil {
+		t.Logf("diagnosis of %s: %v", ref, err)
+		return
+	}
+	for _, l := range d.ContainerTail {
+		t.Logf("%s: %s", ref, l.Text)
 	}
 }
 

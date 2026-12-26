@@ -171,9 +171,20 @@ func TestShare(t *testing.T) {
 		}
 		return pg, err
 	}
+	// room connects once a session that has just been closed is off its
+	// login's limit: Postgres ends it after the client has gone.
+	room := func(connect func() (*pgx.Conn, error)) (*pgx.Conn, error) {
+		for {
+			pg, err := connect()
+			if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "53300" || ctx.Err() != nil {
+				return pg, err
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 	must := func(l data.SharedLogin, database string) *pgx.Conn {
 		t.Helper()
-		pg, err := open(l, database)
+		pg, err := room(func() (*pgx.Conn, error) { return open(l, database) })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -295,7 +306,9 @@ func TestShare(t *testing.T) {
 	late.Database = "ledger"
 	lateDone := make(chan error, 1)
 	go func() {
-		pg, err := e.connectWith(ctx, late, ledger.Credentials, map[string]string{"post_auth_delay": "20"})
+		pg, err := room(func() (*pgx.Conn, error) {
+			return e.connectWith(ctx, late, ledger.Credentials, map[string]string{"post_auth_delay": "20"})
+		})
 		if err == nil {
 			_, err = pg.Exec(ctx, "SELECT * FROM before")
 			_ = pg.Close(context.Background())

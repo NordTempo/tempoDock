@@ -74,9 +74,9 @@ SQL`); err != nil {
 		out string
 		err error
 	}
-	// backup runs the job with a limit of 10 seconds and a restic that takes
-	// slow seconds before it reads the dump.
-	backup := func(slow int) <-chan result {
+	// backup runs the job with a limit of limit seconds and a restic that
+	// takes slow seconds before it reads the dump.
+	backup := func(limit, slow int) <-chan result {
 		done := make(chan result, 1)
 		go func() {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
@@ -90,7 +90,7 @@ restic() {
   [ ! -f /tmp/dumped ] || { rm /tmp/dumped; return 1; }
 }
 R=restic DOCK_TAG=dock-s1 DOCK_KEEP_DAILY=1 DOCK_KEEP_WEEKLY=1 DOCK_KEEP_MONTHLY=1
-`+strings.NewReplacer("=1800", "=10", "sleep 10", "sleep 1").Replace(body))
+`+strings.NewReplacer("=1800", "="+strconv.Itoa(limit), "sleep 10", "sleep 1").Replace(body))
 			done <- result{out, err}
 		}()
 		return done
@@ -110,13 +110,13 @@ R=restic DOCK_TAG=dock-s1 DOCK_KEEP_DAILY=1 DOCK_KEEP_WEEKLY=1 DOCK_KEEP_MONTHLY
 	const idle = `[ "$(psql -XAtqc "SELECT count(*) FROM pg_stat_activity WHERE state = 'idle in transaction'")" = 1 ]`
 	// locked starts a backup that waits for what sql locks; letGo ends every
 	// session that isn't the backup's.
-	locked := func(sql string) <-chan result {
+	locked := func(sql string, limit int) <-chan result {
 		t.Helper()
 		go func() {
 			_, _ = inPostgres(t.Context(), `{ echo "BEGIN; `+sql+`;"; sleep 60; } | psql -q -v held=1`)
 		}()
 		until(sql, idle)
-		done := backup(0)
+		done := backup(limit, 0)
 		until("the backup to wait", `[ "$(psql -XAtqc "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'dock-backup' AND wait_event_type = 'Lock'")" = 1 ]`)
 		return done
 	}
@@ -127,7 +127,11 @@ R=restic DOCK_TAG=dock-s1 DOCK_KEEP_DAILY=1 DOCK_KEEP_WEEKLY=1 DOCK_KEEP_MONTHLY
 	}
 
 	for _, sql := range []string{"DROP SEQUENCE numbers", "ALTER VIEW seen RENAME TO gone", "LOCK TABLE notes"} {
-		done := locked(sql)
+		limit := 4
+		if sql == "LOCK TABLE notes" {
+			limit = 10 // time to take every connection
+		}
+		done := locked(sql, limit)
 		if sql == "LOCK TABLE notes" {
 			until("every connection to be taken", `for i in 1 2 3 4 5 6 7 8 9 10; do psql -q -v held=1 -c 'SELECT 1 FROM pg_sleep(60)' >/dev/null 2>&1 & done; sleep 0.5; ! psql -qc 'SELECT 1' 2>/dev/null`)
 		}
@@ -140,10 +144,10 @@ R=restic DOCK_TAG=dock-s1 DOCK_KEEP_DAILY=1 DOCK_KEEP_WEEKLY=1 DOCK_KEEP_MONTHLY
 			t.Errorf("%s: %v\n%s", sql, got.err, got.out)
 		}
 	}
-	if got := <-backup(14); got.err != nil {
+	if got := <-backup(4, 7); got.err != nil {
 		t.Errorf("a slow backup was stopped: %v\n%s", got.err, got.out)
 	}
-	done := locked("LOCK TABLE notes")
+	done := locked("LOCK TABLE notes", 10)
 	letGo()
 	if got := <-done; got.err != nil {
 		t.Errorf("a backup that got its lock was stopped: %v\n%s", got.err, got.out)

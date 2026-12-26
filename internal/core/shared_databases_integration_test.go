@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 )
 
 // A shared Postgres's backup holds each database with its owner. Restoring
@@ -112,113 +113,120 @@ func TestIntegrationSharedPostgresBackup(t *testing.T) {
 	}
 }
 
-// Projects share a MySQL or MariaDB: each gets a database, or reads
-// another's and changes nothing there. The backup holds each by itself, and
-// restores without what one project broke in its own.
 func TestIntegrationSharedMySQL(t *testing.T) {
 	t.Parallel()
-	for _, template := range []apitypes.Template{apitypes.TemplateMySQL, apitypes.TemplateMariaDB} {
-		t.Run(string(template), func(t *testing.T) {
-			t.Parallel()
-			c := dockerHarness(t)
-			ctx := context.Background()
-			id := time.Now().UnixNano() % 1_000_000
-			name := fmt.Sprintf("my-%d", id)
-			svc, err := c.CreateSharedDatabase(ctx, testSystem, apitypes.CreateDatabaseRequest{Name: name, Template: template})
-			if err != nil {
-				t.Fatal(err)
-			}
-			db := ServiceRef{svc.Project, svc.Environment, svc.Name}
-			ready := func(ref ServiceRef, release int64) {
-				t.Helper()
-				if r := waitRelease(t, c, ref, release); r.Status != apitypes.ReleaseActive {
-					t.Fatalf("%v: %s %s", ref, r.Status, r.Error)
-				}
-			}
-			ready(db, 1)
-			const client = `client="$(command -v mariadb || command -v mysql)"; `
-			// Each project's service is a database only to have the client at hand.
-			connect := func(project string, req apitypes.ConnectDatabaseRequest) (string, func(string) string) {
-				t.Helper()
-				project = fmt.Sprintf("%s-%d", project, id)
-				if _, err := c.CreateProject(ctx, testSystem, apitypes.CreateProjectRequest{Name: project}); err != nil {
-					t.Fatal(err)
-				}
-				app := ServiceRef{project, "production", "app"}
-				if _, err := c.CreateService(ctx, testSystem, app.Env(), apitypes.CreateServiceRequest{Name: "app", Template: template}); err != nil {
-					t.Fatal(err)
-				}
-				ready(app, 1)
-				req.Project, req.Service, req.Variable = project, "app", "SHARED_URL"
-				conn, err := c.ConnectDatabase(ctx, testSystem, name, req)
-				if err != nil {
-					t.Fatal(err)
-				}
-				ready(app, 2)
-				return conn.Data, func(sql string) string {
-					t.Helper()
-					return execIn(t, c, app, "sh", "-c", client+`u="${SHARED_URL#mysql://}"; login="${u%%@*}"; at="${u#*@}"
-MYSQL_PWD="${login#*:}" "$client" -u "${login%%:*}" -h "${at%%:*}" -N -e "$1" "${at#*/}" 2>&1 || true`, "sh", sql)
-				}
-			}
-			docs, own := connect("docs", apitypes.ConnectDatabaseRequest{})
-			if out := own(`CREATE TABLE notes (id int AUTO_INCREMENT PRIMARY KEY, body varchar(200), len int);
-				CREATE TRIGGER measure BEFORE INSERT ON notes FOR EACH ROW SET NEW.len = CHAR_LENGTH(NEW.body);
-				CREATE VIEW shown AS SELECT body, len FROM notes;
-				CREATE PROCEDURE wipe() DELETE FROM notes;
-				CREATE FUNCTION most() RETURNS int READS SQL DATA RETURN (SELECT MAX(len) FROM notes);
-				CREATE EVENT tidy ON SCHEDULE EVERY 1 DAY STARTS CURRENT_TIMESTAMP + INTERVAL 1 DAY DO CALL wipe();
-				SET SESSION sql_mode = CONCAT(@@sql_mode, ',ANSI_QUOTES');
-				CREATE TRIGGER "quoted" BEFORE UPDATE ON notes FOR EACH ROW SET NEW.len = 0;
-				CREATE PROCEDURE "quoted"() SELECT 1;
-				INSERT INTO notes (body) VALUES ('Hello'), ('CREATE DEFINER=\` + "`" + `x\` + "`" + `@\` + "`" + `y\` + "`" + ` stays')`); out != "" {
-				t.Fatalf("docs fills its database: %s", out)
-			}
-			_, reads := connect("stats", apitypes.ConnectDatabaseRequest{Data: docs})
-			if out := reads("SELECT len FROM shown WHERE body = 'Hello'"); out != "5" {
-				t.Fatalf("stats reads %q", out)
-			}
-			for _, sql := range []string{"INSERT INTO notes (body) VALUES ('x')", "DELETE FROM notes", "DROP TABLE notes", "CREATE TABLE mine (n int)", "CALL wipe()"} {
-				if out := reads(sql); !strings.Contains(out, "denied") {
-					t.Errorf("stats may only read, and did %q: %s", sql, out)
-				}
-			}
-			broken, breaks := connect("blog", apitypes.ConnectDatabaseRequest{})
-			if out := breaks("CREATE TABLE t (n int); CREATE VIEW v AS SELECT n FROM t; DROP TABLE t"); out != "" {
-				t.Fatalf("blog breaks its view: %s", out)
-			}
-			if out := breaks("SELECT * FROM `" + docs + "`.notes"); !strings.Contains(out, "denied") {
-				t.Errorf("blog reads docs: %s", out)
-			}
+	testSharedMySQL(t, apitypes.TemplateMySQL)
+}
 
-			run, err := c.RunBackup(ctx, testSystem, db)
-			if err != nil {
-				t.Fatal(err)
-			}
-			done := waitBackupRun(t, c, db, run.ID)
-			if done.Status != apitypes.BackupSucceeded || !strings.HasPrefix(done.Error, broken+" could not be backed up") {
-				t.Fatalf("backup: %+v", done)
-			}
-			if _, err := c.RestoreBackup(ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: done.Snapshot[:8], Database: docs}); CodeOf(err) != apitypes.CodeValidation {
-				t.Errorf("restore one project's data: %v", err)
-			}
-			res, err := c.RestoreBackup(ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: done.Snapshot[:8]})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if r := waitBackupRun(t, c, db, res.Restore.ID); r.Status != apitypes.BackupFailed || !strings.HasPrefix(r.Error, broken+" could not be restored") {
-				t.Fatalf("restore: %+v", r)
-			}
-			root := func(sql string) string {
-				t.Helper()
-				return execIn(t, c, ServiceRef{name, "production", name + "-restored"}, "sh", "-c", client+`MYSQL_PWD="${MYSQL_ROOT_PASSWORD:-$MARIADB_ROOT_PASSWORD}" "$client" -u root -N -e "$1" "$2"`, "sh", sql, docs)
-			}
-			if out := root("INSERT INTO notes (body) VALUES ('new one'); SELECT GROUP_CONCAT(len ORDER BY len), most(), MAX(body = 'CREATE DEFINER=`x`@`y` stays') FROM shown"); out != "5,7,28\t28\t1" {
-				t.Errorf("restored: %q", out)
-			}
-			if out := root("SELECT DISTINCT DEFINER FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE() UNION SELECT DEFINER FROM information_schema.EVENTS WHERE EVENT_SCHEMA = DATABASE() UNION SELECT DEFINER FROM information_schema.VIEWS WHERE TABLE_SCHEMA = DATABASE()"); !strings.HasPrefix(out, "dock_restored_") || strings.Contains(out, "\n") {
-				t.Errorf("what was restored works as %q", out)
-			}
-		})
+func TestIntegrationSharedMariaDB(t *testing.T) {
+	t.Parallel()
+	testSharedMySQL(t, apitypes.TemplateMariaDB)
+}
+
+// testSharedMySQL has projects share a MySQL or MariaDB: each gets a
+// database, or reads another's and changes nothing there. The backup holds
+// each by itself, and restores without what one project broke in its own.
+func testSharedMySQL(t *testing.T, template apitypes.Template) {
+	t.Helper()
+	c := dockerHarness(t)
+	ctx := context.Background()
+	id := time.Now().UnixNano() % 1_000_000
+	name := fmt.Sprintf("my-%d", id)
+	svc, err := c.CreateSharedDatabase(ctx, testSystem, apitypes.CreateDatabaseRequest{Name: name, Template: template})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := ServiceRef{svc.Project, svc.Environment, svc.Name}
+	ready := func(ref ServiceRef, release int64) {
+		t.Helper()
+		if r := waitRelease(t, c, ref, release); r.Status != apitypes.ReleaseActive {
+			t.Fatalf("%v: %s %s", ref, r.Status, r.Error)
+		}
+	}
+	ready(db, 1)
+	const client = `client="$(command -v mariadb || command -v mysql)"; `
+	// Each project's service idles in the database's image, for its client.
+	connect := func(project string, req apitypes.ConnectDatabaseRequest) (string, func(string) string) {
+		t.Helper()
+		project = fmt.Sprintf("%s-%d", project, id)
+		if _, err := c.CreateProject(ctx, testSystem, apitypes.CreateProjectRequest{Name: project}); err != nil {
+			t.Fatal(err)
+		}
+		app := ServiceRef{project, "production", "app"}
+		if _, err := c.CreateService(ctx, testSystem, app.Env(), apitypes.CreateServiceRequest{Name: "app", StartCommand: "trap 'exit 0' TERM; while true; do sleep 1; done"}); err != nil {
+			t.Fatal(err)
+		}
+		req.Project, req.Service, req.Variable = project, "app", "SHARED_URL"
+		conn, err := c.ConnectDatabase(ctx, testSystem, name, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.DeployImage(ctx, testSystem, app, apitypes.DeployImageRequest{Image: dbtemplates.All[template].Image}); err != nil {
+			t.Fatal(err)
+		}
+		return conn.Data, func(sql string) string {
+			t.Helper()
+			ready(app, 1)
+			return execIn(t, c, app, "sh", "-c", client+`u="${SHARED_URL#mysql://}"; login="${u%%@*}"; at="${u#*@}"
+MYSQL_PWD="${login#*:}" "$client" -u "${login%%:*}" -h "${at%%:*}" -N -e "$1" "${at#*/}" 2>&1 || true`, "sh", sql)
+		}
+	}
+	docs, own := connect("docs", apitypes.ConnectDatabaseRequest{})
+	_, reads := connect("stats", apitypes.ConnectDatabaseRequest{Data: docs})
+	broken, breaks := connect("blog", apitypes.ConnectDatabaseRequest{})
+	if out := own(`CREATE TABLE notes (id int AUTO_INCREMENT PRIMARY KEY, body varchar(200), len int);
+		CREATE TRIGGER measure BEFORE INSERT ON notes FOR EACH ROW SET NEW.len = CHAR_LENGTH(NEW.body);
+		CREATE VIEW shown AS SELECT body, len FROM notes;
+		CREATE PROCEDURE wipe() DELETE FROM notes;
+		CREATE FUNCTION most() RETURNS int READS SQL DATA RETURN (SELECT MAX(len) FROM notes);
+		CREATE EVENT tidy ON SCHEDULE EVERY 1 DAY STARTS CURRENT_TIMESTAMP + INTERVAL 1 DAY DO CALL wipe();
+		SET SESSION sql_mode = CONCAT(@@sql_mode, ',ANSI_QUOTES');
+		CREATE TRIGGER "quoted" BEFORE UPDATE ON notes FOR EACH ROW SET NEW.len = 0;
+		CREATE PROCEDURE "quoted"() SELECT 1;
+		INSERT INTO notes (body) VALUES ('Hello'), ('CREATE DEFINER=\` + "`" + `x\` + "`" + `@\` + "`" + `y\` + "`" + ` stays')`); out != "" {
+		t.Fatalf("docs fills its database: %s", out)
+	}
+	if out := reads("SELECT len FROM shown WHERE body = 'Hello'"); out != "5" {
+		t.Fatalf("stats reads %q", out)
+	}
+	for _, sql := range []string{"INSERT INTO notes (body) VALUES ('x')", "DELETE FROM notes", "DROP TABLE notes", "CREATE TABLE mine (n int)", "CALL wipe()"} {
+		if out := reads(sql); !strings.Contains(out, "denied") {
+			t.Errorf("stats may only read, and did %q: %s", sql, out)
+		}
+	}
+	if out := breaks("CREATE TABLE t (n int); CREATE VIEW v AS SELECT n FROM t; DROP TABLE t"); out != "" {
+		t.Fatalf("blog breaks its view: %s", out)
+	}
+	if out := breaks("SELECT * FROM `" + docs + "`.notes"); !strings.Contains(out, "denied") {
+		t.Errorf("blog reads docs: %s", out)
+	}
+
+	run, err := c.RunBackup(ctx, testSystem, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitBackupRun(t, c, db, run.ID)
+	if done.Status != apitypes.BackupSucceeded || !strings.HasPrefix(done.Error, broken+" could not be backed up") {
+		t.Fatalf("backup: %+v", done)
+	}
+	if _, err := c.RestoreBackup(ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: done.Snapshot[:8], Database: docs}); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("restore one project's data: %v", err)
+	}
+	res, err := c.RestoreBackup(ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: done.Snapshot[:8]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := waitBackupRun(t, c, db, res.Restore.ID); r.Status != apitypes.BackupFailed || !strings.HasPrefix(r.Error, broken+" could not be restored") {
+		t.Fatalf("restore: %+v", r)
+	}
+	root := func(sql string) string {
+		t.Helper()
+		return execIn(t, c, ServiceRef{name, "production", name + "-restored"}, "sh", "-c", client+`MYSQL_PWD="${MYSQL_ROOT_PASSWORD:-$MARIADB_ROOT_PASSWORD}" "$client" -u root -N -e "$1" "$2"`, "sh", sql, docs)
+	}
+	if out := root("INSERT INTO notes (body) VALUES ('new one'); SELECT GROUP_CONCAT(len ORDER BY len), most(), MAX(body = 'CREATE DEFINER=`x`@`y` stays') FROM shown"); out != "5,7,28\t28\t1" {
+		t.Errorf("restored: %q", out)
+	}
+	if out := root("SELECT DISTINCT DEFINER FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE() UNION SELECT DEFINER FROM information_schema.EVENTS WHERE EVENT_SCHEMA = DATABASE() UNION SELECT DEFINER FROM information_schema.VIEWS WHERE TABLE_SCHEMA = DATABASE()"); !strings.HasPrefix(out, "dock_restored_") || strings.Contains(out, "\n") {
+		t.Errorf("what was restored works as %q", out)
 	}
 }
