@@ -115,11 +115,20 @@ first_install() {
 	on docker version --format '{{.Server.Version}}' >/dev/null
 }
 
-# rerun installs again over the running app, over SSH from the LAN:
-# nothing new is created, the app keeps serving, and the tunnel line names
-# the address and port the session reached.
+# rerun installs again over the running app, over SSH from the LAN, as an
+# update does, with no HTTPS out of the server: the images are there
+# already. Nothing new is created, the app keeps serving, and the tunnel
+# line names the address and port the session reached.
 rerun() {
-	SESSION="10.99.0.1 50123 192.0.2.10 2222" install --yes &&
+	local rc=0 offline=(OUTPUT -p tcp --dport 443 -j REJECT)
+	on iptables -I "${offline[@]}" || return 1
+	if on docker pull -q busybox:1 >/dev/null 2>&1; then
+		echo "the server still reaches Docker Hub" >&2
+		rc=1
+	fi
+	SESSION="10.99.0.1 50123 192.0.2.10 2222" install --yes || rc=1
+	on iptables -D "${offline[@]}"
+	((rc == 0)) &&
 		has 'ssh -p 2222 -L 7070:127\.0\.0\.1:7070 root@192\.0\.2\.10$' &&
 		has 'with the admin account from the first install' && ! has 'admin token:' 2>/dev/null &&
 		[[ $(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --connect-to "${APP#http://}:80:$IP:80" "$APP/") == 200 ]]
@@ -308,7 +317,7 @@ for image in "${IMAGES[@]}"; do
 		step "$image: dock login with a device code" device_login &&
 		step "$image: template without --environment, URL printed and served" template &&
 		step "$image: domain add prints the DNS record" domain &&
-		step "$image: install again over SSH from the LAN changes nothing, the app keeps serving" rerun &&
+		step "$image: install again over SSH from the LAN, with no way to a registry, changes nothing, the app keeps serving" rerun &&
 		step "$image: uninstall keeps the data" uninstall_keep &&
 		step "$image: install again brings the projects back, behind a router" reinstall &&
 		step "$image: uninstall --purge leaves nothing" purge &&

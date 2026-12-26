@@ -880,6 +880,18 @@ set_registry_storage() {
     || die "the registry's bucket was not accepted (see above); fix the REGISTRY_S3_* values and run the same command again"
 }
 
+# pull_image REF pulls REF, an image pinned by digest, unless the server has
+# it. Docker finds tag@digest by the digest alone. What it finds counts only
+# for this server's platform: the same digest names every platform's image,
+# and one whose content is incomplete has no platform.
+pull_image() {
+  if [[ "$1" == *@sha256:* \
+    && "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$1" 2>/dev/null)" == "linux/$ARCH" ]]; then
+    return 0
+  fi
+  docker pull -q "$1" >/dev/null
+}
+
 # setup_registry runs CNCF Distribution as the dock-registry container
 # (ADR 0014). Docker's restart policy keeps it up across reboots, like the
 # apps; the control plane stops it for garbage collection, which runs in a
@@ -915,7 +927,7 @@ setup_registry() {
     docker start dock-registry >/dev/null
     return
   fi
-  docker pull -q "$REGISTRY_IMAGE" >/dev/null
+  pull_image "$REGISTRY_IMAGE"
   docker rm -f dock-registry >/dev/null 2>&1 || true
   docker run -d --name dock-registry --restart unless-stopped \
     --label "dock.install-hash=$hash" \
@@ -1500,7 +1512,7 @@ CONF
   sysctl -q -p /etc/sysctl.d/90-dock.conf
 
   say "==> buildkit image"
-  docker pull -q "$BUILDKIT_IMAGE" >/dev/null
+  pull_image "$BUILDKIT_IMAGE"
 
   retired=""
   if [[ "$convert" == true ]]; then
