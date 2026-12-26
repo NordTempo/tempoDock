@@ -298,6 +298,35 @@ func TestConnectProjectsToASharedDatabase(t *testing.T) {
 	eventually(t, "the container started again in the projects' networks", back)
 }
 
+// A second connection to a server doesn't make the first one's address new.
+func TestRollBackBeforeASecondConnection(t *testing.T) {
+	t.Parallel()
+	h := newSharedHarness(t)
+	h.app("ledger")
+	h.connect(apitypes.ConnectDatabaseRequest{Project: "ledger"})
+	docs := h.app("docs")
+	if _, err := h.c.CreateService(h.ctx, testSystem, docs.Env(), apitypes.CreateServiceRequest{Name: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	h.rename(ServiceRef{docs.Project, docs.Environment, "main"}, "helper")
+	h.connect(apitypes.ConnectDatabaseRequest{Project: "docs", Service: "web"})
+	h.waitStatus(docs, 2, apitypes.ReleaseActive)
+	h.setVars(docs, map[string]string{"MODE": "old"})
+	before := h.redeploy(docs)
+	h.minutePasses("services.created_at", "releases.created_at", "service_places.since", "service_places.left_at", "database_connections.created_at")
+	h.connect(apitypes.ConnectDatabaseRequest{Project: "docs", Service: "web", Data: "ledger", Variable: "LEDGER_URL"})
+	h.waitStatus(docs, before.Number+1, apitypes.ReleaseActive)
+	h.setVars(docs, map[string]string{"MODE": "new"})
+	r, err := h.c.Rollback(h.ctx, testSystem, docs, before.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wait(docs, r.Number)
+	if s := h.spec(docs, r.Number); s.Env["MODE"] != "old" {
+		t.Errorf("rolled back to %v", s.Env)
+	}
+}
+
 // Another project's data takes a say over that project, and its trouble
 // doesn't keep others from connecting.
 func TestConnectBesideAnotherProjectsData(t *testing.T) {

@@ -1344,7 +1344,7 @@ func (c *Core) renamedSince(ctx context.Context, q *store.Queries, ss svcScope, 
 		p := meant[name]
 		holder, taken := holders[name]
 		switch {
-		case !calls(cfg, name):
+		case name == ss.svc.Name || !calls(cfg, name):
 			continue
 		case taken && (!before(holder.since) || holder.service == p.ServiceID):
 			continue
@@ -1394,7 +1394,11 @@ func nameHolders(ctx context.Context, q *store.Queries, envID int64, places []st
 	}
 	for _, conn := range conns {
 		d := conn.DatabaseConnection
-		holders[d.Name], holders[d.Host] = nameHolder{since: d.CreatedAt}, nameHolder{since: d.CreatedAt}
+		for _, name := range []string{d.Name, d.Host} {
+			if _, ok := holders[name]; !ok {
+				holders[name] = nameHolder{since: d.CreatedAt}
+			}
+		}
 	}
 	return holders, nil
 }
