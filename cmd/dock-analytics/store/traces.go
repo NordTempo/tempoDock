@@ -54,6 +54,7 @@ type Traces struct {
 
 	writes    int
 	unchecked int64
+	failed    int
 
 	full map[int64]bool
 
@@ -457,9 +458,7 @@ func (s *Traces) WriteSpans(ctx context.Context, source string, position uint64,
 	t.writes++
 	if lim.MaxBytes > 0 && (t.writes >= sizeCheckEvery || len(newDays) > 0 || t.unchecked >= lim.MaxBytes/sizeCheckShare) {
 		t.writes, t.unchecked = 0, 0
-		if err := s.enforceTraceSize(ctx, lim.MaxBytes, today); err != nil {
-			return res, fmt.Errorf("keep the traces database within its size: %w", err)
-		}
+		s.checkSize(ctx, lim.MaxBytes, today)
 	}
 	return res, nil
 }
@@ -911,10 +910,18 @@ func (s *Traces) dropDay(ctx context.Context, day time.Time) error {
 	return nil
 }
 
+func (s *Traces) checkSize(ctx context.Context, maxBytes int64, today time.Time) {
+	err := s.enforceTraceSize(context.WithoutCancel(ctx), maxBytes, today)
+	afterSizeCheck(err, &s.writes, &s.failed)
+}
+
 func (s *Traces) enforceTraceSize(ctx context.Context, maxBytes int64, today time.Time) error {
 	s.full = nil
-	for {
+	for first := true; ; first = false {
 		if _, err := s.db.ExecContext(ctx, "CHECKPOINT"); err != nil {
+			if first {
+				return fmt.Errorf("%w: %w", errNotMeasured, err)
+			}
 			return err
 		}
 		used, err := s.tracesUsed(ctx)

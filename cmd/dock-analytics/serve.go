@@ -42,6 +42,7 @@ func serveCmd(ctx context.Context, args []string) error {
 		return errors.New("DOCK_ANALYTICS_TOKEN must be set to the install's analytics token (at least 32 characters); Dock sets it when it starts the container")
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	slog.SetDefault(log)
 
 	ctx, exit := context.WithCancel(ctx)
 	defer exit()
