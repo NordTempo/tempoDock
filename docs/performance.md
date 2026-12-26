@@ -4,8 +4,8 @@
 server with the apps it hosts, so every megabyte and every wake-up it costs
 is taken from them. These rules apply to every change, by people and agents
 alike. `make perf` checks the budgets. CI runs the same checks on every
-pull request as two jobs (`make perf-artifacts` and `make perf-bench`,
-with `-soft-timing`) and posts the results as a comment on it (the
+pull request as three jobs (`make perf-artifacts`, and `make perf-bench`
+in two parts, with `-soft-timing`) and posts the results as a comment on it (the
 `perf-comment` job), updated on each push. A change to the UI alone
 (`scripts/ci/changes.sh`) runs only the binary and UI checks, and no
 benchmarks, and the analytics and trace stores are measured only when
@@ -218,6 +218,7 @@ its time is the disk's fsync).
 ```sh
 make perf                        # builds the UI, dock and dock-analytics, checks everything
 make perf-bench                  # only the Go benchmarks; builds nothing
+make perf-bench PART=core        # only internal/core's; PART=rest: all the others
 make perf-artifacts              # everything but the benchmarks (CI's perf-artifacts job)
 make perf PERF_FLAGS='-checks daemon,ui'      # only some checks: binary,cli,daemon,served-ui,ui,bench,analytics,traces
 make perf PERF_FLAGS='-skip bench'            # all but some

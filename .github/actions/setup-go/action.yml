@@ -22,6 +22,9 @@ inputs:
   cache-dependency-path:
     description: the go.sum files keying the job's GitHub cache (no host cache only)
     default: go.sum
+  cache-name:
+    description: the name of the job's GitHub cache, for a matrix whose jobs compile different packages
+    default: ${{ github.job }}
 outputs:
   host-cache:
     description: "'true' when the caches are on the host, so the job skips GitHub caches"
@@ -49,13 +52,15 @@ runs:
     - id: cache
       if: steps.host.outputs.host-cache != 'true'
       shell: bash
+      env:
+        NAME: ${{ inputs.cache-name }}
       run: |
         {
           echo "paths<<EOF"
           go env GOCACHE GOMODCACHE
           echo "$HOME/.cache/golangci-lint"
           echo "EOF"
-          echo "prefix=go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-"
+          echo "prefix=go-$NAME-$RUNNER_OS-$RUNNER_ARCH-"
           echo "week=$(date -u +%G-%V)"
         } >> "$GITHUB_OUTPUT"
     - if: steps.host.outputs.host-cache != 'true' && github.ref == 'refs/heads/main'

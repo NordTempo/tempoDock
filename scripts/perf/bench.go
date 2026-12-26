@@ -219,7 +219,7 @@ func checkBench(o options, t *table) error {
 		t.withinTiming("bench "+name, measured, budget, nsOK)
 	}
 	for name := range base.Benchmarks {
-		if _, ok := runs.byName[name]; !ok {
+		if _, ok := runs.byName[name]; !ok && inPart(o.benchPart, strings.HasPrefix(name, "core.")) {
 			t.add("bench "+name, "missing", "in baseline", warn)
 		}
 	}
@@ -292,6 +292,12 @@ func summarize(rs []bench) bench {
 	}
 }
 
+// inPart reports whether -bench-part part ("" for all) includes a
+// benchmark; core says whether it is one of internal/core's own.
+func inPart(part string, core bool) bool {
+	return part == "" || core == (part == "core")
+}
+
 // topLevel is the benchmark function of a benchmark's name
 // (<package>.<Benchmark/sub>).
 func topLevel(name string) string {
@@ -313,7 +319,7 @@ func runBenchmarks(o options, dir string, pkgs []string, pattern string) (benchR
 			if e.IsDir() && (e.Name() == "node_modules" || e.Name() == ".git" || e.Name() == "web") {
 				return filepath.SkipDir
 			}
-			if pkg := "./" + filepath.ToSlash(filepath.Dir(p)); strings.HasSuffix(p, "_bench_test.go") && !slices.Contains(pkgs, pkg) {
+			if pkg := "./" + filepath.ToSlash(filepath.Dir(p)); strings.HasSuffix(p, "_bench_test.go") && !slices.Contains(pkgs, pkg) && inPart(o.benchPart, pkg == "./internal/core") {
 				pkgs = append(pkgs, pkg)
 			}
 			return nil
