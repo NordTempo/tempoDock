@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -662,6 +663,97 @@ func TestRenameTemplates(t *testing.T) {
 				t.Errorf("%s: %s = %s", tpl, k, v)
 			}
 		}
+	}
+}
+
+// Of two services that were called the same, only the one that had the name
+// last answers to it, whichever deploys first.
+func TestAnEarlierNameHasOneService(t *testing.T) {
+	t.Parallel()
+	for name, deployed := range map[string]bool{"both deployed": true, "the later one never deployed": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, db, _, worker := renameShop(t)
+			h.set(db.Env(), "worker", map[string]string{"DB_HOST": "none"}, false)
+			h.deploy(worker, "worker:2")
+			first, _ := h.rename(db, "first-db")
+			h.redeploy(first)
+
+			if _, err := h.c.CreateService(h.ctx, testSystem, db.Env(), apitypes.CreateServiceRequest{Name: "db"}); err != nil {
+				t.Fatal(err)
+			}
+			if deployed {
+				h.deploy(db, "db:1")
+			}
+			h.set(db.Env(), "worker", map[string]string{"DB_HOST": "db"}, false)
+			h.deploy(worker, "worker:3")
+			second, _ := h.rename(db, "second-db")
+			for i := range 2 {
+				if s := h.spec(first, h.redeploy(first).Number); !slices.Equal(s.Aliases, []string{"first-db"}) {
+					t.Errorf("the one that was called db first answers to %v", s.Aliases)
+				}
+				if s := h.spec(second, h.deploy(second, fmt.Sprintf("db:%d", i+2)).Number); !slices.Equal(s.Aliases, []string{"second-db", "db"}) {
+					t.Errorf("the one worker uses answers to %v", s.Aliases)
+				}
+			}
+
+			ss, err := h.c.loadService(h.ctx, 1, worker)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = h.c.copyVolumeService(h.ctx, ss, "db")
+			wantCode(t, "restoring a backup as db", err, apitypes.CodeConflict)
+
+			// A release's time is in whole seconds.
+			if _, err := h.store.DB.ExecContext(h.ctx, "UPDATE service_places SET left_at = ?", now().Add(-time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			h.set(db.Env(), "worker", map[string]string{"MODE": "old"}, false)
+			old := h.deploy(worker, "worker:4")
+			h.set(db.Env(), "worker", map[string]string{"MODE": "new"}, false)
+			h.deploy(worker, "worker:5")
+			back, err := h.c.Rollback(h.ctx, testSystem, worker, old.Number)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.wait(worker, back.Number)
+			if mode := h.spec(worker, back.Number).Env["MODE"]; mode != "old" {
+				t.Errorf("worker rolled back to MODE=%s", mode)
+			}
+
+			if _, err := h.c.ArchiveService(h.ctx, testSystem, second); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.c.CloneEnvironment(h.ctx, testSystem, db.Env(), apitypes.CloneEnvironmentRequest{Name: "staging", CopyValues: true}); err != nil {
+				t.Fatal(err)
+			}
+			copied := ServiceRef{"shop", "staging", "first-db"}
+			if s := h.spec(copied, h.deploy(copied, "postgres:17").Number); !slices.Equal(s.Aliases, []string{"first-db"}) {
+				t.Errorf("without the one worker uses, a clone's answers to %v", s.Aliases)
+			}
+		})
+	}
+}
+
+// A clone leaves out an archived service, and its name stays unused there.
+func TestCloneWithoutTheServiceThatHasAnEarlierName(t *testing.T) {
+	t.Parallel()
+	h, db, _, worker := renameShop(t)
+	h.set(db.Env(), "worker", map[string]string{"DB_HOST": "none"}, false)
+	h.deploy(worker, "worker:2")
+	first, _ := h.rename(db, "first-db")
+	h.redeploy(first)
+	h.service("db", apitypes.CreateServiceRequest{})
+	h.set(db.Env(), "worker", map[string]string{"DB_HOST": "db"}, true)
+	if _, err := h.c.ArchiveService(h.ctx, testSystem, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CloneEnvironment(h.ctx, testSystem, db.Env(), apitypes.CloneEnvironmentRequest{Name: "staging", CopyValues: true}); err != nil {
+		t.Fatal(err)
+	}
+	copied := ServiceRef{"shop", "staging", "first-db"}
+	if s := h.spec(copied, h.deploy(copied, "postgres:17").Number); !slices.Equal(s.Aliases, []string{"first-db"}) {
+		t.Errorf("the copy answers to %v", s.Aliases)
 	}
 }
 

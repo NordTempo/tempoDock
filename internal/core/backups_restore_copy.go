@@ -115,6 +115,9 @@ func (c *Core) copyVolumeService(ctx context.Context, ss svcScope, name string) 
 		if err != nil {
 			return err
 		}
+		if err := c.nameFree(ctx, q, ss.env.ID, name); err != nil {
+			return err
+		}
 		to.svc, err = copyService(ctx, q, ss.envScope, src, name)
 		if store.IsUnique(err) {
 			return conflict("service %q already exists in %s; pick another name for the copy (--as)", name, ss.envScope)
