@@ -44,7 +44,7 @@ func (s *Service) restoredInto(ctx context.Context, svc scope.Service, restoreID
 		return store.Service{}, fmt.Errorf("find the drill's service %s: %w", name, err)
 	}
 	if left.Name != name || left.EnvironmentID != svc.Env.ID {
-		return store.Service{}, fmt.Errorf("the drill's service %s was renamed to %s while it ran, so it was neither checked nor removed; archive it if nobody needs it, then run the drill again", name, left.Name)
+		return store.Service{}, fmt.Errorf("the drill's service %s was renamed or moved while it ran (it is called %s now), so it was neither checked nor removed; archive it if nobody needs it, then run the drill again", name, left.Name)
 	}
 	return left, nil
 }

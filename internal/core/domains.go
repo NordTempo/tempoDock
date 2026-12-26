@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -335,6 +336,10 @@ func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redire
 	var d store.Domain
 	var lost []int64
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
+		svc, err := q.GetService(ctx, ss.svc.ID)
+		if err := cmp.Or(err, stillIn(ss, svc)); err != nil {
+			return err
+		}
 		claims, err := q.ListHostnameClaims(ctx, host)
 		if err != nil {
 			return err

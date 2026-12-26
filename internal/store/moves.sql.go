@@ -70,7 +70,7 @@ func (q *Queries) CountEnvironmentSnapshotsOn(ctx context.Context, arg CountEnvi
 const createEnvironmentMove = `-- name: CreateEnvironmentMove :one
 INSERT INTO environment_moves (environment_id, from_server_id, to_server_id, max_hold_s, drain_id, created_by, started_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)
-RETURNING id, environment_id, from_server_id, to_server_id, status, step, downtime_from, downtime_to, max_hold_s, drain_id, error, notes, created_by, started_at, finished_at
+RETURNING id, environment_id, from_server_id, to_server_id, status, step, downtime_from, downtime_to, max_hold_s, drain_id, error, notes, created_by, started_at, finished_at, to_environment_id
 `
 
 type CreateEnvironmentMoveParams struct {
@@ -110,6 +110,7 @@ func (q *Queries) CreateEnvironmentMove(ctx context.Context, arg CreateEnvironme
 		&i.CreatedBy,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.ToEnvironmentID,
 	)
 	return i, err
 }
@@ -140,7 +141,7 @@ func (q *Queries) FinishEnvironmentMove(ctx context.Context, arg FinishEnvironme
 }
 
 const getEnvironmentMove = `-- name: GetEnvironmentMove :one
-SELECT id, environment_id, from_server_id, to_server_id, status, step, downtime_from, downtime_to, max_hold_s, drain_id, error, notes, created_by, started_at, finished_at FROM environment_moves WHERE id = +?
+SELECT id, environment_id, from_server_id, to_server_id, status, step, downtime_from, downtime_to, max_hold_s, drain_id, error, notes, created_by, started_at, finished_at, to_environment_id FROM environment_moves WHERE id = +?
 `
 
 func (q *Queries) GetEnvironmentMove(ctx context.Context, id int64) (EnvironmentMove, error) {
@@ -162,12 +163,13 @@ func (q *Queries) GetEnvironmentMove(ctx context.Context, id int64) (Environment
 		&i.CreatedBy,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.ToEnvironmentID,
 	)
 	return i, err
 }
 
 const getLatestEnvironmentMove = `-- name: GetLatestEnvironmentMove :one
-SELECT id, environment_id, from_server_id, to_server_id, status, step, downtime_from, downtime_to, max_hold_s, drain_id, error, notes, created_by, started_at, finished_at FROM environment_moves WHERE environment_id = +? ORDER BY id DESC LIMIT 1
+SELECT id, environment_id, from_server_id, to_server_id, status, step, downtime_from, downtime_to, max_hold_s, drain_id, error, notes, created_by, started_at, finished_at, to_environment_id FROM environment_moves WHERE environment_id = +? AND to_environment_id IS NULL ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) GetLatestEnvironmentMove(ctx context.Context, environmentID int64) (EnvironmentMove, error) {
@@ -189,15 +191,18 @@ func (q *Queries) GetLatestEnvironmentMove(ctx context.Context, environmentID in
 		&i.CreatedBy,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.ToEnvironmentID,
 	)
 	return i, err
 }
 
 const getOpenEnvironmentMove = `-- name: GetOpenEnvironmentMove :one
-SELECT id, environment_id, from_server_id, to_server_id, status, step, downtime_from, downtime_to, max_hold_s, drain_id, error, notes, created_by, started_at, finished_at FROM environment_moves WHERE environment_id = +? AND status IN ('running', 'rolling_back')
+SELECT id, environment_id, from_server_id, to_server_id, status, step, downtime_from, downtime_to, max_hold_s, drain_id, error, notes, created_by, started_at, finished_at, to_environment_id FROM environment_moves
+WHERE (environment_id = +?1 OR to_environment_id = +?1) AND status IN ('running', 'rolling_back')
 `
 
-// The move of an environment that hasn't finished, if any.
+// The move of an environment that hasn't finished, if any, one of services
+// out of it or into it too.
 func (q *Queries) GetOpenEnvironmentMove(ctx context.Context, environmentID int64) (EnvironmentMove, error) {
 	row := q.db.QueryRowContext(ctx, getOpenEnvironmentMove, environmentID)
 	var i EnvironmentMove
@@ -217,6 +222,7 @@ func (q *Queries) GetOpenEnvironmentMove(ctx context.Context, environmentID int6
 		&i.CreatedBy,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.ToEnvironmentID,
 	)
 	return i, err
 }
@@ -314,7 +320,7 @@ func (q *Queries) ListEnvironmentSnapshotsOn(ctx context.Context, arg ListEnviro
 }
 
 const listOpenEnvironmentMoves = `-- name: ListOpenEnvironmentMoves :many
-SELECT id, environment_id, from_server_id, to_server_id, status, step, downtime_from, downtime_to, max_hold_s, drain_id, error, notes, created_by, started_at, finished_at FROM environment_moves WHERE status IN ('running', 'rolling_back') ORDER BY id
+SELECT id, environment_id, from_server_id, to_server_id, status, step, downtime_from, downtime_to, max_hold_s, drain_id, error, notes, created_by, started_at, finished_at, to_environment_id FROM environment_moves WHERE status IN ('running', 'rolling_back') ORDER BY id
 `
 
 func (q *Queries) ListOpenEnvironmentMoves(ctx context.Context) ([]EnvironmentMove, error) {
@@ -342,6 +348,7 @@ func (q *Queries) ListOpenEnvironmentMoves(ctx context.Context) ([]EnvironmentMo
 			&i.CreatedBy,
 			&i.StartedAt,
 			&i.FinishedAt,
+			&i.ToEnvironmentID,
 		); err != nil {
 			return nil, err
 		}

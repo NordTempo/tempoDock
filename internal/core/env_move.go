@@ -312,7 +312,10 @@ func (c *Core) createMove(ctx context.Context, q *store.Queries, p *movePart, fr
 	if _, deleting := c.envDeletes.Load(es.project.ID); deleting {
 		return busy("an environment of project %s is being deleted; move %s once that finishes", es.project.Name, es.env.Name)
 	}
-	var err error
+	err := notMovingIn(ctx, q, es, "move it")
+	if err != nil {
+		return err
+	}
 	p.m, err = q.CreateEnvironmentMove(ctx, store.CreateEnvironmentMoveParams{
 		EnvironmentID: es.env.ID, FromServerID: from.ID, ToServerID: to.ID, MaxHoldS: int64(o.maxHold),
 		DrainID: o.drainID, CreatedBy: o.by, StartedAt: now(),
@@ -470,17 +473,30 @@ func (c *Core) EnvironmentMoveStatus(ctx context.Context, a Actor, ref EnvRef) (
 	return out, err
 }
 
-func (c *Core) moveHolds(ctx context.Context, es envScope, what string) error {
-	m, err := c.store.GetOpenEnvironmentMove(ctx, es.env.ID)
-	switch {
-	case store.IsNotFound(err):
-		return nil
-	case err != nil:
+// moveOf is the open move that takes a service along, if there is one.
+func (c *Core) moveOf(ctx context.Context, ss svcScope) (m store.EnvironmentMove, moves bool, err error) {
+	m, err = c.store.GetOpenEnvironmentMove(ctx, ss.env.ID)
+	if store.IsNotFound(err) {
+		return m, false, nil
+	}
+	if err != nil || m.ToEnvironmentID == nil {
+		return m, err == nil, err
+	}
+	rows, err := c.store.ListEnvironmentMoveServices(ctx, m.ID)
+	return m, slices.ContainsFunc(rows, func(r store.EnvironmentMoveService) bool { return r.ServiceID == ss.svc.ID }), err
+}
+
+// moveHolds refuses what for a service that a move is about to stop, or has
+// stopped.
+func (c *Core) moveHolds(ctx context.Context, ss svcScope, what string) error {
+	m, moves, err := c.moveOf(ctx, ss)
+	if err != nil || !moves || m.Step == string(apitypes.MovePrepare) || m.Step == string(apitypes.MoveSync) {
 		return err
-	case m.Step == string(apitypes.MovePrepare) || m.Step == string(apitypes.MoveSync):
+	}
+	if m.ToEnvironmentID != nil && m.Step == string(apitypes.MoveCleanup) {
 		return nil
 	}
-	return conflict("%s is switching servers right now; %s again in a few seconds", es, what)
+	return conflict("%s is moving right now; %s again in a few seconds", ss, what)
 }
 
 // startMoves drives moves that go together, in one goroutine, and ends each

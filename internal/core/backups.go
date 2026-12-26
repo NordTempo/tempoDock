@@ -52,7 +52,9 @@ func (c *Core) claimWhere(ctx context.Context, ss svcScope, wait time.Duration, 
 	}
 	if err == nil {
 		var svc store.Service
-		if svc, err = c.store.GetService(ctx, ss.svc.ID); err == nil && svc.Name != ss.svc.Name {
+		if svc, err = c.store.GetService(ctx, ss.svc.ID); err == nil && svc.EnvironmentID != ss.env.ID {
+			err = conflict("%s moved to another project meanwhile; %s again", ss, what)
+		} else if err == nil && svc.Name != ss.svc.Name {
 			err = conflict("%s was renamed to %s meanwhile; %s again", ss, svc.Name, what)
 		}
 	}

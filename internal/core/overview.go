@@ -139,7 +139,9 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 	}
 	movingTo := map[int64]int64{}
 	for _, m := range moves {
-		movingTo[m.EnvironmentID] = m.ToServerID
+		if m.ToEnvironmentID == nil {
+			movingTo[m.EnvironmentID] = m.ToServerID
+		}
 	}
 
 	conns, err := c.store.ListProjectConnections(ctx, p.ID)

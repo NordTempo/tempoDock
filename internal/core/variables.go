@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -168,9 +169,10 @@ func (c *Core) SetVariables(ctx context.Context, a Actor, ref EnvRef, req apityp
 		return apitypes.ChangeResult{}, invalid("nothing to set or unset")
 	}
 	var serviceID *int64
+	var ss svcScope
 	target := es.String()
 	if req.Service != "" {
-		ss, err := c.loadService(ctx, a.OrgID, ServiceRef{ref.Project, ref.Environment, req.Service})
+		ss, err = c.loadService(ctx, a.OrgID, ServiceRef{ref.Project, ref.Environment, req.Service})
 		if err != nil {
 			return apitypes.ChangeResult{}, err
 		}
@@ -189,6 +191,12 @@ func (c *Core) SetVariables(ctx context.Context, a Actor, ref EnvRef, req apityp
 
 	blind := !a.revealsIn(es)
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
+		if serviceID != nil {
+			svc, err := q.GetService(ctx, *serviceID)
+			if err := cmp.Or(err, stillIn(ss, svc)); err != nil {
+				return err
+			}
+		}
 		for k, v := range req.Set {
 			if err := c.orgRefsAllowed(ctx, q, a, es.env.ID, serviceID, k, v); err != nil {
 				return err

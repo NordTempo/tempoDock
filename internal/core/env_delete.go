@@ -182,12 +182,13 @@ func (c *Core) holdEnvDelete(ctx context.Context, es envScope) error {
 			return err
 		}
 		for _, m := range moves {
-			i := slices.IndexFunc(envs, func(e store.Environment) bool { return e.ID == m.EnvironmentID })
+			i := slices.IndexFunc(envs, func(e store.Environment) bool {
+				return e.ID == m.EnvironmentID || m.ToEnvironmentID != nil && e.ID == *m.ToEnvironmentID
+			})
 			if i < 0 {
 				continue
 			}
-			return conflict("%s/%s is moving to another server; delete %s once the move ends (`dock env move %s --status -p %s`)",
-				es.project.Name, envs[i].Name, es.env.Name, envs[i].Name, es.project.Name)
+			return moving(m, envScope{es.project, envs[i]}, "delete "+es.env.Name)
 		}
 		return nil
 	})
