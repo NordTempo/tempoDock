@@ -222,7 +222,7 @@ func (a *applier) settle() error {
 			return err
 		}
 	}
-	a.times, a.held = a.times[:0], 0
+	a.times, a.held = nil, 0
 	return nil
 }
 
