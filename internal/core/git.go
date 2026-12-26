@@ -558,9 +558,8 @@ func (c *Core) GitDeploy(ctx context.Context, a Actor, ref ServiceRef, req apity
 	if err != nil {
 		return apitypes.GitDeployResult{}, err
 	}
-	if err := c.store.SetGitPending(ctx, store.SetGitPendingParams{
-
-		PendingSha: commit.SHA, PendingMessage: commit.Message, PendingAuthor: commit.Author, PendingBy: a.Name, PendingForce: true, PendingApproved: 1, ID: conn.ID,
+	if err := c.queueApproved(ctx, ss, store.SetGitPendingParams{
+		PendingSha: commit.SHA, PendingMessage: commit.Message, PendingAuthor: commit.Author, PendingBy: a.Name, ID: conn.ID,
 	}); err != nil {
 		return apitypes.GitDeployResult{}, err
 	}
@@ -571,6 +570,22 @@ func (c *Core) GitDeploy(ctx context.Context, a Actor, ref ServiceRef, req apity
 	c.audit(ctx, a, "git.deploy", &ss.project, &ss.env, ss.String(), fmt.Sprintf("queued %s %s from %s", repohost.ShortSHA(commit.SHA), commit.Message, conn.Repo))
 	c.kickGit(ss.svc.ID, true)
 	return apitypes.GitDeployResult{Commit: commit}, nil
+}
+
+// queueApproved queues a deploy that needs no approval in ss's environment,
+// as long as ss is still there.
+func (c *Core) queueApproved(ctx context.Context, ss svcScope, p store.SetGitPendingParams) error {
+	p.PendingForce, p.PendingApproved = true, 1
+	return c.store.Tx(ctx, func(q *store.Queries) error {
+		svc, err := q.GetService(ctx, ss.svc.ID)
+		if err != nil {
+			return err
+		}
+		if err := stillIn(ss, svc); err != nil {
+			return err
+		}
+		return q.SetGitPending(ctx, p)
+	})
 }
 
 func (c *Core) gitToken(conn store.GitConnection) (string, error) {
@@ -705,6 +720,10 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 		return finish(fmt.Sprintf("push %s: not deployed, the service is archived", repohost.ShortSHA(sha)))
 	}
 	if _, err := c.store.GetInFlightRelease(ctx, serviceID); err == nil {
+		return gitDone
+	}
+	// The end of a move to another project goes on with it, there.
+	if m, moves, err := c.moveOf(ctx, ss); err != nil || moves && m.ToEnvironmentID != nil {
 		return gitDone
 	}
 	if !conn.PendingForce {

@@ -103,6 +103,9 @@ func TestSuspendingAnOrgEndsItsStreams(t *testing.T) {
 	plain := h.followAs(Actor{Kind: "token", Name: "legacy", OrgID: 1, TokenID: 9001, Scope: apitypes.ScopeRead})
 	h.c.accessChanged(accessChange{orgID: 1})
 	staysOpen(t, "a plain token after the org's access changed", plain)
+	limited := h.followAs(Actor{Kind: "token", Name: "shop", OrgID: 1, ProjectID: 1, TokenID: 9002, Scope: apitypes.ScopeRead})
+	h.c.accessChanged(accessChange{orgID: 1, projectID: 1})
+	endsWithAccess(t, "a token limited to a project that services left", limited)
 	if _, err := h.c.SuspendOrg(h.ctx, h.operator("op@x"), "test", true); err != nil {
 		t.Fatal(err)
 	}

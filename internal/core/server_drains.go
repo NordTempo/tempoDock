@@ -992,6 +992,10 @@ func (c *Core) toMove(ctx context.Context, es envScope, m store.EnvironmentMove)
 }
 
 func (c *Core) publishMoveRow(ctx context.Context, es envScope, m store.EnvironmentMove) {
+	if m.ToEnvironmentID != nil {
+		c.publishServiceMoveRow(ctx, m)
+		return
+	}
 	out, err := c.toMove(ctx, es, m)
 	if err != nil {
 		c.log.Warn("publish a move", "move", m.ID, "err", err)

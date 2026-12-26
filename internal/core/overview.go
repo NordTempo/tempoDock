@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"math"
@@ -12,6 +13,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/publicdomain"
 	"github.com/NordTempo/tempoDock/internal/core/vulns"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -615,5 +617,64 @@ func (c *Core) databaseUsers(ctx context.Context, envs []int64, services map[int
 			slices.Sort(users)
 		}
 	}
+	return out, nil
+}
+
+// toServiceMove is a move as a sees it: without the names of a project it
+// has no access to, and of the services there.
+func (c *Core) toServiceMove(ctx context.Context, a Actor, m store.EnvironmentMove) (apitypes.ServiceMove, error) {
+	from, err := c.envByID(ctx, m.EnvironmentID)
+	if err != nil {
+		return apitypes.ServiceMove{}, err
+	}
+	to, err := c.envByID(ctx, *m.ToEnvironmentID)
+	if err != nil {
+		return apitypes.ServiceMove{}, err
+	}
+	rows, err := c.store.ListEnvironmentMoveServices(ctx, m.ID)
+	if err != nil {
+		return apitypes.ServiceMove{}, err
+	}
+	out := apitypes.ServiceMove{
+		ID: m.ID, Project: from.project.Name, Environment: from.env.Name, ToProject: to.project.Name, ToEnvironment: to.env.Name,
+		Status: apitypes.MoveStatus(m.Status), Step: apitypes.MoveStep(m.Step), Services: []apitypes.MovedService{},
+		HeldFrom: m.DowntimeFrom, HeldTo: m.DowntimeTo, CreatedBy: m.CreatedBy, StartedAt: m.StartedAt, FinishedAt: m.FinishedAt,
+	}
+	seesFrom, seesTo := a.canSee(from.project.OrgID, from.project.ID, from.env.ID), a.canSee(to.project.OrgID, to.project.ID, to.env.ID)
+	told := func(text string) string {
+		if text != "" && (!seesFrom || !seesTo) {
+			return "only those with access to both projects can see why"
+		}
+		return text
+	}
+	for _, r := range rows {
+		how := apitypes.MovesWaiting
+		switch {
+		case r.NewReleaseID == nil:
+			how = apitypes.MovesIdle
+		case r.Beside:
+			how = apitypes.MovesBeside
+		case r.Stateful:
+			how = apitypes.MovesStopped
+		}
+		s := apitypes.MovedService{Service: r.Name, Name: r.NewName, How: how, Status: r.Status, Error: told(r.Error)}
+		if !seesFrom {
+			s.Service = ""
+		}
+		if !seesTo {
+			s.Name = ""
+		}
+		out.Services = append(out.Services, s)
+	}
+	out.Error = told(m.Error)
+	if !seesFrom {
+		out.Project, out.Environment = "", ""
+	}
+	if !seesTo {
+		out.ToProject, out.ToEnvironment = "", ""
+	}
+	sorted.By(out.Services, func(a, b apitypes.MovedService) int {
+		return cmp.Or(strings.Compare(a.Service, b.Service), strings.Compare(a.Name, b.Name))
+	})
 	return out, nil
 }

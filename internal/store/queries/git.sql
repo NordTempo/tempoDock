@@ -138,3 +138,8 @@ WHERE projects.org_id = +? AND projects.archived_at IS NULL
   AND environments.archived_at IS NULL AND services.archived_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM previews WHERE previews.environment_id = environments.id)
 ORDER BY projects.name, environments.name, services.name;
+
+-- name: EndGitApproval :exec
+-- A queued deploy that was approved for one environment asks again in
+-- another.
+UPDATE git_connections SET pending_approved = 0 WHERE service_id = ?;
