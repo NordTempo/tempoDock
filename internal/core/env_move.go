@@ -1107,6 +1107,10 @@ func (c *Core) startOnTarget(ctx context.Context, es envScope, m store.Environme
 	rel.HostPort = s.row.HostPort
 	ctr, err := dst.Start(ctx, c.containerSpec(s.ss, rel, cfg))
 	if err != nil {
+		if rel.HostPort != 0 && portInUse(err) {
+			// The next move gets another one.
+			c.takenPort(m.ToServerID, rel.HostPort)
+		}
 		c.setMoveService(ctx, es, m, s, "failed", "", s.row.CopiedBytes, err.Error())
 		return fmt.Errorf("start %s on the target: %w", s.ss.svc.Name, c.nodeErr(m.ToServerID, err))
 	}
