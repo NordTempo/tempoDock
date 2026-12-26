@@ -740,7 +740,7 @@ summary() {
     say "  Apps      get hostnames under $base; it needs DNS: *.$base  A  ${public:-<this server>}"
   else
     say "  Apps      get hostnames once you set a domain with wildcard DNS to ${public:-this server}:"
-    say "            dock server update $(hostname) --base-domain apps.example.com"
+    say "            dock server update <server> --base-domain apps.example.com (dock server list names it)"
   fi
   say "  Updates   the console's Updates page, or dock update"
   if [[ -n "$token" ]]; then
