@@ -44,7 +44,7 @@ import { orgVisit } from "./orgVisit";
 import { outgoingEnded, outgoingKey } from "./outgoing";
 import { followProjectRename, reconcileProjectNames } from "./projectRename";
 import { findService, forgetEnvironment, keys, queries } from "./queries";
-import { patchLive } from "./soon";
+import { eventsMissed, patchLive } from "./soon";
 import type {
   Environment,
   LiveEvent,
@@ -1017,6 +1017,7 @@ export function useLiveUpdates() {
     () => queryClient.getQueryData(queries.session().queryKey)?.name,
   );
   const recoverOnce = useEffectEvent(async () => {
+    eventsMissed();
     await reconcileProjectNames(queryClient, router, org);
     if (org !== currentOrg()) return;
     const projects = queryClient

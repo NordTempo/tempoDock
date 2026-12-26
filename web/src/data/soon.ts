@@ -58,6 +58,17 @@ export async function readAnew(
   );
 }
 
+let gaps = 0;
+
+/**
+ * Call it when events were missed, before the queries are read again: an
+ * event from before (patchLive) isn't applied to those reads, which may
+ * answer with what a missed one said since.
+ */
+export function eventsMissed() {
+  gaps++;
+}
+
 /**
  * Applies an event's patch to the queries under `queryKey`: now, and
  * again after each read of them in flight, whose answer may be from
@@ -70,6 +81,7 @@ export function patchLive(
   patch: () => void,
 ) {
   const queries = queryClient.getQueryCache().findAll({ queryKey });
+  const gap = gaps;
   const apply = () => {
     const stale = queries.filter((q) => q.state.isInvalidated);
     patch();
@@ -79,7 +91,9 @@ export function patchLive(
     const read = query.promise;
     if (!read || read === ended || query.state.fetchStatus !== "fetching")
       return;
-    void read.then(apply, () => replay(query, read));
+    void read.then(apply, () => {
+      if (gap === gaps) replay(query, read);
+    });
   };
   apply();
   for (const query of queries) replay(query);
