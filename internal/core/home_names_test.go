@@ -19,11 +19,12 @@ func TestPrivateDomain(t *testing.T) {
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
 	const host = "app.home.example.com"
-	var answer node.DomainCheck
-	h.rt.SetDomainCheck(func(string) node.DomainCheck { return answer })
+	answer := func(c node.DomainCheck) {
+		h.rt.SetDomainCheck(func(string) node.DomainCheck { return c })
+	}
 	check := func(c node.DomainCheck) apitypes.Domain {
 		t.Helper()
-		answer = c
+		answer(c)
 		d, err := h.c.CheckDomainNow(h.ctx, testSystem, web, host)
 		if err != nil {
 			t.Fatal(err)
@@ -31,7 +32,7 @@ func TestPrivateDomain(t *testing.T) {
 		return d
 	}
 	home := node.DomainCheck{ResolvedIPs: []string{"192.168.1.20"}, DNSOK: true, Private: true}
-	answer = home
+	answer(home)
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: host}); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestPrivateDomain(t *testing.T) {
 		check   node.DomainCheck
 		changed bool
 	}{{home, false}, {node.DomainCheck{Error: "no such name"}, false}, {bare, true}, {open, true}} {
-		answer = tc.check
+		answer(tc.check)
 		if got := h.c.changedAtHome(h.ctx, row); got != tc.changed {
 			t.Errorf("changed after %+v = %v", tc.check, got)
 		}
