@@ -88,9 +88,12 @@ grows with what was written since the last pass, not with the volume: the
 last pass of a 1 GB Postgres taking 20 writes a second sent 4 MB. What a
 database keeps in memory until it stops counts too: a Postgres under heavy
 writes has up to its `shared_buffers` left to write then. Files under
-128 KB, new files and files with hard links go whole. A failure before the
-switch rolls back: the environment stays where it was, its data untouched. After the
-switch the source keeps forwarding the services' domains to the target
+128 KB, new files and files with hard links go whole. So does every changed
+file, and the final copy takes longer, when the target's volumes are on a
+file system that keeps times in whole seconds or can't be asked (ext3, ext4
+with 128-byte inodes, NFS, CIFS). A failure before the switch rolls back:
+the environment stays where it was, its data untouched. After the switch the
+source keeps forwarding the services' domains to the target
 until the source server is removed, so DNS can catch up; Cloudflare
 domains follow by themselves, and the move lists the DNS records to
 change for the rest. The source's volumes stay as a last copy until you

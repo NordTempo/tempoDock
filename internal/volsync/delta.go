@@ -26,9 +26,9 @@ const (
 	// what it found, so that both sides work at once.
 	flushEvery = 8 << 20
 	// unfinished is the time of a file from when it is asked about until
-	// its patch is on disk, except while its blocks are written: a write
-	// sets the target's current time, which stays when the target is killed
-	// or loses power right then. The source's file would need that very
+	// its patch is on disk, except between a write and the mark after it: a
+	// write sets the target's current time, which stays when the target is
+	// killed or loses power right then. The source's file would need that very
 	// nanosecond, and the same size, to pass for it (see exactTimes). The
 	// next pass patches either again: its sums are of what is there.
 	// distrusted is the time after a flush that failed: the next pass sends
@@ -231,7 +231,7 @@ func openBase(p string) (*os.File, error) {
 // nanosecond, tried on a file without a name. One with whole seconds (ext3,
 // ext4 with 128-byte inodes) could give a half patched file the source's
 // time, so it isn't offered blocks, and neither is one that can't say.
-func exactTimes(dir *os.File) bool {
+func exactTimes(dir *os.File, fstat func(int, *unix.Stat_t) error) bool {
 	fd, err := unix.Openat(int(dir.Fd()), ".", unix.O_TMPFILE|unix.O_WRONLY|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		return false
@@ -239,7 +239,7 @@ func exactTimes(dir *os.File) bool {
 	defer func() { _ = unix.Close(fd) }()
 	ts := unix.NsecToTimespec(unfinished)
 	var st unix.Stat_t
-	if unix.UtimesNanoAt(unix.AT_FDCWD, fmt.Sprintf("/proc/self/fd/%d", fd), []unix.Timespec{ts, ts}, 0) != nil || unix.Fstat(fd, &st) != nil {
+	if unix.UtimesNanoAt(unix.AT_FDCWD, fmt.Sprintf("/proc/self/fd/%d", fd), []unix.Timespec{ts, ts}, 0) != nil || fstat(fd, &st) != nil {
 		return false
 	}
 	return st.Mtim.Nano() == unfinished
@@ -306,6 +306,9 @@ func (a *applier) patch(rel string) (err error) {
 			}
 			h.Write(b)
 			if _, err := f.WriteAt(b, size); err != nil {
+				return err
+			}
+			if err := setTime(p, unfinished); err != nil {
 				return err
 			}
 		}

@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func noise(seed uint64, n int) []byte {
@@ -415,15 +417,36 @@ func TestWholeFilesWithoutExactTimes(t *testing.T) {
 	if serr != nil || rerr != nil || sent.Bytes != 1<<20 {
 		t.Fatalf("%+v, %v, %v, want the file whole", sent, serr, rerr)
 	}
-	for dir, want := range map[string]bool{dst: true, "/proc/self": false} { // procfs has no unnamed files
-		d, err := os.Open(dir)
+}
+
+// TestExactTimes: only a file system that gives a time back to the
+// nanosecond, and has unnamed files to try it on, takes patches.
+func TestExactTimes(t *testing.T) {
+	open := func(p string) *os.File {
+		d, err := os.Open(p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := exactTimes(d); got != want {
-			t.Errorf("exactTimes(%s) = %v", dir, got)
+		t.Cleanup(func() { _ = d.Close() })
+		return d
+	}
+	if exactTimes(open("/proc/self"), unix.Fstat) {
+		t.Error("procfs has no unnamed files, yet takes patches")
+	}
+	dir := open(t.TempDir())
+	fd, err := unix.Openat(int(dir.Fd()), ".", unix.O_TMPFILE|unix.O_WRONLY|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		t.Skipf("the temporary directory has no unnamed files: %v", err)
+	}
+	_ = unix.Close(fd)
+	for round, want := range map[int64]bool{1: true, 100: false, 1e9: false} {
+		if got := exactTimes(dir, func(fd int, st *unix.Stat_t) error {
+			err := unix.Fstat(fd, st)
+			st.Mtim = unix.NsecToTimespec(st.Mtim.Nano() / round * round)
+			return err
+		}); got != want {
+			t.Errorf("times in steps of %d ns: exactTimes = %v", round, got)
 		}
-		_ = d.Close()
 	}
 }
 

@@ -26,7 +26,10 @@ import (
 // counts at the end must match what it applied: a stream cut short, or
 // a file whose bytes don't match their hash, is an error.
 func Recv(root string, ops io.Reader, manifest io.Writer) (Report, error) {
-	return recv(root, ops, manifest, fileSystem{syncfs: func(dir *os.File) error { return unix.Syncfs(int(dir.Fd())) }, exactTimes: exactTimes})
+	return recv(root, ops, manifest, fileSystem{
+		syncfs:     func(dir *os.File) error { return unix.Syncfs(int(dir.Fd())) },
+		exactTimes: func(dir *os.File) bool { return exactTimes(dir, unix.Fstat) },
+	})
 }
 
 // fileSystem is what patches need of the target's: a flush, and whether it
