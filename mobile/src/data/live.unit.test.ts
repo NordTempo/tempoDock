@@ -98,6 +98,16 @@ test("coming back refetches as soon as the stream connects", async () => {
   assert.equal(seen?.requests, perRefresh);
 });
 
+test("a slow connect doesn't make a quick return a long one", async () => {
+  phone.rtt = 300;
+  const [seen] = await settled(acme);
+  await away(9500);
+  await pass(3 * phone.rtt + 500);
+  assert.equal(seen?.requests, 0);
+  await pass(5000);
+  assert.equal(seen?.requests, perRefresh);
+});
+
 test("a connect during a fetch waits its second, then refetches", async () => {
   const seen = inbox(acme, hour);
   useLive([acme]);

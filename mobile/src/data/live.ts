@@ -37,15 +37,13 @@ export function useLive(accounts: readonly Account[]) {
     let left = 0;
     const start = () => {
       stop?.();
+      const longAway = Date.now() - left >= justLeft;
       const stops = accounts.map((account) => {
         const mine = { predicate: (q: Query) => q.queryKey[1] === account.key };
         const refetch = coalesce(() => client.invalidateQueries(mine));
         let first = true;
         const connected = () => {
-          const now =
-            first &&
-            Date.now() - left >= justLeft &&
-            client.isFetching(mine) === 0;
+          const now = first && longAway && client.isFetching(mine) === 0;
           first = false;
           refetch(now ? 0 : gather);
         };
