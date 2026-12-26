@@ -1017,12 +1017,16 @@ export function useLiveUpdates() {
     () => queryClient.getQueryData(queries.session().queryKey)?.name,
   );
   const recoverOnce = useEffectEvent(async () => {
-    await reconcileProjectNames(queryClient, router, org);
-    if (org !== currentOrg()) return;
-    const projects = queryClient
-      .getQueryCache()
-      .find({ queryKey: keys.projects, exact: true });
-    await readAfterGap(queryClient, (q) => q !== projects);
+    try {
+      await reconcileProjectNames(queryClient, router, org);
+    } finally {
+      if (org === currentOrg()) {
+        const projects = queryClient
+          .getQueryCache()
+          .find({ queryKey: keys.projects, exact: true });
+        await readAfterGap(queryClient, (q) => q !== projects);
+      }
+    }
   });
   const gap = useRef({ running: false, again: false });
   const recover = async () => {

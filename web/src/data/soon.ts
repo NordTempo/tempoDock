@@ -1,4 +1,9 @@
-import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
+import type {
+  Query,
+  QueryClient,
+  QueryFilters,
+  QueryKey,
+} from "@tanstack/react-query";
 
 const SPACING = 1000;
 const LONGEST = 10_000;
@@ -32,6 +37,13 @@ export function soon(id: string, read: () => Promise<unknown>) {
   );
 }
 
+/** The reads an invalidation of these queries wouldn't start anew. */
+const leftRunning = (queryClient: QueryClient, filters: QueryFilters) =>
+  queryClient
+    .getQueryCache()
+    .findAll({ ...filters, fetchStatus: "fetching" })
+    .filter((q) => q.state.data === undefined || !q.isActive());
+
 /**
  * Invalidates the queries and waits for their reads. One an invalidation
  * leaves running, as it loads for the first time or no page shows it, may
@@ -41,10 +53,7 @@ export async function readAnew(
   queryClient: QueryClient,
   filters: { queryKey: QueryKey; predicate: (query: Query) => boolean },
 ) {
-  const running = queryClient
-    .getQueryCache()
-    .findAll({ ...filters, fetchStatus: "fetching" })
-    .filter((q) => q.state.data === undefined || !q.isActive());
+  const running = leftRunning(queryClient, filters);
   const ended = Promise.allSettled(running.map((q) => q.promise));
   await queryClient.invalidateQueries(filters);
   if (!running.length) return;
@@ -63,14 +72,21 @@ let gaps = 0;
 /**
  * Reads everything `predicate` takes again after events were missed. No
  * patch from before (patchLive) is applied to these reads: they may
- * answer with what a missed event said since.
+ * answer with what a missed event said since. A read this leaves running
+ * (see readAnew) is followed by another once it answered, which the
+ * returned promise doesn't wait for.
  */
 export function readAfterGap(
   queryClient: QueryClient,
   predicate: (query: Query) => boolean,
 ) {
   gaps++;
-  return readAnew(queryClient, { queryKey: [], predicate });
+  for (const query of leftRunning(queryClient, { predicate }))
+    query.promise?.then(
+      () => queryClient.invalidateQueries({ predicate: (q) => q === query }),
+      () => {},
+    );
+  return queryClient.invalidateQueries({ predicate });
 }
 
 /**
