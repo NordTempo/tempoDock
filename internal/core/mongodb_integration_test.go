@@ -5,6 +5,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +28,11 @@ lock=/data/db/mongod.lock
 until mongosh -u root -p pw --quiet --eval 'quit(0)' >/dev/null 2>&1; do sleep 0.5; done; kill 1) &
 `
 	template := dbtemplates.All[apitypes.TemplateMongoDB]
+	if ok, _ := c.rt.HasImage(t.Context(), template.Image); !ok {
+		if _, err := c.rt.Pull(t.Context(), template.Image, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
 	res, err := c.rt.RunJob(t.Context(), node.JobSpec{
 		Name: fmt.Sprintf("dock-mongotest-%d", time.Now().UnixNano()), Labels: node.Labels{ControlPlane: c.install},
 		Image: template.Image, Script: slowExit + template.Cmd,
