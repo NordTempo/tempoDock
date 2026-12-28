@@ -746,12 +746,19 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 	if err := c.expireProposals(ctx, ss.svc.ID); err != nil {
 		return errors.Join(fmt.Errorf("expire the changes proposed against the data it replaces, so nothing was restored: %w", err), start())
 	}
-	if err := c.pitr.Renew(ctx, ss.public()); err != nil {
+	archive, err := c.store.GetPITR(ctx, ss.svc.ID)
+	if err == nil || store.IsNotFound(err) {
+		err = c.pitr.Renew(ctx, ss.public())
+	}
+	if err != nil {
 		return errors.Join(fmt.Errorf("nothing was restored: %w", err), start())
 	}
 	if err := fill(ctx); err != nil {
 		if back := c.copySnapshot(ctx, ss, safety, mounts); back != nil {
 			return fmt.Errorf("%s: %w; and putting the data back from snapshot %d failed too (%w), so %s stays stopped: restore snapshot %d in place again", what, err, safety.ID, back, ss.svc.Name, safety.ID)
+		}
+		if err := c.pitr.ArchiveInto(ctx, ss.public(), archive.Generation); err != nil {
+			c.log.Warn("go on with the archive of the data that was put back", "service", ss.String(), "err", err)
 		}
 		return errors.Join(fmt.Errorf("%s: %w; the data was put back from snapshot %d", what, err, safety.ID), start())
 	}

@@ -854,8 +854,9 @@ func (h *harness) archive(ss svcScope) (generation string, based bool) {
 
 // TestSnapshotRestoreStartsANewArchive: a snapshot restored in place takes
 // the database back, so what it archives next goes into a new archive with
-// its own base backup. So does a restore that fails or that a crash cuts
-// short, whatever it left in the volume.
+// its own base backup. So does a restore a crash cuts short, whatever it
+// left in the volume. One that fails puts the data back, and the archive
+// goes on without a gap.
 func TestSnapshotRestoreStartsANewArchive(t *testing.T) {
 	t.Parallel()
 	for _, how := range []string{"works", "fails", "crashes"} {
@@ -894,8 +895,8 @@ func TestSnapshotRestoreStartsANewArchive(t *testing.T) {
 			} else if r := h.waitRestore(db, res.Restore.ID); (r.Status == apitypes.BackupSucceeded) != (how == "works") {
 				t.Fatalf("restore: %+v", r)
 			}
-			if after, _ := h.archive(ss); after == before {
-				t.Fatalf("the archive is still %s", after)
+			if after, _ := h.archive(ss); (after == before) != (how == "fails") {
+				t.Fatalf("archive %s, was %s", after, before)
 			}
 			h.until("the new archive's base backup", func() bool { _, based := h.archive(ss); return based })
 		})
@@ -1064,6 +1065,14 @@ func TestPITRWindowBeforeTheNewArchivesBase(t *testing.T) {
 	if CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "the base backup that opens the new one hasn't succeeded yet") ||
 		!strings.Contains(err.Error(), "until it has, it restores from "+bases[0].ConsistentAt.UTC().Format(time.RFC3339)+" to "+end.UTC().Format(time.RFC3339)) {
 		t.Fatalf("a time in the new archive: %v", err)
+	}
+
+	// Back in the old archive, its end is the archiver's again.
+	if err := h.c.pitr.ArchiveInto(h.ctx, ss.public(), bases[0].WalGeneration); err != nil {
+		t.Fatal(err)
+	}
+	if w := window(); len(w.Ranges) != 1 || !w.Ranges[0].Through.Equal(archived) {
+		t.Fatalf("the window is %+v, want one range to %v", w.Ranges, archived)
 	}
 }
 

@@ -233,14 +233,21 @@ func (s *Service) Moved(ctx context.Context) {
 // it, then Active; on an error keep the data as it is. An archiver that
 // can't move goes, and the database keeps its WAL until Active starts one.
 func (s *Service) Renew(ctx context.Context, svc scope.Service) error {
+	return s.ArchiveInto(ctx, svc, NewGeneration())
+}
+
+// ArchiveInto makes generation the one svc archives into when it has
+// point-in-time restore on: Renew's, or the one from before it once the
+// data that belongs to it is back.
+func (s *Service) ArchiveInto(ctx context.Context, svc scope.Service, generation string) error {
 	if !s.On(svc.Svc.ID) {
 		return nil
 	}
-	if err := s.d.Store.SetPITRGeneration(ctx, store.SetPITRGenerationParams{Generation: NewGeneration(), ServiceID: svc.Svc.ID}); err != nil {
-		return fmt.Errorf("start a new point-in-time archive: %w", err)
+	if err := s.d.Store.SetPITRGeneration(ctx, store.SetPITRGenerationParams{Generation: generation, ServiceID: svc.Svc.ID}); err != nil {
+		return fmt.Errorf("set the point-in-time archive: %w", err)
 	}
 	if _, _, err := s.KeepArchiver(ctx, svc); err != nil {
-		s.d.Log.Warn("move the WAL archiver to a new generation", "service", svc.String(), "err", err)
+		s.d.Log.Warn("move the WAL archiver to another generation", "service", svc.String(), "err", err)
 		s.removeArchiver(ctx, svc)
 	}
 	return nil
