@@ -314,6 +314,64 @@ func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
 			want:      `printf '<%s>' "${API_KEY}"`,
 			variables: []string{"API_KEY"},
 		},
+		"an @ in the user of a URL": {
+			service:   "command: [mail, 'smtp://me@example.com:${CF}@mail']",
+			want:      `mail smtp://me@example.com:"${CF}"@mail`,
+			variables: []string{"CF"},
+		},
+		"a URL's user and password in one variable": {
+			service:   "command: [curl, 'https://${LOGIN}@example.com']",
+			want:      `curl https://"${LOGIN}"@example.com`,
+			variables: []string{"LOGIN"},
+		},
+		"a password with a space in a URL": {
+			service:   "command: [curl, 'https://u:${SPACED}@example.com']",
+			want:      `curl https://u:"${SPACED}"@example.com`,
+			variables: []string{"SPACED"},
+		},
+		"part of a flag's value": {
+			service:   "command: [serve, '--auth.token=pre-${LISTEN}${CF}']",
+			want:      `serve --auth.token=pre-"${LISTEN}""${CF}"`,
+			variables: []string{"CF", "LISTEN"},
+		},
+		"a flag in a variable's default": {
+			service:   "command: 'serve ${UNSET:---token=" + secret + "}'",
+			want:      `serve "${UNSET}"`,
+			variables: []string{"UNSET"},
+		},
+		"a flag at the end of the entrypoint": {
+			service:   "entrypoint: [serve, --token]\n    command: ['${CF}']",
+			want:      `serve --token "${CF}"`,
+			variables: []string{"CF"},
+		},
+		"a flag names it, the health check uses it": {
+			service:   "command: [serve, --token, '${CF}']\n    healthcheck: {test: [CMD, serve, ping, '${CF}']}",
+			want:      `serve --token "${CF}"`,
+			variables: []string{"CF"},
+			warning:   "serve ping '${CF}'",
+		},
+		"a variable names it, the command uses it": {
+			service:   "command: [serve, '${CF}']\n    environment: {API_TOKEN: '${CF}'}",
+			want:      `serve "${CF}"`,
+			variables: []string{"API_TOKEN", "CF"},
+		},
+		"a secret in a variable with another name": {
+			service:   "environment: {ARGS: '--requirepass ${API_KEY}'}",
+			variables: []string{"ARGS"},
+		},
+		"escaped quotes": {
+			service:   `entrypoint: 'sh -c "echo \"${API_KEY}\" z"'`,
+			want:      `sh -c 'echo "'"${API_KEY}"'" z'`,
+			variables: []string{"API_KEY"},
+		},
+		"a second command": {
+			service: "command: echo a && echo b",
+			want:    `["echo","a"]`,
+		},
+		"a number that is in a password": {
+			service: "command: [serve, --workers, '${FOUR}', 'redis://u:pass4word@cache']",
+			want:    `["serve","--workers","4","redis://u:pass4word@cache"]`,
+		},
 		"no secret": {
 			service: "command: [serve, --port, '${LISTEN}']",
 			want:    `["serve","--port","8080"]`,
@@ -323,7 +381,7 @@ func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
 			res, err := Convert(Input{
 				Compose: []byte("services:\n  app:\n    image: acme/app\n    " + tc.service + "\n"),
 				EnvFiles: map[string]string{".env": "CACHE_PASSWORD=" + secret + "\nTUNNEL_TOKEN=" + secret +
-					"\nCF=" + secret + "\nQPW=" + secret + "\nAPI_KEY=" + secret + "\nLISTEN=8080\nODD=" + secret + "@x\nREPO=https://u:" + secret + "@example.com/app.git\nAUTH_ARGS=--password=" + secret + " 'a;b " + secret + "'\n"},
+					"\nCF=" + secret + "\nQPW=" + secret + "\nAPI_KEY=" + secret + "\nLISTEN=8080\nODD=" + secret + "@x\nFOUR=4\nLOGIN=u:" + secret + "\nSPACED='a " + secret + "'\nREPO=https://u:" + secret + "@example.com/app.git\nAUTH_ARGS=--password=" + secret + " 'a;b " + secret + "'\n"},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -342,7 +400,7 @@ func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
 				t.Errorf("secret variables %v, want %v", app.Variables, tc.variables)
 			}
 			for _, s := range res.Secrets {
-				if !strings.Contains(s.Value, secret) && s.Value != "its-own" {
+				if !strings.Contains(s.Value, secret) && s.Value != "its-own" && s.Value != "8080" {
 					t.Errorf("secret %s has the value %q", s.Key, s.Value)
 				}
 			}

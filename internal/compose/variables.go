@@ -64,7 +64,8 @@ func (c *converter) environment(s *svc) {
 			if l.bare {
 				s.vars[l.key] = c.fromShell(l.key)
 			} else {
-				s.vars[l.key] = &variable{value: l.value, raw: l.raw, missing: l.missing}
+				_, uses, _ := c.hideSecrets([]string{l.raw})
+				s.vars[l.key] = &variable{value: l.value, raw: l.raw, missing: l.missing, secret: uses || c.dotenv[l.key] == l.value && c.isSecret(l.key, l.value)}
 			}
 		}
 	}
@@ -77,6 +78,7 @@ func (c *converter) environment(s *svc) {
 		}
 		v := &variable{raw: e.value.text}
 		v.value, v.missing = interpolate(e.value.text, c.lookup)
+		_, v.secret, _ = c.hideSecrets([]string{e.value.text})
 		s.vars[e.key] = v
 	}
 	for _, key := range slices.Sorted(maps.Keys(s.vars)) {
@@ -121,7 +123,7 @@ func requiredNote(raw string) string {
 // else it has no value.
 func (c *converter) fromShell(key string) *variable {
 	if v, ok := c.dotenv[key]; ok {
-		return &variable{value: v, raw: v}
+		return &variable{value: v, raw: v, secret: c.isSecret(key, v)}
 	}
 	return &variable{bare: true}
 }

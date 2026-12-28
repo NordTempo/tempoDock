@@ -321,6 +321,17 @@ type command struct {
 	list   []string
 }
 
+// texts is the command as written: its words, or its one text.
+func (c command) texts() []string {
+	switch {
+	case !c.set:
+		return nil
+	case c.isList:
+		return slices.Clone(c.list)
+	}
+	return []string{c.text}
+}
+
 // UnmarshalYAML reads both forms.
 func (c *command) UnmarshalYAML(unmarshal func(any) error) error {
 	var v any

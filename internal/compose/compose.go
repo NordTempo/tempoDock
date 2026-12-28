@@ -87,6 +87,7 @@ func Convert(in Input) (Result, error) {
 	}
 	c := newConverter(in)
 	c.topLevel(&f)
+	c.findSecrets(f.Services)
 	c.services = c.newServices(f.Services)
 	for _, s := range c.services {
 		c.convertService(s)
@@ -107,6 +108,8 @@ type converter struct {
 	warnings []Warning
 
 	missing []string
+
+	given map[string]bool
 }
 
 type svc struct {
@@ -128,7 +131,7 @@ type svc struct {
 }
 
 func newConverter(in Input) *converter {
-	c := &converter{in: in, dotenv: map[string]string{}, files: map[string]string{}}
+	c := &converter{in: in, dotenv: map[string]string{}, files: map[string]string{}, given: map[string]bool{}}
 	for p, content := range in.EnvFiles {
 		c.files[path.Clean(p)] = content
 	}

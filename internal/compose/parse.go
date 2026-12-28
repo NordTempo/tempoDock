@@ -433,17 +433,10 @@ func shellJoin(words []string) string {
 	return strings.Join(quoted, " ")
 }
 
-// shellWords splits the first simple command of a shell line into words:
-// quotes and backslashes are resolved, and it stops at the first ;, |, &
-// or newline outside quotes. Good enough to recognise a health check, not
-// a shell.
-func shellWords(line string) []string { return splitWords(line, ";|&\n") }
-
-// commandWords splits a command as Compose does: like shellWords, and
-// ;, | and & are ordinary characters, since no shell reads them.
-func commandWords(line string) []string { return splitWords(line, "") }
-
-func splitWords(line, ends string) []string {
+// shellWords splits the first simple command of a shell line into words,
+// as Compose splits a command: quotes and backslashes are resolved, and it
+// stops at the first ;, |, & or newline outside quotes.
+func shellWords(line string) []string {
 	var words []string
 	var cur strings.Builder
 	inWord := false
@@ -457,22 +450,27 @@ func splitWords(line, ends string) []string {
 	for i := 0; i < len(line); i++ {
 		c := line[i]
 		switch {
-		case c == '\'' || c == '"':
-			end := strings.IndexByte(line[i+1:], c)
-			if end < 0 {
-				end = len(line) - i - 1
-			}
-			cur.WriteString(line[i+1 : i+1+end])
+		case c == '\'':
+			text, _, _ := strings.Cut(line[i+1:], "'")
+			cur.WriteString(text)
 			inWord = true
-			i += end + 1
+			i += len(text) + 1
+		case c == '"':
+			for i++; i < len(line) && line[i] != '"'; i++ {
+				if line[i] == '\\' && i+1 < len(line) && strings.IndexByte("\"\\$`", line[i+1]) >= 0 {
+					i++
+				}
+				cur.WriteByte(line[i])
+			}
+			inWord = true
 		case c == '\\' && i+1 < len(line):
 			cur.WriteByte(line[i+1])
 			inWord = true
 			i++
-		case strings.IndexByte(ends, c) >= 0:
+		case c == ';' || c == '|' || c == '&' || c == '\n':
 			flush()
 			return words
-		case c == ' ' || c == '\t' || c == '\n':
+		case c == ' ' || c == '\t':
 			flush()
 		default:
 			cur.WriteByte(c)
