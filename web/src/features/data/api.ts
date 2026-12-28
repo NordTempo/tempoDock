@@ -423,7 +423,12 @@ export function useChangeset(id: number) {
 }
 
 function conflictError(c: DataChangeset) {
-  const rows = (c.conflicts ?? []).map((x) => x.message).join("; ");
+  const conflicts = c.conflicts ?? [];
+  const rows = conflicts.map((x) => x.message).join("; ");
+  if (conflicts.some((x) => x.reason === "partly"))
+    return new Error(
+      `Part of changeset ${c.id} was written: ${rows}. Reload the keys and check them.`,
+    );
   return new Error(
     `Nothing was written: changeset ${c.id} conflicts with current data${rows ? `: ${rows}` : ""}. Reload the rows and edit again.`,
   );

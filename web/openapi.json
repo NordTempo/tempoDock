@@ -5708,7 +5708,8 @@
             "enum": [
               "changed",
               "missing",
-              "failed"
+              "failed",
+              "partly"
             ],
             "type": "string"
           }

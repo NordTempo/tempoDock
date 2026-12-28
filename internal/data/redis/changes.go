@@ -3,6 +3,7 @@ package redis
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,18 +12,22 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/data/redis/resp"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Key changesets (ADR 0072): every key is WATCHed, what the editor saw
 // is compared with what is there now, and the writes run in one
 // MULTI/EXEC, which runs nothing when a watched key changed in between.
-// Redis doesn't roll back a command that fails inside EXEC, so each
-// change's type is checked under WATCH first: the only failures EXEC can
-// still meet are ones that abort it whole (OOM under noeviction).
+// Redis doesn't roll back a command that fails inside EXEC, so what can
+// fail there is refused by planKeys or checked under WATCH first, and the
+// failures left abort EXEC whole (OOM under noeviction). List elements are
+// set by index before anything can move them (runOrder).
 
 const maxValueBytes = 512 << 10
 
 const commitFailed = -1
+
+const maxTTLMs = math.MaxInt64 / 2
 
 type keyPlan struct {
 	ch   apitypes.DataKeyChange
@@ -47,7 +52,49 @@ func planKeys(changes []apitypes.DataKeyChange) (int, []keyPlan, error) {
 		}
 		plans[i] = p
 	}
+	for i, p := range plans {
+		for j, q := range plans[:i] {
+			if msg := clash(q, p); p.ch.Key == q.ch.Key && msg != "" {
+				return 0, nil, fmt.Errorf("%w: changes %d and %d: %s", data.ErrInvalid, j+1, i+1, msg)
+			}
+		}
+	}
 	return db, plans, nil
+}
+
+func clash(a, b keyPlan) string {
+	creates := func(p keyPlan) bool {
+		return slices.Contains(p.want, "none") && (p.ch.Old == nil || p.ch.Old.Type == "none")
+	}
+	if creates(a) && creates(b) && a.want[0] != b.want[0] {
+		return fmt.Sprintf("a key can't be a %s and a %s", a.want[0], b.want[0])
+	}
+	if a.ch.Op == apitypes.KeyListRemove {
+		a, b = b, a
+	}
+	if a.ch.Op == apitypes.KeyListSet && b.ch.Op == apitypes.KeyListRemove && *a.ch.Value == *b.ch.Field {
+		return "one sets a list element to the value the other removes; commit them separately"
+	}
+	return ""
+}
+
+func runOrder(plans []keyPlan) []int {
+	rank := func(i int) int {
+		switch plans[i].ch.Op {
+		case apitypes.KeyListSet:
+			return 0
+		case apitypes.KeyListRemove:
+			return 1
+		default:
+			return 2
+		}
+	}
+	order := make([]int, len(plans))
+	for i := range order {
+		order[i] = i
+	}
+	sorted.StableBy(order, func(a, b int) int { return rank(a) - rank(b) })
+	return order
 }
 
 func planKey(ch apitypes.DataKeyChange) (keyPlan, error) {
@@ -73,8 +120,8 @@ func planKey(ch apitypes.DataKeyChange) (keyPlan, error) {
 	case apitypes.KeyDelete:
 		p.cmd, p.want = []string{"UNLINK", k}, nil
 	case apitypes.KeyExpire:
-		if ch.TTLMs == nil || *ch.TTLMs == 0 || *ch.TTLMs < -1 {
-			return bad("expire needs ttl_ms, a positive number of milliseconds or -1 to remove the TTL")
+		if ch.TTLMs == nil || *ch.TTLMs == 0 || *ch.TTLMs < -1 || *ch.TTLMs > maxTTLMs {
+			return bad("expire needs ttl_ms, a positive number of milliseconds (at most %d) or -1 to remove the TTL", int64(maxTTLMs))
 		}
 		p.cmd = []string{"PEXPIRE", k, strconv.FormatInt(*ch.TTLMs, 10)}
 		if *ch.TTLMs == -1 {
@@ -109,10 +156,11 @@ func planKey(ch apitypes.DataKeyChange) (keyPlan, error) {
 		}
 		p.read = []string{"ZSCORE", k, field}
 		if ch.Op == apitypes.KeyZAdd {
-			if _, err := strconv.ParseFloat(value, 64); err != nil {
+			score, err := strconv.ParseFloat(value, 64)
+			if err != nil || math.IsNaN(score) {
 				return bad("zadd needs a number as value (the score)")
 			}
-			p.cmd, p.want = []string{"ZADD", k, value, field}, []string{"zset", "none"}
+			p.cmd, p.want = []string{"ZADD", k, strconv.FormatFloat(score, 'g', -1, 64), field}, []string{"zset", "none"}
 		} else {
 			p.cmd, p.want = []string{"ZREM", k, field}, []string{"zset"}
 		}
@@ -171,8 +219,8 @@ func renderScript(db int, plans []keyPlan) string {
 	}
 	line(append([]string{"WATCH"}, keys...)...)
 	line("MULTI")
-	for _, p := range plans {
-		line(p.cmd...)
+	for _, i := range runOrder(plans) {
+		line(plans[i].cmd...)
 	}
 	line("EXEC")
 	return b.String()
@@ -219,7 +267,8 @@ func (e *Engine) RenderKeys(_ context.Context, _ data.Target, changes []apitypes
 // pipeline, compare with Old, then MULTI ... EXEC. A mismatch unwatches
 // and reports conflicts; EXEC answering nil (a watched key changed after
 // the comparison) is one conflict for the whole changeset. Either way
-// nothing is written.
+// nothing is written. A command Redis fails inside EXEC is a conflict too,
+// with reason partly: the others were written.
 func (e *Engine) CommitKeys(ctx context.Context, t data.Target, _ data.Call, changes []apitypes.DataKeyChange) (data.CommitResult, error) {
 	start := time.Now()
 	db, plans, err := planKeys(changes)
@@ -278,9 +327,9 @@ func (e *Engine) CommitKeys(ctx context.Context, t data.Target, _ data.Call, cha
 			res.Duration = time.Since(start)
 			return res, nil
 		}
-		tx := [][]string{{"MULTI"}}
-		for _, p := range plans {
-			tx = append(tx, p.cmd)
+		order, tx := runOrder(plans), [][]string{{"MULTI"}}
+		for _, i := range order {
+			tx = append(tx, plans[i].cmd)
 		}
 		tx = append(tx, []string{"EXEC"})
 		replies, err = rc.Pipeline(tx...)
@@ -305,16 +354,16 @@ func (e *Engine) CommitKeys(ctx context.Context, t data.Target, _ data.Call, cha
 			return res, nil
 		default:
 		}
-		for i, r := range exec.Arr {
-			if r.Kind == resp.Error {
-
-				return res, fmt.Errorf("change %d failed inside EXEC after the others ran: %s", i+1, r.Str)
+		res.RowsAffected = make([]int64, len(plans))
+		for at, r := range exec.Arr {
+			switch i := order[at]; r.Kind {
+			case resp.Error:
+				res.Conflicts = append(res.Conflicts, apitypes.DataConflict{Change: i, Reason: apitypes.ConflictPartly, Message: r.Str + "; the other changes were written"})
+			case resp.Int:
+				res.RowsAffected[i] = r.Int
+			default:
+				res.RowsAffected[i] = 1
 			}
-			n := int64(1)
-			if r.Kind == resp.Int {
-				n = r.Int
-			}
-			res.RowsAffected = append(res.RowsAffected, n)
 		}
 		return res, nil
 	})
@@ -357,6 +406,8 @@ func conflictOf(i int, p keyPlan, typ string, cur resp.Value) (apitypes.DataConf
 		return missing("the key no longer exists")
 	case old.Type != typ:
 		return changed(fmt.Sprintf("the key was a %s and is a %s now", old.Type, typ))
+	case p.ch.Op == apitypes.KeyListSet && now == nil:
+		return missing("the list element no longer exists")
 	case p.read == nil, old.Value == nil && now == nil:
 		return apitypes.DataConflict{}, false
 	case cur.Cut():

@@ -2,6 +2,7 @@ package apitypes
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 )
 
@@ -678,7 +679,7 @@ type DataChangeset struct {
 	// RowsAffected is per change, in order, once committed.
 	RowsAffected []int64 `json:"rows_affected,omitempty"`
 	// Conflicts list the rows that no longer matched (status conflict);
-	// nothing was written.
+	// nothing was written, unless one's reason is partly.
 	Conflicts []DataConflict `json:"conflicts,omitempty"`
 	// ConfirmCommit: production, so a commit must confirm the
 	// environment's or connection's name.
@@ -719,13 +720,22 @@ const (
 	// ConflictFailed: the statement failed (e.g. a constraint); Message
 	// has the database's error.
 	ConflictFailed DataConflictReason = "failed"
+	// ConflictPartly: Redis failed this change after it began to write, and
+	// can't undo the others: they were written.
+	ConflictPartly DataConflictReason = "partly"
 )
+
+// PartlyWritten reports whether a changeset ended with only some of its
+// changes written (ConflictPartly).
+func PartlyWritten(conflicts []DataConflict) bool {
+	return slices.ContainsFunc(conflicts, func(c DataConflict) bool { return c.Reason == ConflictPartly })
+}
 
 // DataConflict is one change of a changeset that couldn't be applied.
 type DataConflict struct {
 	// Change is the index in DataChangeset.Changes.
 	Change int                `json:"change"`
-	Reason DataConflictReason `json:"reason" enum:"changed,missing,failed"`
+	Reason DataConflictReason `json:"reason" enum:"changed,missing,failed,partly"`
 	// Current holds the row's current values of the compared columns
 	// (changed only).
 	Current map[string]*string `json:"current,omitempty"`

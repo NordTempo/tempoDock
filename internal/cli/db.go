@@ -1156,6 +1156,11 @@ func (g *globals) commitChangeset(ctx context.Context, s *session, t target, dat
 	}); err != nil {
 		return err
 	}
+	if apitypes.PartlyWritten(done.Conflicts) {
+		return &output.Error{Exit: output.ExitConflict, Code: "conflict",
+			Message: fmt.Sprintf("changeset %d failed halfway; part of it was written", done.ID),
+			Hint:    "Look at the keys again before you propose the rest."}
+	}
 	if done.Status == apitypes.ChangesetConflict {
 		return &output.Error{Exit: output.ExitConflict, Code: "conflict",
 			Message: fmt.Sprintf("changeset %d conflicts with the current data; nothing was written", done.ID),

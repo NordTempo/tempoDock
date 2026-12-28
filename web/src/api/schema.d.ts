@@ -10135,7 +10135,7 @@ export interface components {
             };
             message: string;
             /** @enum {string} */
-            reason: "changed" | "missing" | "failed";
+            reason: "changed" | "missing" | "failed" | "partly";
         };
         DataConstraint: {
             definition: string;

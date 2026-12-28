@@ -126,6 +126,9 @@ func (keysEngine) RenderKeys(context.Context, data.Target, []apitypes.DataKeyCha
 }
 
 func (keysEngine) CommitKeys(_ context.Context, _ data.Target, _ data.Call, changes []apitypes.DataKeyChange) (data.CommitResult, error) {
+	if changes[0].Key == "breaks" {
+		return data.CommitResult{Conflicts: []apitypes.DataConflict{{Change: 1, Reason: apitypes.ConflictPartly, Message: "ERR"}}}, nil
+	}
 	return data.CommitResult{SQL: "MULTI\nEXEC", RowsAffected: make([]int64, len(changes))}, nil
 }
 
@@ -165,6 +168,23 @@ func TestKeyChangesets(t *testing.T) {
 	done, err := p.Commit(ctx, agent, redisDB(writer), cs.ID, apitypes.DataCommitRequest{})
 	if err != nil || done.Status != apitypes.ChangesetCommitted || len(done.RowsAffected) != 1 {
 		t.Fatalf("commit: %+v %v", done, err)
+	}
+
+	// A commit Redis failed halfway is over, and nobody reads that nothing
+	// was written.
+	broken := set
+	broken.Key = "breaks"
+	cs, err = p.CreateChangeset(ctx, agent, redisDB(writer), apitypes.DataChangesetRequest{KeyChanges: []apitypes.DataKeyChange{broken, set}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.audits = nil
+	done, err = p.Commit(ctx, agent, redisDB(writer), cs.ID, apitypes.DataCommitRequest{})
+	if err != nil || done.Status != apitypes.ChangesetConflict || !apitypes.PartlyWritten(done.Conflicts) {
+		t.Fatalf("a commit that failed halfway: %+v %v", done, err)
+	}
+	if len(h.audits) != 1 || !strings.Contains(h.audits[0].Summary, "part of it was written") {
+		t.Errorf("its audit: %+v", h.audits)
 	}
 
 	// An admin's change to a sensitive key, seen by a masked caller.
