@@ -16,7 +16,7 @@ import {
   Page,
   Panel,
 } from "../../ui/kit";
-import { Field, Fields, Footer, useValidation } from "../create/form";
+import { Field, Fields, Footer, invalid, useValidation } from "../create/form";
 import {
   orgQueries,
   useDeleteOrgVariable,
@@ -83,6 +83,7 @@ export function VariablesPage() {
         )}
         {admin && adding && (
           <VariableDialog
+            taken={vars.map((v) => v.key)}
             onSaved={(key) => {
               setAdding(false);
               setChanged(key);
@@ -313,6 +314,7 @@ function VariableRow({
 function VariableDialog({
   name: existing,
   value: current,
+  taken = [],
   onSaved,
   onClose,
 }: {
@@ -320,14 +322,25 @@ function VariableDialog({
   name?: string;
   /** Its value, when revealed. */
   value?: string;
+  /** The names a new one can't have. */
+  taken?: string[];
   onSaved: (name: string) => void;
   onClose: () => void;
 }) {
   const set = useSetOrgVariable();
   const [name, setName] = useState(existing ?? "");
-  const [value, setValue] = useState(current ?? "");
+  const [shown] = useState(current);
+  const [value, setValue] = useState(shown ?? "");
   const v = useValidation();
-  const nameError = v.required(!name, "Enter a name, like API_KEY.");
+  const exists = taken.includes(name);
+  const nameError =
+    v.required(!name, "Enter a name, like API_KEY.") ||
+    v.required(exists, `${name} exists already. Edit it in the list.`);
+  const blanksHidden = !!existing && shown === undefined && value === "";
+  const valueError = v.required(
+    blanksHidden,
+    "Enter the new value. The current one is hidden.",
+  );
   return (
     <Dialog
       title={existing ? `Change ${existing}` : "Add variable"}
@@ -338,7 +351,7 @@ function VariableDialog({
         className="flex flex-col"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!v.check(!!name)) return;
+          if (!v.check(!!name && !exists && !blanksHidden)) return;
           set.mutate(
             { key: name, value },
             { onSuccess: (r) => onSaved(r.key) },
@@ -359,7 +372,7 @@ function VariableDialog({
               />
             </Field>
           )}
-          <Field label={existing ? "New value" : "Value"}>
+          <Field label={existing ? "New value" : "Value"} error={valueError}>
             <textarea
               rows={3}
               value={value}
@@ -371,7 +384,8 @@ function VariableDialog({
               }}
               spellCheck={false}
               autoComplete="off"
-              className="field w-full font-mono"
+              aria-invalid={!!valueError}
+              className={`field w-full font-mono ${invalid(valueError)}`}
             />
           </Field>
         </Fields>

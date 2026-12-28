@@ -56,3 +56,10 @@ server's memory table over a few live updates, with two organizations that
 have the same project, environment and service, and a database with its
 backup helper: one row per part, and no two rows read the same. The title
 says `PASS: memory table` or the failed assertion.
+
+# Hidden variables
+
+Open `/tests/hidden-variable.html` under `pnpm dev`; no backend. It edits
+an organization's and a project's variable whose values aren't shown:
+saving a blank sends nothing, saving a typed value sends it. The title
+says `PASS: hidden variables` or the failed assertion.
