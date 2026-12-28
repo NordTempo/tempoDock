@@ -434,6 +434,38 @@ func (q *Queries) ListForwardedDomains(ctx context.Context, serverID int64) ([]L
 	return items, nil
 }
 
+const listGeneratedSinceForwards = `-- name: ListGeneratedSinceForwards :many
+SELECT domains.hostname FROM server_forwards
+JOIN domains ON domains.service_id = server_forwards.service_id
+WHERE server_forwards.server_id = +? AND server_forwards.move_id != 0 AND domains.generated
+  AND domains.verified_at >= server_forwards.created_at
+`
+
+// The generated hostnames that services got since they left a server: the
+// ones it never served.
+func (q *Queries) ListGeneratedSinceForwards(ctx context.Context, serverID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listGeneratedSinceForwards, serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var hostname string
+		if err := rows.Scan(&hostname); err != nil {
+			return nil, err
+		}
+		items = append(items, hostname)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenServerDrainProgress = `-- name: ListOpenServerDrainProgress :many
 SELECT server_drains.id, server_drains.server_id, server_drains.status, server_drains.error,
        CAST((SELECT count(*) FROM server_drain_items WHERE server_drain_items.drain_id = server_drains.id) AS INTEGER) AS total,

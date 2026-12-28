@@ -115,6 +115,14 @@ LEFT JOIN service_access ON service_access.service_id = services.id
 WHERE server_forwards.server_id = +? AND server_forwards.move_id != 0 AND services.archived_at IS NULL AND domains.verified_at IS NOT NULL
 ORDER BY domains.service_id, domains.id;
 
+-- name: ListGeneratedSinceForwards :many
+-- The generated hostnames that services got since they left a server: the
+-- ones it never served.
+SELECT domains.hostname FROM server_forwards
+JOIN domains ON domains.service_id = server_forwards.service_id
+WHERE server_forwards.server_id = +? AND server_forwards.move_id != 0 AND domains.generated
+  AND domains.verified_at >= server_forwards.created_at;
+
 -- name: CountServerForwards :one
 SELECT count(*) FROM server_forwards WHERE server_id = +?;
 

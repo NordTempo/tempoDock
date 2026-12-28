@@ -988,7 +988,7 @@ func TestMoveEndsALongFinalCopy(t *testing.T) {
 // the name under its base domain (ADR 0063).
 func TestMoveKeepsOneGeneratedDomainPerServer(t *testing.T) {
 	t.Parallel()
-	p, _, _, web, _ := movePool(t)
+	p, lab, _, web, _ := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	cp := p.ids2name("cp")
 	for name, base := range map[string]string{"homelab": "lab.example.dev", cp: "cp.example.dev"} {
@@ -1040,12 +1040,33 @@ func TestMoveKeepsOneGeneratedDomainPerServer(t *testing.T) {
 		}
 		return m
 	}
+	// What a server's proxy serves, hold ports aside: a change to it
+	// reloads the proxy, cutting other projects' idle connections.
+	served := func(server string) string {
+		out, rt := "", lab
+		if server == cp {
+			rt = p.rt
+		}
+		for _, r := range rt.Routes() {
+			out += fmt.Sprintln(r.Hostnames, r.Path, r.Key)
+		}
+		return out
+	}
 	// One under each base, kept from the first move on: moving back and
-	// forth never makes a new hostname.
+	// forth never makes a new hostname. The server web leaves serves what it
+	// did, and so does one web is back on for the second time.
 	var both []string
 	var onCP string
-	for i, to := range []string{cp, "homelab", cp} {
+	for i, to := range []string{cp, "homelab", cp, "homelab", cp} {
+		from := map[string]string{cp: "homelab", "homelab": cp}[to]
+		left, reached := served(from), served(to)
 		m := move(to)
+		if got := served(from); got != left {
+			t.Fatalf("after move %d %s serves\n%s\nwant what it did before\n%s", i+1, from, got, left)
+		}
+		if got := served(to); i >= 2 && got != reached {
+			t.Fatalf("after move %d %s serves\n%s\nwant what it did before\n%s", i+1, to, got, reached)
+		}
 		got := generated()
 		if i == 0 {
 			both = got
