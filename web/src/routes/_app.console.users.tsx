@@ -615,7 +615,7 @@ function AddUser({ onClose }: { onClose: () => void }) {
           )}
           error={create.error}
           cli={[
-            `dock user create --email ${shellQuote(email.trim() || "<email>")} --name ${shellQuote(name.trim() || "<name>")} --role ${role}${operator ? " --operator" : ""}`,
+            `dock user create --email ${shellQuote(email.trim() || "<email>")} --name ${shellQuote(name.trim() || "<name>")} --role ${role}${operator ? " --operator" : ""}${org ? ` --org ${shellQuote(org)}` : ""}`,
           ]}
           onClose={onClose}
         />

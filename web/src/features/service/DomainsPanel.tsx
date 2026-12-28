@@ -271,7 +271,10 @@ function detail(d: Domain) {
   }
   switch (d.status) {
     case "active":
-      if (d.dns) return "through the server's Cloudflare tunnel";
+      if (d.dns)
+        return d.dns.provider === "cloudflare"
+          ? "through the server's Cloudflare tunnel"
+          : `A/AAAA at ${dnsTitle(d.dns)}`;
       if (d.certificate || d.url.startsWith("http:")) return "served";
       return d.generated
         ? "generated · certificate issued"

@@ -152,7 +152,11 @@ function RequestLine({
           />
         )}
         {status === "pending" && !open && (
-          <Decide request={r} service={service} compact />
+          <Decide
+            request={{ ...r, decide: detail?.decide ?? r.decide }}
+            service={service}
+            compact
+          />
         )}
       </div>
       {open && <Detail id={r.id} item={r} />}

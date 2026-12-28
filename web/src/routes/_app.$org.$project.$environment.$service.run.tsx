@@ -120,6 +120,7 @@ function RunPage({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         <Composer
           key={again.n}
           serviceRef={ref}
+          jobs={jobs.map((j) => j.name)}
           command={again.command}
           onStarted={setOpenRun}
         />

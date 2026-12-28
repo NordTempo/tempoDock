@@ -265,6 +265,7 @@ export function SourceSection({
                       conn={conn}
                       pending={connect.isPending}
                       error={connect.error}
+                      cli={connectCli(conn.repo, conn.branch, conn.dir ?? "")}
                       onSave={(token) => save({ token }, done)}
                       onCancel={done}
                     />
@@ -378,7 +379,7 @@ export function SourceSection({
       {conn && confirming === "rotate" && (
         <Confirm
           action="New secret"
-          cli={`dock git connect ${conn.repo} --rotate-secret ${flags}`}
+          cli={`${connectCli(conn.repo, conn.branch, conn.dir ?? "")} --rotate-secret`}
           pending={connect.isPending}
           error={connect.error}
           onConfirm={() =>
@@ -848,12 +849,15 @@ function TokenEdit({
   conn,
   pending,
   error,
+  cli,
   onSave,
   onCancel,
 }: {
   conn: GitConnection;
   pending: boolean;
   error: Error | null;
+  /** The command that connects the repository as it is now. */
+  cli: string;
   onSave: (token: string) => void;
   onCancel: () => void;
 }) {
@@ -890,7 +894,7 @@ function TokenEdit({
         error={error}
         pending={pending}
         submit={token ? "Save token" : conn.token_set ? "Remove token" : "Save"}
-        cli={`dock git connect ${conn.repo} ${token ? "--token-stdin" : "--remove-token"}`}
+        cli={`${cli} ${token ? "--token-stdin" : "--remove-token"}`}
         onCancel={onCancel}
       />
     </form>

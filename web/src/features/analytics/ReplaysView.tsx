@@ -13,6 +13,7 @@ import {
   type StatsRange,
   siteReplaysQuery,
 } from "./data";
+import { deviceFilters } from "./deviceFilters";
 import { count, country } from "./parts";
 
 // A site's session replays (ADR 0037, phase A3; Saile's pick: B). Each
@@ -30,21 +31,6 @@ const devices = [
   ["Mobile", "mobile"],
   ["Tablet", "tablet"],
 ] as const;
-
-/** The filters a replay list asks for: the usable shared ones and the device. */
-export function replayFilters(
-  filters: readonly Filter[],
-  device?: string,
-): Filter[] {
-  const usable = filters.filter(
-    (f) =>
-      (replayDimensions as readonly string[]).includes(f.dimension) &&
-      f.dimension !== "device",
-  );
-  return device
-    ? [...usable, { dimension: "device", op: "is", value: device }]
-    : usable;
-}
 
 export function ReplaysView({
   project,
@@ -68,14 +54,9 @@ export function ReplaysView({
   const skipped = filters.filter(
     (f) => !(replayDimensions as readonly string[]).includes(f.dimension),
   );
+  const asked = deviceFilters(filters, replayDimensions, device);
   const { data, error, refetch } = useQuery(
-    siteReplaysQuery(
-      project,
-      site.name,
-      range,
-      replayFilters(filters, device),
-      errorsOnly,
-    ),
+    siteReplaysQuery(project, site.name, range, asked.filters, errorsOnly),
   );
   const org = useOrg();
   if (error) return <ErrorBlock error={error} onRetry={() => refetch()} />;
@@ -150,18 +131,20 @@ export function ReplaysView({
                 </button>
               ))}
             </span>
-            <span className="seg">
-              {devices.map(([label, d]) => (
-                <button
-                  key={label}
-                  type="button"
-                  aria-pressed={device === d}
-                  onClick={() => onDevice(d)}
-                >
-                  {label}
-                </button>
-              ))}
-            </span>
+            {!asked.byFilter && (
+              <span className="seg">
+                {devices.map(([label, d]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={device === d}
+                    onClick={() => onDevice(d)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </span>
+            )}
             <span className="ml-auto flex items-center gap-2 text-faint">
               <span className="inline-block h-3 w-0.5 bg-faint" /> page view
               <span className="inline-block h-3 w-0.5 bg-fail" /> error

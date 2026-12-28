@@ -24,6 +24,7 @@ import {
   type PickedRange,
   type SessionFlag,
   type StatsRange,
+  sitesQuery,
   type Vital,
 } from "./loaders";
 
@@ -246,6 +247,30 @@ export const useUpdateSite = () =>
         }),
       ),
   );
+
+/**
+ * Renames a site. `moved` goes to its page under the new name; until then
+ * the cached list has the site under both.
+ */
+export function useRenameSite(moved: (name: string) => Promise<void>) {
+  const client = useQueryClient();
+  return useAnalyticsAction(
+    async (v: { project: string; site: string; name: string }) => {
+      const site = await body(
+        api.PATCH("/api/v1/projects/{project}/sites/{site}", {
+          params: { path: { project: v.project, site: v.site } },
+          body: { name: v.name },
+        }),
+      );
+      client.setQueryData(
+        sitesQuery(v.project).queryKey,
+        (all) => all && [...all, site],
+      );
+      await moved(site.name);
+      return site;
+    },
+  );
+}
 
 export const useSetDefaults = () =>
   useAnalyticsAction((change: Schemas["UpdateSiteRequest"]) =>

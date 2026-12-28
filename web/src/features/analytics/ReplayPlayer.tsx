@@ -13,12 +13,13 @@ import {
   parseFilter,
   type RecordedEvent,
   type ReplayDetail,
+  replayDimensions,
   replayQuery,
   siteAssetPath,
   siteReplaysQuery,
   sitesQuery,
 } from "./data";
-import { replayFilters } from "./ReplaysView";
+import { deviceFilters } from "./deviceFilters";
 import { resolveRange } from "./ranges";
 import { assetRewriter } from "./replayAssets";
 
@@ -161,7 +162,7 @@ function Walk({
       project,
       site,
       resolveRange(list.range ?? "30d", created),
-      replayFilters(filters, list.device),
+      deviceFilters(filters, replayDimensions, list.device).filters,
       !!list.errors,
     ),
   );
