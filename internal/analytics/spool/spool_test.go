@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -140,6 +142,33 @@ func TestWaitWakesOnAppend(t *testing.T) {
 	appendN(t, s, 0, 1)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A line the disk had no room for leaves nothing behind, so what is written
+// once there is room again all arrives.
+func TestAppendAfterAFullDisk(t *testing.T) {
+	s := open(t, t.TempDir(), Options{SegmentBytes: 100})
+	appendN(t, s, 0, 5)
+	func() {
+		// The file size limit cuts a write short as a full disk does.
+		signal.Ignore(syscall.SIGXFSZ)
+		defer signal.Reset(syscall.SIGXFSZ)
+		var was syscall.Rlimit
+		if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &was); err != nil {
+			t.Fatal(err)
+		}
+		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 46, Max: was.Max}); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = syscall.Setrlimit(syscall.RLIMIT_FSIZE, &was) }()
+		if err := s.Append([]byte(`{"i":"lost"}`)); err == nil {
+			t.Fatal("the line fit")
+		}
+	}()
+	appendN(t, s, 5, 35)
+	if lines, _ := readAll(t, s, 0, 7); len(lines) != 40 || lines[5] != `{"i":5}` || lines[39] != `{"i":39}` {
+		t.Errorf("read %d lines of 40: %q", len(lines), lines)
 	}
 }
 

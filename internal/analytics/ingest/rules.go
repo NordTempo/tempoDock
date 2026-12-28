@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -110,8 +111,13 @@ func (r *Rules) skip(site int64, path, ip string) bool {
 	if !ok {
 		return false
 	}
+	// An owner writes a path as people read it; a browser escapes it.
+	plain, err := url.PathUnescape(path)
+	if err != nil {
+		plain = path
+	}
 	for _, p := range sr.paths {
-		if globMatch(p, path) {
+		if globMatch(p, path) || globMatch(p, plain) {
 			return true
 		}
 	}

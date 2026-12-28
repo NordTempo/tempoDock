@@ -207,8 +207,8 @@ func (s *Spool) Append(line []byte) error {
 	}
 
 	s.buf = append(append(s.buf[:0], line...), '\n')
-	if _, err := s.cur.Write(s.buf); err != nil {
-		return err
+	if n, err := s.cur.Write(s.buf); err != nil {
+		return errors.Join(err, s.takeBack(last, int64(n)))
 	}
 	last.size += int64(len(s.buf))
 	if last.lines >= 0 {
@@ -224,6 +224,19 @@ func (s *Spool) Append(line []byte) error {
 		s.appended = nil
 	}
 	return nil
+}
+
+// takeBack removes the n bytes of a line that a full disk cut short from
+// last, the segment being written. When it can't, they count as written, so
+// the reader's positions stay right.
+func (s *Spool) takeBack(last *segment, n int64) error {
+	err := s.cur.Truncate(last.size)
+	if err != nil {
+		last.size += n
+		s.total += n
+	}
+	_, serr := s.cur.Seek(last.size, io.SeekStart)
+	return errors.Join(err, serr)
 }
 
 func (s *Spool) rotate() error {
