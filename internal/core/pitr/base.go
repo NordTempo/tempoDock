@@ -2,6 +2,7 @@ package pitr
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -112,6 +113,12 @@ func (s *Service) runBase(ctx context.Context, svc scope.Service, row store.Back
 	defer s.d.Kick()
 	forget, pr := s.forget(ctx, svc)
 	base, res, log, err := s.baseJob(ctx, svc, row, pr, forget)
+	if cur, gerr := s.d.Store.GetPITR(ctx, svc.Svc.ID); gerr == nil && cur.Generation != pr.Generation {
+		if err == nil {
+			err = errors.New("the database's data was replaced while it ran")
+		}
+		defer s.firstBase(ctx, svc.Svc.ID)
+	}
 	s.d.Claims.Release(svc.Svc.ID)
 	if ctx.Err() != nil {
 		return

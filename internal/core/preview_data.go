@@ -486,7 +486,6 @@ func (pc *previewCopy) deploy(ctx context.Context, refresh bool) error {
 		if err != nil {
 			return err
 		}
-		c.pitr.Renew(ctx, to.public())
 		if err := c.restartRelease(ctx, to, active); err != nil {
 			return fmt.Errorf("start release %d again: %w", active.Number, c.nodeErr(to.env.ServerID, err))
 		}
@@ -529,7 +528,7 @@ func (pc *previewCopy) stop(ctx context.Context) error {
 	}
 	c.setStatus(pc.to, apitypes.ServiceStatus{State: apitypes.ServiceStopped})
 	pc.dirty, pc.up = true, false
-	return nil
+	return c.pitr.Renew(ctx, pc.to.public())
 }
 
 func (pc *previewCopy) step(ctx context.Context, msg string) {
@@ -669,10 +668,12 @@ func (c *Core) emptyPreviewDB(ctx context.Context, ss svcScope) (up bool, err er
 		return false, fmt.Errorf("stop it: %w", c.nodeErr(ss.env.ServerID, err))
 	}
 	c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceStopped})
+	if err := c.pitr.Renew(ctx, ss.public()); err != nil {
+		return false, err
+	}
 	if err := c.wipeVolumes(ctx, ss); err != nil {
 		return false, err
 	}
-	c.pitr.Renew(ctx, ss.public())
 	return true, c.restartRelease(ctx, ss, active)
 }
 

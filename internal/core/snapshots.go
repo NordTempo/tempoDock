@@ -688,9 +688,7 @@ func (c *Core) restoreInPlace(ctx context.Context, a Actor, ss svcScope, snap st
 		c.volumes.Unlock(ss.svc.ID)
 		c.claims.Release(ss.svc.ID)
 		c.finishSnapshotRestore(c.ctx, ss, row, ss.svc.Name, err)
-		if err == nil {
-			c.pitr.Active(c.ctx, ss.public(), false, true)
-		}
+		c.pitr.Active(c.ctx, ss.public(), false, true)
 	})
 	return apitypes.SnapshotRestoreResult{Restore: toSnapshotRestore(row, map[int64]string{ss.svc.ID: ss.svc.Name})}, nil
 }
@@ -748,13 +746,15 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 	if err := c.expireProposals(ctx, ss.svc.ID); err != nil {
 		return errors.Join(fmt.Errorf("expire the changes proposed against the data it replaces, so nothing was restored: %w", err), start())
 	}
+	if err := c.pitr.Renew(ctx, ss.public()); err != nil {
+		return errors.Join(fmt.Errorf("nothing was restored: %w", err), start())
+	}
 	if err := fill(ctx); err != nil {
 		if back := c.copySnapshot(ctx, ss, safety, mounts); back != nil {
 			return fmt.Errorf("%s: %w; and putting the data back from snapshot %d failed too (%w), so %s stays stopped: restore snapshot %d in place again", what, err, safety.ID, back, ss.svc.Name, safety.ID)
 		}
 		return errors.Join(fmt.Errorf("%s: %w; the data was put back from snapshot %d", what, err, safety.ID), start())
 	}
-	c.pitr.Renew(ctx, ss.public())
 	return start()
 }
 

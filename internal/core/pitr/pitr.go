@@ -134,13 +134,11 @@ func (s *State) SetArriving(serviceID int64) {
 }
 
 // Arrived ends a database's arriving once a container that archives is
-// live, reporting whether it was arriving.
-func (s *State) Arrived(serviceID int64) bool {
+// live.
+func (s *State) Arrived(serviceID int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	was := s.arriving[serviceID]
 	delete(s.arriving, serviceID)
-	return was
 }
 
 // LiveArchives reports whether a database's live container archives:
@@ -258,8 +256,9 @@ func Archives(spec node.ContainerSpec, serviceID int64) bool {
 // entrypoint, so ArchiveFlags can be added to it.
 func RunsPostgres(cmd string) bool { return strings.Contains(cmd, "docker-entrypoint.sh postgres") }
 
-// NewGeneration names a new WAL generation: each turn-on and each
-// restore to a time archives into a fresh one.
+// NewGeneration names a new WAL generation: each turn-on, each backup
+// move and each time other data is put under a database archives into a
+// fresh one.
 func NewGeneration() string { return "g" + strconv.FormatInt(time.Now().UnixMilli(), 10) }
 
 // Generation is one archive generation of a database with base backups
