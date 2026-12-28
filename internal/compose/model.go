@@ -19,7 +19,7 @@ func (s *scalar) UnmarshalYAML(unmarshal func(any) error) error {
 		return err
 	}
 	switch v.(type) {
-	case []any, map[any]any:
+	case []any, map[string]any:
 		return fmt.Errorf("expected a single value, not a list or map")
 	}
 	s.set = true
@@ -103,7 +103,7 @@ func (b *build) UnmarshalYAML(unmarshal func(any) error) error {
 	if err := unmarshal(&v); err != nil {
 		return err
 	}
-	if _, ok := v.(map[any]any); !ok {
+	if _, ok := v.(map[string]any); !ok {
 		return unmarshal(&b.Context)
 	}
 	type plain build
@@ -185,7 +185,7 @@ func (e *envFileItem) UnmarshalYAML(unmarshal func(any) error) error {
 	if err := unmarshal(&v); err != nil {
 		return err
 	}
-	if _, ok := v.(map[any]any); !ok {
+	if _, ok := v.(map[string]any); !ok {
 		return unmarshal(&e.path)
 	}
 	var long struct {
@@ -219,7 +219,7 @@ func (p *port) UnmarshalYAML(unmarshal func(any) error) error {
 	if err := unmarshal(&v); err != nil {
 		return err
 	}
-	if _, ok := v.(map[any]any); !ok {
+	if _, ok := v.(map[string]any); !ok {
 		return unmarshal(&p.short)
 	}
 	p.long = &portLong{}
@@ -248,7 +248,7 @@ func (m *mount) UnmarshalYAML(unmarshal func(any) error) error {
 	if err := unmarshal(&v); err != nil {
 		return err
 	}
-	if _, ok := v.(map[any]any); !ok {
+	if _, ok := v.(map[string]any); !ok {
 		return unmarshal(&m.short)
 	}
 	m.long = &mountLong{}
@@ -426,7 +426,7 @@ func labelsOf(v any) map[string]string {
 			k, val, _ := strings.Cut(fmt.Sprint(e), "=")
 			out[k] = val
 		}
-	case map[any]any:
+	case map[string]any:
 		for k, val := range l {
 			out[fmt.Sprint(k)] = fmt.Sprint(val)
 		}
@@ -435,7 +435,7 @@ func labelsOf(v any) map[string]string {
 }
 
 func sourceOf(v any) string {
-	if m, ok := v.(map[any]any); ok {
+	if m, ok := v.(map[string]any); ok {
 		return fmt.Sprint(m["source"])
 	}
 	return fmt.Sprint(v)

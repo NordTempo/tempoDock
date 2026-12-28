@@ -183,6 +183,61 @@ func TestConvertErrors(t *testing.T) {
 	}
 }
 
+func TestAServicesOwnKeysReplaceMergedOnes(t *testing.T) {
+	res, err := Convert(Input{Project: "shop", Compose: []byte(`
+x-app: &app
+  image: anchor/app
+  command: ["server", "--port", "1"]
+  environment: {A: anchor, KEEP: anchor}
+  depends_on: [cache]
+x-env: &env {A: anchor, B: anchor}
+services:
+  cache: {image: example/cache}
+  inherits:
+    <<: *app
+  list:
+    <<: *app
+    command: ["worker"]
+    environment: {A: own}
+    depends_on: []
+  text:
+    <<: *app
+    command: sleep 5
+  none:
+    <<: *app
+    command: null
+  after:
+    image: own/app
+    command: ["worker"]
+    environment: {A: own, <<: *env}
+    <<: *app
+`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type got struct {
+		image, command string
+		values         map[string]string
+		dependsOn      []string
+	}
+	anchor := map[string]string{"A": "anchor", "KEEP": "anchor"}
+	cache := []string{"cache"}
+	want := map[string]got{
+		"cache":    {image: "example/cache"},
+		"inherits": {"anchor/app", `["server","--port","1"]`, anchor, cache},
+		"list":     {"anchor/app", `["worker"]`, map[string]string{"A": "own"}, nil},
+		"text":     {"anchor/app", `["sleep","5"]`, anchor, cache},
+		"none":     {"anchor/app", "", anchor, cache},
+		"after":    {"own/app", `["worker"]`, map[string]string{"A": "own", "B": "anchor"}, cache},
+	}
+	for _, s := range res.File.Environments[0].Services {
+		w := want[s.Name]
+		if s.Image != w.image || s.StartCommand != w.command || !maps.Equal(s.Values, w.values) || !slices.Equal(s.DependsOn, w.dependsOn) {
+			t.Errorf("%s: image %q, command %s, values %v, depends on %v; want %+v", s.Name, s.Image, s.StartCommand, s.Values, s.DependsOn, w)
+		}
+	}
+}
+
 // TestNames checks Compose names becoming Dock names.
 func TestNames(t *testing.T) {
 	got := assignNames([]string{"My_App", "my-app", "shared", "x.y", "__", strings.Repeat("a", 40)}, "service", reservedNames)

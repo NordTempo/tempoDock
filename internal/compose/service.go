@@ -875,7 +875,7 @@ func firstOr(list []string, fallback string) string {
 }
 
 func extendsTarget(v any) string {
-	m, ok := v.(map[any]any)
+	m, ok := v.(map[string]any)
 	if !ok {
 		return fmt.Sprintf("service %v", v)
 	}
