@@ -429,7 +429,47 @@ func TestChangesetMasked(t *testing.T) {
 	if out := p.changesetFor(lite, only); len(out.Changes[0].Old) != 1 || len(out.Conflicts[0].Current) != 1 || out.SQL != redactedText {
 		t.Fatalf("a compared column on libSQL: %+v %+v %s", out.Changes[0], out.Conflicts, out.SQL)
 	}
+	refused := func(message string) string {
+		cs := cs
+		cs.Conflicts = []apitypes.DataConflict{{Reason: apitypes.ConflictFailed, Message: message}}
+		return p.changesetFor(tg, cs).Conflicts[0].Message
+	}
+	const masked = "the database refused it; its message is masked for you, as it can quote a value"
+	const duplicate = "Duplicate entry '7-it's' for key 'b@x.io' for key 'customers.tenant_email'"
+	for message, want := range map[string]string{
+		// A key over two columns quotes the one the change didn't name.
+		duplicate: "Duplicate entry for key 'customers.tenant_email'",
+		"Incorrect date value: '1990-13-01' for column 'dob' at row 1":                      "Incorrect date value for column 'dob' at row 1",
+		"Column 'email' cannot be null":                                                     "Column 'email' cannot be null",
+		`invalid input syntax for type date: "1990-13-01"`:                                  "invalid input syntax for type date",
+		`duplicate key value violates unique constraint "customers_email_key"`:              `duplicate key value violates unique constraint "customers_email_key"`,
+		`null value in column "email" of relation "customers" violates not-null constraint`: `null value in column "email" of relation "customers" violates not-null constraint`,
+		"CONSTRAINT `age` failed for `shop`.`customers`":                                    "CONSTRAINT `age` failed for `shop`.`customers`",
+		"Cannot add or update a child row: a foreign key constraint fails (`shop`.`orders`, CONSTRAINT `o1` FOREIGN KEY (`customer`) REFERENCES `customers` (`id`))": "Cannot add or update a child row: a foreign key constraint fails (`shop`.`orders`, CONSTRAINT `o1` FOREIGN KEY (`customer`) REFERENCES `customers` (`id`))",
+		"Incorrect integer value: 'secret' for column `shop`.`customers`.`age` at row 1":                                                                             "Incorrect integer value for column `shop`.`customers`.`age` at row 1",
+		"canceling statement due to lock timeout": "canceling statement due to lock timeout",
+		// Anything else may quote a value, also in words close to the database's.
+		`duplicate key value b@x.io violates unique constraint "customers_email_key"`: masked,
+		`new row for relation "customers" violates check constraint "k" (email)=(b)`:  masked,
+		"Cannot add or update a child row: a foreign key constraint fails for b@x.io": masked,
+		"Table has no partition for value 1990":                                       masked,
+		`invalid input value for enum "Role": "secret"`:                               masked,
+		`"1e999" is out of range for type real`:                                       masked,
+	} {
+		if got := refused(message); got != want {
+			t.Errorf("masked: %q, want %q", got, want)
+		}
+	}
+	marks := tg.sensitive
+	tg.sensitive = nil
+	if got := refused(duplicate); got != duplicate {
+		t.Errorf("without sensitive columns: %q", got)
+	}
+	tg.sensitive = marks
 	tg.db.Perm.Sensitive = visible
+	if got := refused(duplicate); got != duplicate {
+		t.Errorf("visible: %q", got)
+	}
 	if out := p.changesetFor(tg, cs); out.SQL != cs.SQL || *out.Changes[0].New["email"] != "new@x.io" {
 		t.Fatalf("visible: %+v", out)
 	}

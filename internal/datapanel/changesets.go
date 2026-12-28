@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -54,6 +55,12 @@ func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChange
 	if tg.db.Perm.Sensitive == apitypes.SensitiveVisible {
 		return out
 	}
+	if len(tg.sensitive) > 0 {
+		out.Conflicts = slices.Clone(out.Conflicts)
+		for i, cf := range out.Conflicts {
+			out.Conflicts[i].Message = maskRefusal(tg.db.Engine, cf)
+		}
+	}
 	if changes, conflicts, touched := maskChanges(out.Changes, out.Conflicts, tg.sensitive, marksArePaths(tg.db.Engine)); touched {
 		out.Changes, out.Conflicts, out.SQL = changes, conflicts, p.redact(tg.db.Engine, out.SQL)
 		if _, ok := tg.eng.(data.MasksItself); ok {
@@ -65,6 +72,40 @@ func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChange
 		out.KeyChanges, out.Conflicts, out.SQL = keys, conflicts, redactedText
 	}
 	return out
+}
+
+// refusals are the messages of MySQL, MariaDB and PostgreSQL that a masked
+// caller may read. Their groups leave out the values they quote.
+var refusals = regexp.MustCompile(`(?s)^(?:` + strings.Join([]string{
+	`(Duplicate entry) '.*'( for key '[^']*')`,
+	"(Incorrect [a-zA-Z]+ value): '.*'( for column (?:'[^']*'|`[^`]*`\\.`[^`]*`\\.`[^`]*`) at row \\d+)",
+	`((?:Data too long|Data truncated|Out of range value) for column '[^']*' at row \d+)`,
+	`(Column '[^']*' cannot be null)`,
+	`(Field '[^']*' doesn't have a default value)`,
+	`(Check constraint '[^']*' is violated\.)`,
+	"(CONSTRAINT `[^`]*` failed for `[^`]*`\\.`[^`]*`)",
+	"(Cannot (?:add or update a child|delete or update a parent) row: a foreign key constraint fails(?: \\((?:`[^`]*`|[A-Z .,()])*\\))?)",
+	`((?:Lock wait timeout exceeded|Deadlock found when trying to get lock); try restarting transaction)`,
+
+	`(null value in column "[^"]*" of relation "[^"]*" violates not-null constraint)`,
+	`(new row for relation "[^"]*" violates (?:check constraint "[^"]*"|partition constraint))`,
+	`(duplicate key value violates unique constraint "[^"]*")`,
+	`(conflicting key value violates exclusion constraint "[^"]*")`,
+	`((?:insert or update|update or delete) on table "[^"]*" violates foreign key constraint "[^"]*"(?: on table "[^"]*")?)`,
+	`(invalid input syntax for type [a-z ]+): ".*"`,
+	`(value too long for type [a-z ]+\(\d+\))`,
+	`(canceling statement due to (?:lock|statement) timeout|deadlock detected)`,
+}, "|") + `)$`)
+
+func maskRefusal(engine apitypes.DataEngine, cf apitypes.DataConflict) string {
+	quotes := engine == apitypes.EngineMySQL || engine == apitypes.EnginePostgres
+	if cf.Reason != apitypes.ConflictFailed || !quotes {
+		return cf.Message
+	}
+	if m := refusals.FindStringSubmatch(cf.Message); m != nil {
+		return strings.Join(m[1:], "")
+	}
+	return "the database refused it; its message is masked for you, as it can quote a value"
 }
 
 func maskKeyChanges(changes []apitypes.DataKeyChange, conflicts []apitypes.DataConflict, patterns []string) ([]apitypes.DataKeyChange, []apitypes.DataConflict, bool) {
