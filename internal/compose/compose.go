@@ -314,7 +314,7 @@ func (c *converter) result() Result {
 	for _, s := range c.services {
 		for _, key := range slices.Sorted(maps.Keys(s.vars)) {
 			v := s.vars[key]
-			secret := !v.ref && (v.secret || isSecretKey(key) || isSecretValue(v.value) || v.unresolved())
+			secret := !v.ref && (isSecretKey(key) || v.holdsSecret() || v.unresolved())
 			if !secret {
 				if s.out.Values == nil {
 					s.out.Values = map[string]string{}

@@ -3,6 +3,7 @@ package compose
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -11,27 +12,31 @@ import (
 const hiddenMark = "\x00"
 
 var (
-	// flagRe matches a flag up to its value: --token=, --token and a space.
-	flagRe = regexp.MustCompile(`(?:^|[\s"'=])--?([A-Za-z][\w.-]*)(?:=|\s+)`)
+	// givenRe matches what comes before a value and names it: --token=,
+	// --token and a space, TOKEN=, or a header's Token: and a space.
+	givenRe = regexp.MustCompile(`(?:^|[\s"'=?&;])(?:--?([A-Za-z][\w.-]*)(?:[=:]|\s+)|([A-Za-z_][\w-]*)(?:=|:\s+))`)
 	// flagWordRe matches a word that is a flag, its value the next word.
 	flagWordRe = regexp.MustCompile(`^--?([A-Za-z][\w.-]*)$`)
-	// valueRe matches a flag's value: a quoted text or a word.
-	valueRe = regexp.MustCompile(`^(?:"[^"]*"|'[^']*'|\S+)`)
+	// valueRe matches the value after givenRe: a quoted text or a word.
+	valueRe = regexp.MustCompile(`^(?:(?i:bearer|basic)\s+)?(?:"[^"]*"|'[^']*'|\S+)`)
 	// urlPasswordRe matches the password of a URL anywhere in a text, up to
-	// the last @: one that isn't escaped can hold any character.
-	urlPasswordRe = regexp.MustCompile(`://[^/\s:]*:(\S+)@`)
-	hiddenRe      = regexp.MustCompile(hiddenMark + `(\w+)` + hiddenMark + `[^` + hiddenMark + `]*` + hiddenMark)
-	// wholeVariableRe matches a value that is one variable and nothing else.
-	wholeVariableRe = regexp.MustCompile(`^\$(?:\w+|\{[^${}]*\})$`)
-	spaceRe         = regexp.MustCompile(`\s`)
+	// the last @ before its path.
+	urlPasswordRe = regexp.MustCompile(`://[^/\s:]*:([^\s/?#]+)@`)
+	// notInPasswordRe is what ends a URL's password, unless a variable
+	// holds it.
+	notInPasswordRe = regexp.MustCompile(`[\s/?#]`)
+	hiddenRe        = regexp.MustCompile(hiddenMark + `(\w+)` + hiddenMark + `[^` + hiddenMark + `]*` + hiddenMark)
 )
 
 func mark(name, value string) (string, bool) {
 	return hiddenMark + name + hiddenMark + strings.ReplaceAll(value, hiddenMark, "") + hiddenMark, true
 }
 
-func secretFlag(name string) bool {
-	return isSecretKey(strings.NewReplacer("-", "_", ".", "_").Replace(name))
+// namesSecret reports whether a flag, header or variable called name is
+// given a secret: its last word says so, as in api-key but not auth-user.
+func namesSecret(name string) bool {
+	words := strings.FieldsFunc(name, func(r rune) bool { return strings.ContainsRune("-._", r) })
+	return len(words) > 0 && isSecretKey(words[len(words)-1])
 }
 
 // findSecrets notes in c.given the variables the file gives to something
@@ -42,21 +47,35 @@ func (c *converter) findSecrets(services map[string]*service) {
 		if d == nil {
 			continue
 		}
-		c.findGiven(append(d.Entrypoint.texts(), d.Command.texts()...))
+		c.findGiven(append(c.markedWords(d.Entrypoint), c.markedWords(d.Command)...))
 		if d.Healthcheck != nil {
-			c.findGiven(d.Healthcheck.Test.texts())
+			c.findGiven(c.markedWords(d.Healthcheck.Test))
 		}
 		if d.Build != nil {
-			c.findGiven([]string{d.Build.Context.text})
+			c.findGiven([]string{c.marked(d.Build.Context.text)})
 		}
 		for _, e := range d.Environment {
-			if isSecretKey(e.key) && wholeVariableRe.MatchString(e.value.text) {
-				c.findGiven([]string{"--" + e.key, e.value.text})
-			} else {
-				c.findGiven([]string{e.value.text})
-			}
+			c.findGiven([]string{"--" + e.key, c.marked(e.value.text)})
 		}
 	}
+}
+
+// marked is a text with every variable in it marked.
+func (c *converter) marked(text string) string {
+	out, _ := interpolateHiding(text, c.lookup, mark)
+	return out
+}
+
+func (c *converter) markedWords(cmd command) []string {
+	words := cmd.texts()
+	for i, w := range words {
+		words[i] = c.marked(w)
+	}
+	if cmd.set && !cmd.isList {
+		c.findGiven(words) // what shellWords stops before, too
+		words = shellWords(words[0])
+	}
+	return words
 }
 
 func (c *converter) findGiven(words []string) {
@@ -67,23 +86,21 @@ func (c *converter) findGiven(words []string) {
 			from, to int
 		}
 		var uses []use
-		var plain, solid strings.Builder // solid has no spaces in values
-		marked, _ := interpolateHiding(w, c.lookup, mark)
-		for i, part := range strings.Split(marked, hiddenMark) {
-			switch i % 3 {
+		var plain, inURL strings.Builder // inURL: values can't end a password
+		for i, part := range strings.Split(w, hiddenMark) {
+			switch from := plain.Len(); i % 3 {
 			case 1:
 				uses = append(uses, use{name: part})
 			case 2:
-				u := &uses[len(uses)-1]
-				u.from = plain.Len()
 				plain.WriteString(part)
-				solid.WriteString(spaceRe.ReplaceAllString(part, "_"))
-				u.to = plain.Len()
+				inURL.WriteString(notInPasswordRe.ReplaceAllString(part, "_"))
+				uses[len(uses)-1].from, uses[len(uses)-1].to = from, plain.Len()
 			default:
 				plain.WriteString(part)
-				solid.WriteString(part)
+				inURL.WriteString(part)
 			}
 		}
+		text := plain.String()
 		note := func(from, to int) {
 			for _, u := range uses {
 				if u.from < to && from < u.to {
@@ -91,26 +108,25 @@ func (c *converter) findGiven(words []string) {
 				}
 			}
 		}
-		if given {
-			note(0, plain.Len())
+		if given && !strings.HasPrefix(text, "-") {
+			note(0, len(text))
 		}
-		for _, text := range []string{plain.String(), solid.String()} {
-			for _, m := range urlPasswordRe.FindAllStringSubmatchIndex(text, -1) {
-				note(m[2], m[3])
-			}
-			for at := 0; ; {
-				m := flagRe.FindStringSubmatchIndex(text[at:])
-				if m == nil {
-					break
-				}
-				if v := valueRe.FindStringIndex(text[at+m[1]:]); v != nil && secretFlag(text[at+m[2]:at+m[3]]) {
-					note(at+m[1], at+m[1]+v[1])
-				}
-				at += m[3]
-			}
+		for _, m := range urlPasswordRe.FindAllStringSubmatchIndex(inURL.String(), -1) {
+			note(m[2], m[3])
 		}
-		m := flagWordRe.FindStringSubmatch(plain.String())
-		given = m != nil && secretFlag(m[1])
+		for at := 0; ; {
+			m := givenRe.FindStringSubmatchIndex(text[at:])
+			if m == nil {
+				break
+			}
+			nameFrom, nameTo := max(m[2], m[4]), max(m[3], m[5])
+			if v := valueRe.FindStringIndex(text[at+m[1]:]); v != nil && namesSecret(text[at+nameFrom:at+nameTo]) {
+				note(at+m[1], at+m[1]+v[1])
+			}
+			at += nameTo
+		}
+		m := flagWordRe.FindStringSubmatch(text)
+		given = m != nil && namesSecret(m[1])
 	}
 }
 
@@ -123,12 +139,11 @@ func (c *converter) isSecret(name, value string) bool {
 // hideSecrets interpolates words and marks the secret variables in them.
 // The marks still hold the values, so render every word with showHidden or
 // secretLine. missing is what interpolate reports.
-func (c *converter) hideSecrets(words []string) (out []string, secret bool, missing []string) {
+func (c *converter) hideSecrets(words []string) (out, missing []string) {
 	hide := func(name, value string) (string, bool) {
 		if !c.isSecret(name, value) {
 			return "", false
 		}
-		secret = true
 		return mark(name, value)
 	}
 	out = make([]string, len(words))
@@ -137,7 +152,24 @@ func (c *converter) hideSecrets(words []string) (out []string, secret bool, miss
 		out[i], miss = interpolateHiding(w, c.lookup, hide)
 		missing = append(missing, miss...)
 	}
-	return out, secret, missing
+	return out, missing
+}
+
+// secretParts are the values of the secret variables in a text.
+func (c *converter) secretParts(text string) []string {
+	out, _ := c.hideSecrets([]string{text})
+	var parts []string
+	for i, part := range strings.Split(out[0], hiddenMark) {
+		if i%3 == 2 {
+			parts = append(parts, part)
+		}
+	}
+	return parts
+}
+
+// holdHidden reports whether hideSecrets hid anything in words.
+func holdHidden(words []string) bool {
+	return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(w, hiddenMark) })
 }
 
 // showHidden writes a whole text's hidden variables as ${NAME}, for a

@@ -25,6 +25,14 @@ type variable struct {
 	ref bool
 	// secret is a value known to be a secret whatever its name says.
 	secret bool
+	// parts are the secret values of other variables the value is made of.
+	parts []string
+}
+
+// holdsSecret reports whether the value is a secret or still has one in
+// it, after references took the place of what they could.
+func (v *variable) holdsSecret() bool {
+	return v.secret || isSecretValue(v.value) || slices.ContainsFunc(v.parts, func(p string) bool { return strings.Contains(v.value, p) })
 }
 
 // unresolved reports whether the variable needs a value from the user.
@@ -64,8 +72,7 @@ func (c *converter) environment(s *svc) {
 			if l.bare {
 				s.vars[l.key] = c.fromShell(l.key)
 			} else {
-				_, uses, _ := c.hideSecrets([]string{l.raw})
-				s.vars[l.key] = &variable{value: l.value, raw: l.raw, missing: l.missing, secret: uses || c.dotenv[l.key] == l.value && c.isSecret(l.key, l.value)}
+				s.vars[l.key] = &variable{value: l.value, raw: l.raw, missing: l.missing, parts: c.secretParts(l.raw), secret: c.dotenv[l.key] == l.value && c.isSecret(l.key, l.value)}
 			}
 		}
 	}
@@ -76,9 +83,8 @@ func (c *converter) environment(s *svc) {
 			}
 			continue
 		}
-		v := &variable{raw: e.value.text}
+		v := &variable{raw: e.value.text, parts: c.secretParts(e.value.text)}
 		v.value, v.missing = interpolate(e.value.text, c.lookup)
-		_, v.secret, _ = c.hideSecrets([]string{e.value.text})
 		s.vars[e.key] = v
 	}
 	for _, key := range slices.Sorted(maps.Keys(s.vars)) {

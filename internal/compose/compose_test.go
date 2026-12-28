@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -231,6 +232,38 @@ func readDir(t *testing.T, dir string) map[string]string {
 // command, entrypoint, health check or build context is in neither the
 // project file, a warning nor a build, and that the command still reads
 // it: from a secret variable, through a shell.
+// A URL that becomes a reference to a template holds no secret any more,
+// and a login's name isn't one because its variable is called AUTH.
+func TestReferencesAreNoSecrets(t *testing.T) {
+	res, err := Convert(Input{
+		Compose: []byte(`services:
+  db:
+    image: postgres:16
+    environment: {POSTGRES_USER: '${DB_USER}', POSTGRES_PASSWORD: '${DB_PASSWORD}', POSTGRES_DB: app}
+  web:
+    image: acme/web
+    environment:
+      DATABASE_URL: postgres://${DB_USER}:${DB_PASSWORD}@db:5432/app?sslmode=disable
+      AUTH_DB__USER: ${DB_USER}
+      GREETING: hello ${DB_USER}
+`),
+		EnvFiles: map[string]string{".env": "DB_USER=shop\nDB_PASSWORD=hunter2hunter2\n"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := map[string]string{}
+	for _, s := range res.File.Environments[0].Services {
+		maps.Copy(values, s.Values)
+	}
+	want := map[string]string{"POSTGRES_USER": "shop", "DATABASE_URL": "${{db.DATABASE_URL}}?sslmode=disable", "GREETING": "hello shop"}
+	for k, v := range want {
+		if values[k] != v {
+			t.Errorf("%s = %q, want %q in the file (secrets: %+v)", k, values[k], v, res.Secrets)
+		}
+	}
+}
+
 func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
 	const secret = "hunter2hunter2"
 	for name, tc := range map[string]struct {
@@ -371,6 +404,38 @@ func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
 		"a number that is in a password": {
 			service: "command: [serve, --workers, '${FOUR}', 'redis://u:pass4word@cache']",
 			want:    `["serve","--workers","4","redis://u:pass4word@cache"]`,
+		},
+		"a flag at the end of the entrypoint's text": {
+			service:   "entrypoint: serve --token\n    command: ['${CF}']",
+			want:      `serve --token "${CF}"`,
+			variables: []string{"CF"},
+		},
+		"a quoted flag": {
+			service:   `command: 'serve "--token" "${CF}"'`,
+			want:      `serve --token "${CF}"`,
+			variables: []string{"CF"},
+		},
+		"set for one command": {
+			service:   "command: [sh, -c, 'API_TOKEN=${CF} exec serve']",
+			want:      `sh -c API_TOKEN="${CF}"' exec serve'`,
+			variables: []string{"CF"},
+		},
+		"a header": {
+			service:   "command: [curl, -H, 'Authorization: Bearer ${CF}', example.com]",
+			want:      `curl -H 'Authorization: Bearer '"${CF}" example.com`,
+			variables: []string{"CF"},
+		},
+		"a secret after the command": {
+			service: "command: serve && echo ${API_KEY}",
+			want:    `["serve"]`,
+		},
+		"a flag about a login": {
+			service: "command: [serve, --no-auth, '--port=${LISTEN}', --auth-user, '${FOUR}']",
+			want:    `["serve","--no-auth","--port=8080","--auth-user","4"]`,
+		},
+		"an @ in a URL's query": {
+			service: "command: [curl, 'http://localhost:${LISTEN}/?mail=a@example.com']",
+			want:    `["curl","http://localhost:8080/?mail=a@example.com"]`,
 		},
 		"no secret": {
 			service: "command: [serve, --port, '${LISTEN}']",

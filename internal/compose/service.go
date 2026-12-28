@@ -196,7 +196,7 @@ func (c *converter) build(s *svc) {
 	}
 	remote := strings.Contains(ctx, "://") || strings.HasPrefix(ctx, "git@")
 	if remote {
-		safe, _, _ := c.hideSecrets([]string{b.Context.text})
+		safe, _ := c.hideSecrets([]string{b.Context.text})
 		ctx = showHidden(safe[0])
 	}
 	dockerfile := "Dockerfile"
@@ -549,7 +549,7 @@ func (c *converter) healthcheck(s *svc) {
 		return shell, words
 	}
 	texts := append([]string{shell}, words...)
-	safe, _, _ := c.hideSecrets(texts)
+	safe, _ := c.hideSecrets(texts)
 	for i, t := range texts {
 		texts[i], _ = interpolate(t, c.lookup)
 		safe[i] = showHidden(safe[i])
@@ -693,12 +693,12 @@ func (c *converter) commandWords(s *svc, key string, cmd command) (words []strin
 		return nil, false
 	}
 	texts := cmd.texts()
-	words, secret, missing := c.hideSecrets(texts)
+	words, missing := c.hideSecrets(texts)
 	c.warnMissing(s, key, strings.Join(texts, " "), missing)
 	if !cmd.isList {
 		words = shellWords(words[0])
 	}
-	return words, secret
+	return words, holdHidden(words)
 }
 
 func (c *converter) commandLine(s *svc, key string, cmd command) string {
