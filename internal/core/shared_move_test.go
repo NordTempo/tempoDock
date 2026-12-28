@@ -441,6 +441,12 @@ func TestMoveOutlivesDock(t *testing.T) {
 			if during == "the switch" {
 				want, does = "shop:", append(does, "read only app", "writable app")
 			}
+			t.Cleanup(func() {
+				if t.Failed() {
+					moves, err := h.store.ListDatabaseMoves(h.ctx)
+					t.Logf("moves %+v, %v; logins %q, deleted %q", moves, err, h.engine.logins(h.id), h.engine.deleted())
+				}
+			})
 			eventually(t, during+" is undone", func() bool {
 				moves, err := h.store.ListDatabaseMoves(h.ctx)
 				return err == nil && len(moves) == 0 && h.engine.logins(h.id) == want
