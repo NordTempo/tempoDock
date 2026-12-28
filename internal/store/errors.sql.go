@@ -933,15 +933,17 @@ WHERE i.project_id = +?1
   AND (CAST(?2 AS TEXT) = '' OR e.name = CAST(?2 AS TEXT))
   AND (CAST(?3 AS INTEGER) = 0 OR (i.resolved_at IS NULL) = (CAST(?3 AS INTEGER) = 1))
   AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
+  AND i.environment_id NOT IN (SELECT value FROM json_each(CAST(?4 AS TEXT)))
 ORDER BY i.last_seen DESC
-LIMIT +?4
+LIMIT +?5
 `
 
 type ListProjectErrorIssuesParams struct {
-	ProjectID   int64
-	Environment string
-	State       int64
-	MaxRows     int64
+	ProjectID          int64
+	Environment        string
+	State              int64
+	HiddenEnvironments string
+	MaxRows            int64
 }
 
 type ListProjectErrorIssuesRow struct {
@@ -977,6 +979,7 @@ func (q *Queries) ListProjectErrorIssues(ctx context.Context, arg ListProjectErr
 		arg.ProjectID,
 		arg.Environment,
 		arg.State,
+		arg.HiddenEnvironments,
 		arg.MaxRows,
 	)
 	if err != nil {

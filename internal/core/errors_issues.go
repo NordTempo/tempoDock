@@ -107,6 +107,10 @@ func (c *Core) errorQuery(ctx context.Context, a Actor, f ErrorFilter) (erroriss
 
 func (c *Core) errorIssueRows(ctx context.Context, a Actor, f ErrorFilter, state, maxRows int64, reads func(project, env int64) bool) ([]errorissues.Row, error) {
 	const action = "reading errors"
+	hidden, err := c.hiddenEnvs(ctx, a, reads)
+	if err != nil {
+		return nil, err
+	}
 	switch {
 	case f.Service != "":
 		if f.Project == "" || f.Environment == "" {
@@ -131,12 +135,8 @@ func (c *Core) errorIssueRows(ctx context.Context, a Actor, f ErrorFilter, state
 		if a.EnvironmentID != 0 {
 			env = a.EnvironmentName
 		}
-		rows, err := c.store.ListProjectErrorIssues(ctx, store.ListProjectErrorIssuesParams{ProjectID: id, Environment: env, State: state, MaxRows: maxRows})
+		rows, err := c.store.ListProjectErrorIssues(ctx, store.ListProjectErrorIssuesParams{ProjectID: id, Environment: env, State: state, HiddenEnvironments: hidden, MaxRows: maxRows})
 		return convertRows(rows, func(r store.ListProjectErrorIssuesRow) errorissues.Row { return errorissues.Row(r) }), err
-	}
-	hidden, err := c.hiddenEnvs(ctx, a, reads)
-	if err != nil {
-		return nil, err
 	}
 	if state == errorStates["open"] {
 		return c.store.ListOrgOpenErrorIssues(ctx, store.ListOrgOpenErrorIssuesParams{OrgID: a.OrgID, Environment: f.Environment, HiddenEnvironments: hidden, MaxRows: maxRows})

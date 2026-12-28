@@ -332,4 +332,19 @@ func TestListsReachPastWhatAPersonCantSee(t *testing.T) {
 			t.Errorf("action %q: events = %+v, want theirs", action, evs)
 		}
 	}
+
+	// Also within one project, for someone who reads one environment of it.
+	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "staging"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateService(h.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.CreateServiceRequest{Name: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	issue(h.scope(ServiceRef{"shop", "staging", "web"}), "staging's", t0.Add(-time.Hour))
+	tester := grantedPerson(h, admin, "cy@example.com",
+		apitypes.GrantRequest{Role: "deploy:view", Project: "shop", Environment: "staging"}, apitypes.GrantRequest{Role: "logs:view", Project: "shop", Environment: "staging"})
+	list, err := h.c.ListErrors(h.ctx, tester, ErrorFilter{Project: "shop", Limit: 3})
+	if err != nil || len(list.Issues) != 1 || list.Issues[0].Title != "staging's" || list.Truncated {
+		t.Errorf("staging's reader: %+v, %v", list.Issues, err)
+	}
 }
