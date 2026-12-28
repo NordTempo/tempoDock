@@ -458,8 +458,8 @@ export function useRejectChangeset() {
 }
 
 /**
- * PUT /data/sensitive-columns (admin): replaces the list. The schema shows
- * the marks and pages mask by them, so both refetch.
+ * PUT /data/sensitive-columns (admin): marks and unmarks columns. The schema
+ * shows the marks and pages mask by them, so both refetch.
  */
 export function useSetSensitive() {
   const source = useDataSource();

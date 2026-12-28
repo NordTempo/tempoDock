@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -185,6 +186,8 @@ type fakeEngine struct {
 	rereads int
 	// onCommit runs during a Commit.
 	onCommit func()
+	// onSync runs during a SyncGrants, for the columns it is given.
+	onSync func([]apitypes.DataColumnRef)
 }
 
 func (e *fakeEngine) Setup(_ context.Context, _ data.Target, _, reader, _ data.Credentials) (data.ServerInfo, error) {
@@ -196,7 +199,10 @@ func (e *fakeEngine) Status(context.Context, data.Target) (data.ServerInfo, erro
 	return data.ServerInfo{Version: "17.2"}, nil
 }
 
-func (e *fakeEngine) SyncGrants(context.Context, data.Target, data.Credentials, []apitypes.DataColumnRef) (string, error) {
+func (e *fakeEngine) SyncGrants(_ context.Context, _ data.Target, _ data.Credentials, cols []apitypes.DataColumnRef) (string, error) {
+	if e.onSync != nil {
+		e.onSync(cols)
+	}
 	return "synced", nil
 }
 
@@ -526,4 +532,61 @@ func TestChangeSensitiveMarks(t *testing.T) {
 			t.Errorf("%+v went through", req)
 		}
 	}
+}
+
+// pathEngine marks paths inside a document, as MongoDB does.
+type pathEngine struct{ *fakeEngine }
+
+func (pathEngine) MasksItself() {}
+
+// The schema shows a field with a marked path under it as sensitive, so
+// unmarking the field unmarks the path.
+func TestUnmarkAFieldWithAMarkedPath(t *testing.T) {
+	p, h, eng := newTestPanel(t)
+	col := func(name string) apitypes.DataColumnRef {
+		return apitypes.DataColumnRef{Schema: "app", Table: "users", Column: name}
+	}
+	h.sensitive = []apitypes.DataColumnRef{col("profile.email"), col("profiles")}
+	tg := &target[string]{eng: pathEngine{eng}, db: testDB(adminPerm)}
+	if err := p.replaceSensitive(t.Context(), tg, apitypes.SetSensitiveColumnsRequest{Remove: []apitypes.DataColumnRef{col("profile")}}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(tg.sensitive, []apitypes.DataColumnRef{col("profiles")}) {
+		t.Errorf("left marked: %v", tg.sensitive)
+	}
+}
+
+// Two columns marked at the same moment are both kept from masked callers,
+// also when the first one's grants take longer to sync than the second's.
+func TestMarksAtOnceAreBothGranted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, _, eng := newTestPanel(t)
+		eng.tables = []apitypes.DataTable{{Schema: "public", Name: "customers", Columns: []apitypes.DataColumn{{Name: "email"}, {Name: "phone"}}}}
+		db := testDB(adminPerm)
+		if _, err := p.Setup(t.Context(), admin, db); err != nil {
+			t.Fatal(err)
+		}
+		var hidden []apitypes.DataColumnRef
+		took := 10 * time.Second
+		eng.onSync = func(cols []apitypes.DataColumnRef) {
+			d := took
+			took = time.Second
+			time.Sleep(d)
+			hidden = cols
+		}
+		var marks sync.WaitGroup
+		for _, name := range []string{"email", "phone"} {
+			marks.Go(func() {
+				req := apitypes.SetSensitiveColumnsRequest{Add: []apitypes.DataColumnRef{{Schema: "public", Table: "customers", Column: name}}}
+				if _, err := p.SetSensitiveColumns(t.Context(), admin, db, req); err != nil {
+					t.Error(err)
+				}
+			})
+			synctest.Wait()
+		}
+		marks.Wait()
+		if len(hidden) != 2 {
+			t.Errorf("the last grants hide %v, not both", hidden)
+		}
+	})
 }

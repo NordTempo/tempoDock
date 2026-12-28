@@ -37,6 +37,7 @@ type Panel[D any] struct {
 	deciding decisions
 	// marking is held while a list of sensitive columns is changed.
 	marking sync.Mutex
+	syncing syncs
 
 	flights flights
 }
@@ -278,9 +279,44 @@ func (p *Panel[D]) dataError(db *Database[D], err error) error {
 	return err
 }
 
+// syncs has a lock per database, held while its roles' grants are synced.
+type syncs struct {
+	mu sync.Mutex
+	m  map[int64]chan struct{}
+}
+
+func (s *syncs) hold(ctx context.Context, id int64) (release func(), err error) {
+	s.mu.Lock()
+	if s.m == nil {
+		s.m = map[int64]chan struct{}{}
+	}
+	if s.m[id] == nil {
+		s.m[id] = make(chan struct{}, 1)
+	}
+	lock := s.m[id]
+	s.mu.Unlock()
+	select {
+	case lock <- struct{}{}:
+		return func() { <-lock }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// syncGrants syncs the grants of tg's roles, unless current is the hash
+// they were synced for. Syncs of one database run one after another, each
+// for the columns marked by the time it runs, so the last one is right.
 func (p *Panel[D]) syncGrants(ctx context.Context, tg *target[D], current string) error {
 	if current != "" && current == tg.access.GrantsSyncedHash {
 		return nil
+	}
+	release, err := p.syncing.hold(ctx, tg.db.ID)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := p.loadSensitive(ctx, tg); err != nil {
+		return err
 	}
 	hash, err := tg.eng.SyncGrants(ctx, tg.t, tg.conn.Owner, tg.sensitive)
 	if err != nil {
@@ -756,10 +792,13 @@ func (p *Panel[D]) replaceSensitive(ctx context.Context, tg *target[D], req apit
 		if err := p.loadSensitive(ctx, tg); err != nil {
 			return err
 		}
-		listed := func(in []apitypes.DataColumnRef) func(apitypes.DataColumnRef) bool {
-			return func(c apitypes.DataColumnRef) bool { return slices.Contains(in, c) }
-		}
-		cols = slices.DeleteFunc(slices.Clone(tg.sensitive), listed(slices.Concat(req.Add, req.Remove)))
+		_, paths := tg.eng.(data.MasksItself)
+		cols = slices.DeleteFunc(slices.Clone(tg.sensitive), func(c apitypes.DataColumnRef) bool {
+			return slices.Contains(req.Add, c) || slices.ContainsFunc(req.Remove, func(r apitypes.DataColumnRef) bool {
+				// Unmarking a field also unmarks the paths under it.
+				return r == c || paths && r.Schema == c.Schema && r.Table == c.Table && strings.HasPrefix(c.Column, r.Column+".")
+			})
+		})
 		cols = append(cols, req.Add...)
 	}
 	if err := p.host.ReplaceSensitiveColumns(ctx, tg.db.ID, cols); err != nil {
