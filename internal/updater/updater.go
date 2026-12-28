@@ -94,6 +94,11 @@ const (
 
 const logTail = 16 << 10
 
+// rollbackTimeout bounds what puts dock back, which goes on when the
+// updater itself is stopped. dock-update.service's TimeoutStopSec leaves
+// time for it.
+const rollbackTimeout = 4 * time.Minute
+
 var errNoRequest = errors.New("no update request")
 
 // Run applies the pending request, if any, and writes its result. It
@@ -123,7 +128,7 @@ func Run(ctx context.Context, o Options) (res update.Result, ok bool, err error)
 	werr := update.WriteJSON(dir, update.ResultFile, res, func(f *os.File) error { return f.Chown(owner.uid, owner.gid) })
 	_ = update.RemoveIfExists(dir, update.ApplyingFile)
 	if werr == nil && !o.Node {
-		o.System.Notify(ctx)
+		o.System.Notify(context.WithoutCancel(ctx))
 	}
 	return res, true, werr
 }
@@ -199,7 +204,9 @@ func (r *run) apply(ctx context.Context) update.Result {
 		}
 		r.say("stop dock")
 		if err := r.o.System.Stop(ctx, unit); err != nil {
-			_ = r.o.System.Start(ctx, unit)
+			back, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+			defer cancel()
+			_ = r.o.System.Start(back, unit)
 			return finish(update.Failed, fmt.Errorf("stop dock: %w; nothing was changed", err))
 		}
 	}
@@ -224,7 +231,9 @@ func (r *run) apply(ctx context.Context) update.Result {
 		return finish(update.Succeeded, nil)
 	}
 	r.say("%v; rolling back to %s", err, r.o.Current)
-	if rerr := r.rollback(ctx, unit); rerr != nil {
+	back, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+	defer cancel()
+	if rerr := r.rollback(back, unit); rerr != nil {
 		return finish(update.Failed, fmt.Errorf("%w; the rollback failed too: %w. Restore by hand: the previous binary and units are in %s, the backup is %s", err, rerr, r.prev, r.backup))
 	}
 	return finish(update.RolledBack, err)

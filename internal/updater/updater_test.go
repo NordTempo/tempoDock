@@ -13,7 +13,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -31,13 +33,31 @@ type fakeSystem struct {
 	unhealthy string
 	// caddy is the DOCK_CADDY install.sh got.
 	caddy string
+	// stopUpdater stops the updater during the step stopAt: "stop" or
+	// "install".
+	stopUpdater context.CancelFunc
+	stopAt      string
 }
 
 func (f *fakeSystem) call(c string) { f.calls = append(f.calls, c) }
 
-func (f *fakeSystem) Stop(_ context.Context, unit string) error  { f.call("stop " + unit); return nil }
-func (f *fakeSystem) Start(_ context.Context, unit string) error { f.call("start " + unit); return nil }
-func (f *fakeSystem) DaemonReload(context.Context) error         { f.call("daemon-reload"); return nil }
+// did records a call, which like systemctl does nothing once ctx ended.
+func (f *fakeSystem) did(ctx context.Context, c string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.call(c)
+	return nil
+}
+
+func (f *fakeSystem) Stop(ctx context.Context, unit string) error {
+	if f.stopUpdater != nil && f.stopAt == "stop" {
+		f.stopUpdater()
+	}
+	return f.did(ctx, "stop "+unit)
+}
+func (f *fakeSystem) Start(ctx context.Context, unit string) error { return f.did(ctx, "start "+unit) }
+func (f *fakeSystem) DaemonReload(ctx context.Context) error       { return f.did(ctx, "daemon-reload") }
 
 // BinaryVersion reads the fake binary: "dock <version>".
 func (f *fakeSystem) BinaryVersion(_ context.Context, bin string) (string, error) {
@@ -45,7 +65,7 @@ func (f *fakeSystem) BinaryVersion(_ context.Context, bin string) (string, error
 	return strings.TrimPrefix(string(b), "dock "), err
 }
 
-func (f *fakeSystem) Install(_ context.Context, script, bin, caddy string, log io.Writer) error {
+func (f *fakeSystem) Install(ctx context.Context, script, bin, caddy string, log io.Writer) error {
 	f.call("install")
 	f.caddy = caddy
 	if _, err := os.Stat(script); err != nil {
@@ -62,7 +82,10 @@ func (f *fakeSystem) Install(_ context.Context, script, bin, caddy string, log i
 	if err := os.WriteFile(filepath.Join(f.o.UnitDir, "dock.service"), []byte("new unit"), 0o644); err != nil {
 		return err
 	}
-	return f.install
+	if f.stopUpdater != nil && f.stopAt == "install" {
+		f.stopUpdater()
+	}
+	return errors.Join(f.install, ctx.Err())
 }
 
 func (f *fakeSystem) Healthy(_ context.Context, v string, _ time.Time) error {
@@ -79,12 +102,11 @@ func (f *fakeSystem) Backup(_ context.Context, path string) error {
 	return os.WriteFile(path, []byte("backup"), 0o600)
 }
 
-func (f *fakeSystem) RestoreDB(_ context.Context, path string) error {
-	f.call("restore-db " + filepath.Base(path))
-	return nil
+func (f *fakeSystem) RestoreDB(ctx context.Context, path string) error {
+	return f.did(ctx, "restore-db "+filepath.Base(path))
 }
 
-func (f *fakeSystem) Notify(context.Context) { f.call("notify") }
+func (f *fakeSystem) Notify(ctx context.Context) { _ = f.did(ctx, "notify") }
 
 // setup installs dock v1.0.0 in a temporary root and stages v1.1.0 with a
 // request for it. It returns the options and the fake system.
@@ -290,6 +312,78 @@ func TestRunRollsBack(t *testing.T) {
 				t.Errorf("calls %s", calls)
 			}
 		})
+	}
+}
+
+// An updater that is stopped (its unit's limit, a reboot) leaves dock as it
+// was: running, on the old version, with its database.
+func TestRunStoppedPutsDockBack(t *testing.T) {
+	for at, want := range map[string]struct {
+		status update.Status
+		calls  string
+	}{
+		"stop":    {update.Failed, "backup,start dock.service,notify"},
+		"install": {update.RolledBack, "daemon-reload,restore-db backup,start dock.service,healthy v1.0.0,notify"},
+	} {
+		t.Run(at, func(t *testing.T) {
+			o, f := setup(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			f.stopUpdater, f.stopAt = cancel, at
+			res, _, err := Run(ctx, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Status != want.status {
+				t.Errorf("result %+v, want %s", res, want.status)
+			}
+			if b, _ := os.ReadFile(o.BinPath); string(b) != "dock v1.0.0" {
+				t.Errorf("binary %q", b)
+			}
+			calls := strings.ReplaceAll(strings.Join(f.calls, ","), filepath.Base(res.Backup), "backup")
+			if !strings.HasSuffix(calls, want.calls) {
+				t.Errorf("calls %s, want them to end %s", calls, want.calls)
+			}
+		})
+	}
+}
+
+// At its limit install.sh ends with what it started: a download that hangs
+// neither holds up the rollback nor runs on beside it.
+func TestInstallEndsWithItsChildren(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "install.sh")
+	write(t, script, "sleep 60 &\necho $! > "+dir+"/child\nwait\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var log bytes.Buffer
+	done := make(chan error, 1)
+	go func() { done <- Host{}.Install(ctx, script, "", "", &log) }()
+	var child int
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		b, _ := os.ReadFile(filepath.Join(dir, "child"))
+		if n, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+			child = n
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("install.sh didn't start its child")
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a stopped install.sh succeeded")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("install.sh's child holds it up")
+	}
+	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(child, 0) == nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			_ = syscall.Kill(child, syscall.SIGKILL)
+			t.Fatal("install.sh's child runs on")
+		}
 	}
 }
 

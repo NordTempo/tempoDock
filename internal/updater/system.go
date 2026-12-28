@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/config"
@@ -66,7 +67,8 @@ func (h Host) BinaryVersion(ctx context.Context, bin string) (string, error) {
 }
 
 // Install runs install.sh as an upgrade: DOCK_BINARY and nothing else,
-// so it keeps config.toml and the server's role as they are.
+// so it keeps config.toml and the server's role as they are. At its limit
+// the script ends with everything it started.
 func (h Host) Install(ctx context.Context, script, bin, caddy string, log io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
@@ -77,6 +79,9 @@ func (h Host) Install(ctx context.Context, script, bin, caddy string, log io.Wri
 		cmd.Env = append(cmd.Env, "DOCK_CADDY="+caddy)
 	}
 	cmd.Stdout, cmd.Stderr = log, log
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 10 * time.Second
 	return cmd.Run()
 }
 
