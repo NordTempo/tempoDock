@@ -730,19 +730,27 @@ func (q *Queries) MoveServiceVulnIgnores(ctx context.Context, arg MoveServiceVul
 }
 
 const moveSnapshots = `-- name: MoveSnapshots :exec
-UPDATE volume_snapshots SET server_id = +?1 WHERE id IN (/*SLICE:ids*/?)
+UPDATE volume_snapshots SET server_id = +?1
+WHERE server_id = +?2 AND service_id IN (
+    SELECT id FROM services WHERE environment_id = +?3
+) AND volume_snapshots.id IN (/*SLICE:ids*/?)
 `
 
 type MoveSnapshotsParams struct {
-	ToServerID int64
-	Ids        []int64
+	ToServerID    int64
+	FromServerID  int64
+	EnvironmentID int64
+	Ids           []int64
 }
 
-// Points the snapshots a move copied at the server it copied them to.
+// Points an environment's snapshots with these IDs, on one server, at
+// the server that has their files.
 func (q *Queries) MoveSnapshots(ctx context.Context, arg MoveSnapshotsParams) error {
 	query := moveSnapshots
 	var queryParams []interface{}
 	queryParams = append(queryParams, arg.ToServerID)
+	queryParams = append(queryParams, arg.FromServerID)
+	queryParams = append(queryParams, arg.EnvironmentID)
 	if len(arg.Ids) > 0 {
 		for _, v := range arg.Ids {
 			queryParams = append(queryParams, v)

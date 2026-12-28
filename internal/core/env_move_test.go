@@ -254,7 +254,8 @@ func TestMoveEnvironment(t *testing.T) {
 
 // An archived service doesn't move, but its snapshots do: they are what is
 // left to restore it from, and the move deletes the files it left.
-// One whose files are gone stays behind, and the move goes on.
+// One whose files are gone stays behind, as does one whose files the new
+// server turns out not to have, and the move goes on.
 func TestMoveCopiesAnArchivedServicesSnapshots(t *testing.T) {
 	t.Parallel()
 	p, lab, _, _, _ := movePool(t)
@@ -268,7 +269,7 @@ func TestMoveCopiesAnArchivedServicesSnapshots(t *testing.T) {
 	if snap.Status != apitypes.SnapshotReady {
 		t.Fatalf("snapshot = %+v", snap)
 	}
-	lost := p.snapshot(old)
+	lost, cut := p.snapshot(old), p.snapshot(old)
 	if _, err := p.c.ArchiveService(p.ctx, testSystem, old); err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +277,7 @@ func TestMoveCopiesAnArchivedServicesSnapshots(t *testing.T) {
 	id := strconv.FormatInt(snap.ID, 10)
 	var mu sync.Mutex
 	var done []string
-	record := func(what string, match func(node.JobSpec) bool) func(node.JobSpec) (node.JobResult, error) {
+	record := func(what string, match func(node.JobSpec) bool, gone ...int64) func(node.JobSpec) (node.JobResult, error) {
 		return func(spec node.JobSpec) (node.JobResult, error) {
 			if match(spec) {
 				mu.Lock()
@@ -287,20 +288,27 @@ func TestMoveCopiesAnArchivedServicesSnapshots(t *testing.T) {
 			case moveSizeScript:
 				return node.JobResult{Output: "dock-move: kib 4\n"}, nil
 			case snapshotGoneScript:
-				return node.JobResult{Output: fmt.Sprintf("dock-snapshot: gone %d\n", lost.ID)}, nil
+				var out strings.Builder
+				for _, id := range gone {
+					fmt.Fprintf(&out, "dock-snapshot: gone %d\n", id)
+				}
+				return node.JobResult{Output: out.String()}, nil
 			}
 			return node.JobResult{}, fake.ErrDefault
 		}
 	}
-	p.rt.OnJob(record("copied", func(s node.JobSpec) bool { return strings.HasSuffix(s.Script, " recv "+syncVolRoot+"/"+id) }))
+	p.rt.OnJob(record("copied", func(s node.JobSpec) bool { return strings.HasSuffix(s.Script, " recv "+syncVolRoot+"/"+id) }, cut.ID))
 	lab.OnJob(record("deleted", func(s node.JobSpec) bool {
-		return s.Script == snapshotDeleteScript && slices.Contains(strings.Fields(s.Env["SNAPSHOTS"]), id)
-	}))
+		if s.Script == snapshotDeleteScript && s.Env["SNAPSHOTS"] != id {
+			t.Errorf("deleted the files of snapshots %s, want only %s", s.Env["SNAPSHOTS"], id)
+		}
+		return s.Script == snapshotDeleteScript
+	}, lost.ID))
 	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
 		t.Fatal(err)
 	}
 	m := p.waitMove(staging)
-	if m.Status != apitypes.MoveSucceeded || !strings.Contains(strings.Join(m.Notes, "\n"), fmt.Sprintf("snapshots %d stay on homelab", lost.ID)) {
+	if m.Status != apitypes.MoveSucceeded || !strings.Contains(strings.Join(m.Notes, "\n"), fmt.Sprintf("snapshots %d %d stay on homelab", lost.ID, cut.ID)) {
 		t.Fatalf("move = %+v", m)
 	}
 	mu.Lock()

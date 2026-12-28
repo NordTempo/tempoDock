@@ -135,8 +135,12 @@ WHERE services.environment_id = +sqlc.arg(environment_id) AND volume_snapshots.s
 ORDER BY volume_snapshots.id;
 
 -- name: MoveSnapshots :exec
--- Points the snapshots a move copied at the server it copied them to.
-UPDATE volume_snapshots SET server_id = +sqlc.arg(to_server_id) WHERE id IN (sqlc.slice(ids));
+-- Points an environment's snapshots with these IDs, on one server, at
+-- the server that has their files.
+UPDATE volume_snapshots SET server_id = +sqlc.arg(to_server_id)
+WHERE server_id = +sqlc.arg(from_server_id) AND service_id IN (
+    SELECT id FROM services WHERE environment_id = +sqlc.arg(environment_id)
+) AND volume_snapshots.id IN (sqlc.slice(ids));
 
 -- name: ListWhoOnlySees :many
 -- The people, groups and tokens with access to an environment through a

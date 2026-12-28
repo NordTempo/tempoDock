@@ -1284,7 +1284,7 @@ func switchPart(ctx context.Context, q *store.Queries, p movePart, holdPorts map
 		}
 	}
 	if len(p.snapshots) > 0 {
-		if err := q.MoveSnapshots(ctx, store.MoveSnapshotsParams{ToServerID: m.ToServerID, Ids: p.snapshots}); err != nil {
+		if err := q.MoveSnapshots(ctx, store.MoveSnapshotsParams{ToServerID: m.ToServerID, Ids: p.snapshots, FromServerID: m.FromServerID, EnvironmentID: es.env.ID}); err != nil {
 			return nil, err
 		}
 	}
@@ -1344,21 +1344,19 @@ func (c *Core) cleanupMove(ctx context.Context, es envScope, m store.Environment
 		notes = append(notes, fmt.Sprintf("the old volumes stay on %s as a last copy; once the moved environment checks out, remove them there with `docker volume rm %s`", from.Name, strings.Join(old, " ")))
 	}
 
-	if snaps, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: to.ID}); err != nil {
+	moved, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: to.ID})
+	if err != nil {
 		return err
-	} else if len(snaps) > 0 {
-		if _, err := c.runSnapshotJob(ctx, from.ID, src, node.JobSpec{
-			Name:   fmt.Sprintf("dock_snapshot_delete_%d", now().UnixNano()),
-			Labels: node.Labels{ControlPlane: c.install}, Script: snapshotDeleteScript,
-			Env: map[string]string{"SNAPSHOTS": snapshotIDs(snaps)},
-		}); err != nil {
-			notes = append(notes, fmt.Sprintf("the old copies of %d snapshots on %s couldn't be removed (%v); they take disk there until the server goes", len(snaps), from.Name, err))
+	}
+	if len(moved) > 0 {
+		if err := c.dropMovedSnapshots(ctx, es, m, src, moved); err != nil {
+			notes = append(notes, fmt.Sprintf("the old copies of %d snapshots on %s couldn't be removed (%v); they take disk there until the server goes", len(moved), from.Name, err))
 		}
 	}
 	if left, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: from.ID}); err != nil {
 		return err
 	} else if len(left) > 0 {
-		notes = append(notes, fmt.Sprintf("snapshots %s stay on %s: their files were gone, or they were taken during the move", snapshotIDs(left), from.Name))
+		notes = append(notes, fmt.Sprintf("snapshots %s stay on %s: the move had no files of them to copy, or they came too late for it", snapshotIDs(left), from.Name))
 	}
 	c.releaseMoving(m.ID)
 	if err := c.store.FinishEnvironmentMove(ctx, store.FinishEnvironmentMoveParams{
