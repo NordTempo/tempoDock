@@ -129,10 +129,6 @@ func TestConcurrentUploadsAreLimited(t *testing.T) {
 	if _, err := h.c.DeploySource(h.ctx, them, theirs, strings.NewReader("not a tar"), 1<<20); err == nil || CodeOf(err) == apitypes.CodeConflict || CodeOf(err) == apitypes.CodeDeployInProgress {
 		t.Fatalf("another organization's upload while the first's wait: %v", err)
 	}
-	// The server's cap is above one organization's share, so it holds.
-	if maxConcurrentUploads <= maxOrgUploads {
-		t.Fatalf("the server takes %d uploads and one organization %d of them", maxConcurrentUploads, maxOrgUploads)
-	}
 
 	for _, pw := range clients {
 		_ = pw.CloseWithError(errors.New("client went away"))

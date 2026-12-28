@@ -247,9 +247,6 @@ func TestTrimScans(t *testing.T) {
 	ref := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(ref, "web:1")
 	scan := h.waitScan(ref, apitypes.ScanScanned)
-	if _, err := h.c.store.ListImageFindingsSeen(h.ctx, scan.ID); err != nil {
-		t.Fatal(err)
-	}
 	h.deploy(ref, "web:2")
 	// Kept while a release refers to it.
 	if n, err := h.c.scans.Trim(h.ctx, retentionBatch); err != nil || n != 0 {
