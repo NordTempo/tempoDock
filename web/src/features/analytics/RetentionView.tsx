@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { ErrorBlock } from "../../ui/ErrorBlock";
-import { Panel } from "../../ui/kit";
 import { type Filter, type StatsRange, siteRetentionQuery } from "./data";
 import { count } from "./parts";
 import { bounds } from "./ranges";
@@ -82,7 +81,7 @@ export function RetentionView({
     <div className="flex flex-col gap-3">
       {data.notice && <p className="text-xs text-mut">{data.notice}</p>}
       {controls}
-      <Panel className="overflow-x-auto">
+      <div className="panel overflow-x-auto" data-wide>
         <table className="tabular-nums">
           <thead>
             <tr>
@@ -134,7 +133,7 @@ export function RetentionView({
             )}
           </tbody>
         </table>
-      </Panel>
+      </div>
       <p className="text-xs text-mut">
         Share of each {word.toLowerCase()}'s new visitors seen again later.
         People count from when Remember visitors was turned on.
