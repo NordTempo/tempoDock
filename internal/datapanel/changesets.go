@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -54,6 +55,12 @@ func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChange
 	if tg.db.Perm.Sensitive == apitypes.SensitiveVisible {
 		return out
 	}
+	if len(tg.sensitive) > 0 {
+		out.Conflicts = slices.Clone(out.Conflicts)
+		for i := range out.Conflicts {
+			out.Conflicts[i].Message = duplicateEntry.ReplaceAllString(out.Conflicts[i].Message, "$1$2")
+		}
+	}
 	if changes, conflicts, touched := maskChanges(out.Changes, out.Conflicts, tg.sensitive, marksArePaths(tg.db.Engine)); touched {
 		out.Changes, out.Conflicts, out.SQL = changes, conflicts, p.redact(tg.db.Engine, out.SQL)
 		if _, ok := tg.eng.(data.MasksItself); ok {
@@ -66,6 +73,10 @@ func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChange
 	}
 	return out
 }
+
+// duplicateEntry matches what MySQL and MariaDB say of a key that is there
+// already. The value they quote can hold a sensitive column's.
+var duplicateEntry = regexp.MustCompile(`(?s)^(Duplicate entry) '.*'( for key )`)
 
 func maskKeyChanges(changes []apitypes.DataKeyChange, conflicts []apitypes.DataConflict, patterns []string) ([]apitypes.DataKeyChange, []apitypes.DataConflict, bool) {
 	touched := false

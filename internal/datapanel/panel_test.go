@@ -429,7 +429,22 @@ func TestChangesetMasked(t *testing.T) {
 	if out := p.changesetFor(lite, only); len(out.Changes[0].Old) != 1 || len(out.Conflicts[0].Current) != 1 || out.SQL != redactedText {
 		t.Fatalf("a compared column on libSQL: %+v %+v %s", out.Changes[0], out.Conflicts, out.SQL)
 	}
+	// A key over two columns quotes the one the change didn't name.
+	dup := cs
+	dup.Conflicts = []apitypes.DataConflict{{Reason: apitypes.ConflictFailed, Message: "Duplicate entry '7-it's' for key 'b@x.io' for key 'customers.tenant_email'"}}
+	said := func(why, want string) {
+		t.Helper()
+		if got := p.changesetFor(tg, dup).Conflicts[0].Message; got != want {
+			t.Errorf("%s: %q, want %q", why, got, want)
+		}
+	}
+	said("masked", "Duplicate entry for key 'customers.tenant_email'")
+	marks := tg.sensitive
+	tg.sensitive = nil
+	said("without sensitive columns", dup.Conflicts[0].Message)
+	tg.sensitive = marks
 	tg.db.Perm.Sensitive = visible
+	said("visible", dup.Conflicts[0].Message)
 	if out := p.changesetFor(tg, cs); out.SQL != cs.SQL || *out.Changes[0].New["email"] != "new@x.io" {
 		t.Fatalf("visible: %+v", out)
 	}
