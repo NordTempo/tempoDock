@@ -102,6 +102,7 @@ import (
 	bkclient "github.com/moby/buildkit/client"
 	"github.com/moby/buildkit/exporter/containerimage/exptypes"
 	gateway "github.com/moby/buildkit/frontend/gateway/client"
+	gatewaypb "github.com/moby/buildkit/frontend/gateway/pb"
 	"github.com/moby/buildkit/session"
 	"github.com/moby/buildkit/session/secrets/secretsprovider"
 	"github.com/moby/buildkit/util/grpcerrors"
@@ -260,11 +261,18 @@ func releaseMemory() {
 	debug.FreeOSMemory()
 }
 
+// exitKilled is the exit code of a step ended by SIGKILL, which is what the
+// kernel sends when memory runs out. BuildKit can miss the reason.
+const exitKilled = 128 + 9
+
 func (b *Builder) explain(ctx context.Context, err error, started time.Time) error {
 	hint := fmt.Sprintf("the builder is capped at %d MB, shared by the builds it runs at once; raise its memory "+
 		"(`dock builder update <server> --memory`), build fewer at once, or build this app in CI and deploy the image", b.capsNow().memoryMB)
 	if grpcerrors.Code(err) == codes.ResourceExhausted {
 		return fmt.Errorf("build ran out of memory (%s): %w", hint, err)
+	}
+	if step, ok := errors.AsType[*gatewaypb.ExitError](err); ok && step.ExitCode == exitKilled {
+		return fmt.Errorf("a build step was killed, most likely out of memory (%s): %w", hint, err)
 	}
 	if b.restartedSince(ctx, started) || grpcerrors.Code(err) == codes.Unavailable && b.diedSince(ctx, started) {
 		return fmt.Errorf("BuildKit restarted during the build, most likely out of memory (%s): %w", hint, err)
