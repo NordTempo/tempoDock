@@ -28,7 +28,7 @@ func (s *Service) firstBase(ctx context.Context, serviceID int64) {
 		return
 	}
 	svc, err := s.d.Host.Service(ctx, serviceID)
-	if err != nil {
+	if err != nil || svc.Svc.StoppedAt != nil {
 		return
 	}
 	row, err := s.d.Store.GetPITR(ctx, svc.Svc.ID)

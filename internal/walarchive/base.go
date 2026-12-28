@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -87,7 +88,7 @@ func RunBase(ctx context.Context, pgdata string, w io.Writer) (Base, error) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s, err := startSession(ctx)
+	s, err := connect(ctx, readyTimeout)
 	if err != nil {
 		return Base{}, err
 	}
@@ -147,6 +148,13 @@ func RunBase(ctx context.Context, pgdata string, w io.Writer) (Base, error) {
 	return b, tw.Close()
 }
 
+// readyTimeout is how long a base backup waits for a database that is
+// starting: one restored from a snapshot recovers as after a power cut.
+const readyTimeout = 5 * time.Minute
+
+// startingUp matches psql's errors for a server that is on its way up.
+var startingUp = regexp.MustCompile(`(?i)the database system is (starting up|not yet accepting|in recovery)|connection refused|no such file or directory`)
+
 type session struct {
 	cmd    *exec.Cmd
 	in     io.WriteCloser
@@ -155,6 +163,28 @@ type session struct {
 }
 
 const endMark = "DOCK-END"
+
+// connect opens a session once the database takes connections, waiting up
+// to wait for one that is starting.
+func connect(ctx context.Context, wait time.Duration) (*session, error) {
+	for deadline := time.Now().Add(wait); ; {
+		s, err := startSession(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if _, err = s.query("SELECT 1;"); err == nil {
+			return s, nil
+		}
+		if !startingUp.MatchString(err.Error()) || time.Now().After(deadline) {
+			return nil, fmt.Errorf("connect to the database: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
 
 func startSession(ctx context.Context) (*session, error) {
 	cmd := exec.CommandContext(ctx, "psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1")

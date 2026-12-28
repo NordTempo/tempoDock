@@ -850,6 +850,50 @@ func TestSnapshotRestoreStartsANewArchive(t *testing.T) {
 	})
 }
 
+// Restoring a database that is stopped takes no base backup, which would
+// fail, until it is started.
+func TestSnapshotRestoreOfAStoppedDatabaseWaitsWithItsBase(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	h.offBoxBackups()
+	ss, err := h.c.loadService(h.ctx, 1, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bases := h.watchBases(ss)
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(true, 7)); err != nil {
+		t.Fatal(err)
+	}
+	if rel := h.wait(db, 2); rel.Status != apitypes.ReleaseActive {
+		t.Fatalf("release 2: %s (%s)", rel.Status, rel.Error)
+	}
+	h.until("the first base backup", func() bool { return bases.taken() == 1 })
+	snap := h.snapshot(db)
+	if _, err := h.c.StopService(h.ctx, testSystem, db); err != nil {
+		t.Fatal(err)
+	}
+	res := h.restoreSnapshot(db, snap.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
+	if r := h.waitRestore(db, res.Restore.ID); r.Status != apitypes.BackupSucceeded {
+		t.Fatalf("restore: %+v", r)
+	}
+	h.c.pitr.Active(h.ctx, ss.public(), false, true)
+	h.untilNoFirstBase(ss)
+	b, err := h.c.ServiceBackups(h.ctx, testSystem, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range b.Runs {
+		if r.Kind == apitypes.BackupPITR && r.Status != apitypes.BackupSucceeded {
+			t.Errorf("a base backup of the stopped database: %+v", r)
+		}
+	}
+	if _, err := h.c.StartService(h.ctx, testSystem, db); err != nil {
+		t.Fatal(err)
+	}
+	h.until("the new archive's base backup", func() bool { return bases.taken() == 2 })
+}
+
 // TestPITRWindowBeforeTheNewArchivesBase: after the archive started over
 // (off and on here), until the base backup that opens the new one
 // succeeded, the window is the old archive's range alone, whatever the

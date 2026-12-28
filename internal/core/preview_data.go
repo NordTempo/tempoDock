@@ -486,6 +486,7 @@ func (pc *previewCopy) deploy(ctx context.Context, refresh bool) error {
 		if err != nil {
 			return err
 		}
+		c.pitr.Renew(ctx, to.public())
 		if err := c.restartRelease(ctx, to, active); err != nil {
 			return fmt.Errorf("start release %d again: %w", active.Number, c.nodeErr(to.env.ServerID, err))
 		}
@@ -671,6 +672,7 @@ func (c *Core) emptyPreviewDB(ctx context.Context, ss svcScope) (up bool, err er
 	if err := c.wipeVolumes(ctx, ss); err != nil {
 		return false, err
 	}
+	c.pitr.Renew(ctx, ss.public())
 	return true, c.restartRelease(ctx, ss, active)
 }
 

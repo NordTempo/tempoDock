@@ -219,6 +219,29 @@ func TestStalledArchiveIsUnhealthy(t *testing.T) {
 	}
 }
 
+// A base backup waits for a database that is starting, and for nothing else.
+func TestConnectWaitsForAStartingDatabase(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	psql := func(script string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(bin, "psql"), []byte("#!/bin/sh\n"+script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answer := "read -r q; read -r e; echo 1; echo " + endMark + "\ncat >/dev/null\n"
+	psql("if [ ! -e " + bin + "/up ]; then touch " + bin + "/up; echo 'FATAL:  the database system is starting up' >&2; exit 2; fi\n" + answer)
+	s, err := connect(t.Context(), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.close()
+	psql("echo 'FATAL:  password authentication failed' >&2; exit 2\n")
+	if _, err := connect(t.Context(), time.Minute); err == nil || !strings.Contains(err.Error(), "password authentication failed") {
+		t.Fatalf("a refused login: %v", err)
+	}
+}
+
 func TestTreeRoundTrip(t *testing.T) {
 	src := t.TempDir()
 	for name, body := range map[string]string{
