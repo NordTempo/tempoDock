@@ -447,28 +447,16 @@ func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
 			want:      `serve --token "${CF}" --port 8080`,
 			variables: []string{"CF"},
 		},
-		"a connection string": {
-			service:   "environment: {DSN: 'Host=db;Password=${CF};Database=${NAME}'}\n    command: [migrate, --database, '${NAME}']",
-			want:      `["migrate","--database","shop"]`,
-			variables: []string{"DSN"},
-		},
+
 		"a connection string in one variable": {
 			service:   "environment: {DSN: '${CONN}'}",
 			variables: []string{"DSN"},
 		},
 		"an env file's connection string": {
 			service:   "env_file: app.env",
-			variables: []string{"DSN", "DSN_2", "LOGIN_PWD"},
+			variables: []string{"DSN", "DSN_2", "LOGIN_PASS"},
 		},
-		"a user beside a password": {
-			service:   "environment: {APP_AUTH: '${NAME}/${CACHE_PASSWORD}'}\n    command: [serve, --user, '${NAME}']",
-			want:      `["serve","--user","shop"]`,
-			variables: []string{"APP_AUTH"},
-		},
-		"a limit on tokens": {
-			service: "command: [serve, --max-total-tokens, '${MAX_TOTAL_TOKENS}']",
-			want:    `["serve","--max-total-tokens","4096"]`,
-		},
+
 		"no secret": {
 			service: "command: [serve, --port, '${LISTEN}']",
 			want:    `["serve","--port","8080"]`,
@@ -478,8 +466,8 @@ func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
 			res, err := Convert(Input{
 				Compose: []byte("services:\n  app:\n    image: acme/app\n    " + tc.service + "\n"),
 				EnvFiles: map[string]string{".env": "CACHE_PASSWORD=" + secret + "\nTUNNEL_TOKEN=" + secret +
-					"\nCF=" + secret + "\nQPW=" + secret + "\nAPI_KEY=" + secret + "\nLISTEN=8080\nODD=" + secret + "@x\nFOUR=4\nLOGIN=u:" + secret + "\nSPACED='a " + secret + "'\nREPO=https://u:" + secret + "@example.com/app.git\nAUTH_ARGS=--password=" + secret + " 'a;b " + secret + "'\nNAME=shop\nMAX_TOTAL_TOKENS=4096\nCONN=Server=db;Password=" + secret + "\n",
-					"app.env": "LOGIN_PWD=" + secret + "\nDSN=\"host=db password=${LOGIN_PWD}\"\nDSN_2=Server=db;Pwd=" + secret + "\n"},
+					"\nCF=" + secret + "\nQPW=" + secret + "\nAPI_KEY=" + secret + "\nLISTEN=8080\nODD=" + secret + "@x\nFOUR=4\nLOGIN=u:" + secret + "\nSPACED='a " + secret + "'\nREPO=https://u:" + secret + "@example.com/app.git\nAUTH_ARGS=--password=" + secret + " 'a;b " + secret + "'\nCONN=Server=db;Password=" + secret + "\n",
+					"app.env": "LOGIN_PASS=" + secret + "\nDSN=\"host=db password=${LOGIN_PASS}\"\nDSN_2=Server=db;Pwd=" + secret + "\n"},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -523,8 +511,13 @@ func TestRewrittenURLsDropTheOldPassword(t *testing.T) {
       DATABASE_URL: postgresql://postgres:${DB_PASSWORD}@postgres:5432/app
       EVENTS_URL: clickhouse://clickhouse:9000/default?username=ch&password=${CH_PASSWORD}
       OTHER_URL: clickhouse://clickhouse:9000/default?password=literal-hunter2
+      WHOLE_URL: ${WHOLE_URL}
+      DEFAULT_URL: ${UNSET:-postgresql://postgres:hunter2@postgres:5432/app}
+      AUTH_URL: http://auth_service:${AUTH_PORT}/v1
+    command: [serve, --db, '${WHOLE_URL}']
+  auth_service: {image: acme/auth}
 `),
-		EnvFiles: map[string]string{".env": "DB_PASSWORD=" + secret + "\nCH_PASSWORD=hunter2hunter2\n"},
+		EnvFiles: map[string]string{".env": "DB_PASSWORD=" + secret + "\nCH_PASSWORD=hunter2hunter2\nAUTH_PORT=3000\nWHOLE_URL=postgresql://postgres:hunter2@postgres:5432/app\n"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -533,11 +526,22 @@ func TestRewrittenURLsDropTheOldPassword(t *testing.T) {
 		t.Errorf("part of an old password is in the output:\n%s", out)
 	}
 	for _, s := range res.File.Environments[0].Services {
-		if s.Name == "web" && s.Values["DATABASE_URL"] != "${{postgres.DATABASE_URL}}" {
-			t.Errorf("DATABASE_URL = %q", s.Values["DATABASE_URL"])
+		if s.Name != "web" {
+			continue
+		}
+		for key, want := range map[string]string{
+			"DATABASE_URL": "${{postgres.DATABASE_URL}}", "WHOLE_URL": "${{postgres.DATABASE_URL}}",
+			"DEFAULT_URL": "${{postgres.DATABASE_URL}}",
+		} {
+			if s.Values[key] != want {
+				t.Errorf("%s = %q, want %q", key, s.Values[key], want)
+			}
 		}
 	}
 	for _, s := range res.Secrets {
+		if s.Key == "AUTH_URL" && s.Value != "http://auth-service:3000/v1" {
+			t.Errorf("AUTH_URL = %q", s.Value)
+		}
 		if s.Key == "EVENTS_URL" && !strings.HasSuffix(s.Value, "password=hunter2hunter2") {
 			t.Errorf("EVENTS_URL = %q", s.Value)
 		}

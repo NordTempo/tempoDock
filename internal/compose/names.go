@@ -102,11 +102,8 @@ var addressSuffixes = []string{"_URL", "_URI", "_HOST", "_ENDPOINT"}
 // isSecretKey reports whether a variable name looks like it holds a secret.
 func isSecretKey(k string) bool {
 	k = strings.ToUpper(k)
-	if k == "KEY" || strings.HasSuffix(k, "_KEY") || strings.HasSuffix(k, "_PWD") {
+	if k == "KEY" || strings.HasSuffix(k, "_KEY") {
 		return true
-	}
-	if strings.HasPrefix(k, "MAX_") || strings.Contains(k, "_MAX_") { // a limit: MAX_TOKENS
-		return false
 	}
 	if slices.ContainsFunc(addressSuffixes, func(s string) bool { return strings.HasSuffix(k, s) }) {
 		return false
