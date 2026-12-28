@@ -446,10 +446,15 @@ func TestChangesetMasked(t *testing.T) {
 		`null value in column "email" of relation "customers" violates not-null constraint`: `null value in column "email" of relation "customers" violates not-null constraint`,
 		"CONSTRAINT `age` failed for `shop`.`customers`":                                    "CONSTRAINT `age` failed for `shop`.`customers`",
 		"Cannot add or update a child row: a foreign key constraint fails (`shop`.`orders`, CONSTRAINT `o1` FOREIGN KEY (`customer`) REFERENCES `customers` (`id`))": "Cannot add or update a child row: a foreign key constraint fails (`shop`.`orders`, CONSTRAINT `o1` FOREIGN KEY (`customer`) REFERENCES `customers` (`id`))",
-		// Anything else may quote a value.
-		"Table has no partition for value 1990":         masked,
-		`invalid input value for enum "Role": "secret"`: masked,
-		`"1e999" is out of range for type real`:         masked,
+		"Incorrect integer value: 'secret' for column `shop`.`customers`.`age` at row 1":                                                                             "Incorrect integer value for column `shop`.`customers`.`age` at row 1",
+		"canceling statement due to lock timeout": "canceling statement due to lock timeout",
+		// Anything else may quote a value, also in words close to the database's.
+		`duplicate key value b@x.io violates unique constraint "customers_email_key"`: masked,
+		`new row for relation "customers" violates check constraint "k" (email)=(b)`:  masked,
+		"Cannot add or update a child row: a foreign key constraint fails for b@x.io": masked,
+		"Table has no partition for value 1990":                                       masked,
+		`invalid input value for enum "Role": "secret"`:                               masked,
+		`"1e999" is out of range for type real`:                                       masked,
 	} {
 		if got := refused(message); got != want {
 			t.Errorf("masked: %q, want %q", got, want)

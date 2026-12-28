@@ -78,17 +78,23 @@ func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChange
 // caller may read. Their groups leave out the values they quote.
 var refusals = regexp.MustCompile(`(?s)^(?:` + strings.Join([]string{
 	`(Duplicate entry) '.*'( for key '[^']*')`,
-	`(Incorrect [^']* value): '.*'( for column '[^']*' at row \d+)`,
+	"(Incorrect [a-zA-Z]+ value): '.*'( for column (?:'[^']*'|`[^`]*`\\.`[^`]*`\\.`[^`]*`) at row \\d+)",
 	`((?:Data too long|Data truncated|Out of range value) for column '[^']*' at row \d+)`,
 	`(Column '[^']*' cannot be null)`,
 	`(Field '[^']*' doesn't have a default value)`,
 	`(Check constraint '[^']*' is violated\.)`,
 	"(CONSTRAINT `[^`]*` failed for `[^`]*`\\.`[^`]*`)",
-	`(Cannot (?:add or update a child|delete or update a parent) row: a foreign key constraint fails [^']*)`,
+	"(Cannot (?:add or update a child|delete or update a parent) row: a foreign key constraint fails(?: \\((?:`[^`]*`|[A-Z .,()])*\\))?)",
+	`((?:Lock wait timeout exceeded|Deadlock found when trying to get lock); try restarting transaction)`,
 
-	`((?:null value|new row|duplicate key value|insert or update|update or delete|conflicting key value) [^:]*violates [a-z -]+ constraint[^:]*)`,
+	`(null value in column "[^"]*" of relation "[^"]*" violates not-null constraint)`,
+	`(new row for relation "[^"]*" violates (?:check constraint "[^"]*"|partition constraint))`,
+	`(duplicate key value violates unique constraint "[^"]*")`,
+	`(conflicting key value violates exclusion constraint "[^"]*")`,
+	`((?:insert or update|update or delete) on table "[^"]*" violates foreign key constraint "[^"]*"(?: on table "[^"]*")?)`,
 	`(invalid input syntax for type [a-z ]+): ".*"`,
 	`(value too long for type [a-z ]+\(\d+\))`,
+	`(canceling statement due to (?:lock|statement) timeout|deadlock detected)`,
 }, "|") + `)$`)
 
 func maskRefusal(engine apitypes.DataEngine, cf apitypes.DataConflict) string {
