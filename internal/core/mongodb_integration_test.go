@@ -5,14 +5,43 @@ package core
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/drill"
+	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
+
+// A new MongoDB starts even when the image's temporary server, which makes
+// the root user, takes long to exit after it closed its data files.
+func TestIntegrationMongoDBWaitsForItsFirstServer(t *testing.T) {
+	t.Parallel()
+	c := dockerHarness(t)
+	const slowExit = `
+lock=/data/db/mongod.lock
+(until [ -s $lock ]; do sleep 0.05; done; pid=$(cat $lock); while [ -s $lock ]; do :; done; kill -STOP $pid; sleep 2; kill -CONT $pid
+until mongosh -u root -p pw --quiet --eval 'quit(0)' >/dev/null 2>&1; do sleep 0.5; done; kill 1) &
+`
+	template := dbtemplates.All[apitypes.TemplateMongoDB]
+	if ok, _ := c.rt.HasImage(t.Context(), template.Image); !ok {
+		if _, err := c.rt.Pull(t.Context(), template.Image, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := c.rt.RunJob(t.Context(), node.JobSpec{
+		Name: fmt.Sprintf("dock-mongotest-%d", time.Now().UnixNano()), Labels: node.Labels{ControlPlane: c.install},
+		Image: template.Image, Script: slowExit + template.Cmd,
+		Env: map[string]string{"MONGO_INITDB_ROOT_USERNAME": "root", "MONGO_INITDB_ROOT_PASSWORD": "pw"},
+	})
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("exit code %d, %v: %s", res.ExitCode, err, res.Output)
+	}
+}
 
 // The MongoDB template on real Docker (ADR 0110): its root user and
 // MONGODB_URI work, a backup restores into a new service with its own

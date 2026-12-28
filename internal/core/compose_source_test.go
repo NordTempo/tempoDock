@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 )
 
 // An environment follows a Compose file through the GitHub App: following
@@ -152,5 +153,86 @@ func TestComposeFollow(t *testing.T) {
 	}
 	if got, err := h.c.ComposeSource(h.ctx, testSystem, env); err != nil || got.Source != nil {
 		t.Fatalf("after unfollowing: %+v, %v", got, err)
+	}
+}
+
+// A MongoDB service made with the template's old start command keeps it,
+// and doesn't restart, when a file that names no command is applied: a
+// project file, or a followed Compose file whose push changed only web.
+// Another command goes back to the template's, which a new service gets.
+func TestApplyKeepsTheOldMongoDBCommand(t *testing.T) {
+	t.Parallel()
+	h, gh, appHook := appHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
+	env := web.Env()
+	db := h.templateDB("db", apitypes.TemplateMongoDB)
+	command := func(name string) string {
+		t.Helper()
+		s, err := h.c.GetService(h.ctx, testSystem, ServiceRef{"shop", "production", name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.StartCommand
+	}
+	if command("db") != dbtemplates.MongoCmd {
+		t.Fatalf("a new MongoDB starts with %q", command("db"))
+	}
+	setCommand := func(cmd string) {
+		t.Helper()
+		if _, err := h.c.store.DB.ExecContext(h.ctx, `UPDATE services SET start_command = ? WHERE name = 'db'`, cmd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := `version = 1
+[[environments]]
+  name = "production"
+  [[environments.services]]
+    name = "db"
+    template = "mongodb"
+`
+	setCommand(dbtemplates.OldMongoCmd)
+	plan, err := h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file})
+	if err != nil || len(plan.Changes) != 0 {
+		t.Fatalf("plan for the old command: %v, %v", lines(plan.Changes), err)
+	}
+	setCommand("mongod --quiet")
+	plan, err = h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file})
+	if err != nil || len(plan.Changes) != 1 || plan.Changes[0].Name != "start_command" || plan.Changes[0].New != dbtemplates.MongoCmd {
+		t.Fatalf("plan for another command: %v, %v", lines(plan.Changes), err)
+	}
+
+	setCommand(dbtemplates.OldMongoCmd)
+	compose := func(webImage string) {
+		gh.mu.Lock()
+		gh.files["compose.yaml"] = "services:\n  web:\n    image: " + webImage + "\n  db:\n    image: mongo:8.0\n    volumes: [data:/data/db]\nvolumes:\n  data:\n"
+		gh.mu.Unlock()
+	}
+	compose("web:1")
+	if _, err := h.c.FollowCompose(h.ctx, testSystem, env, apitypes.ComposeSourceRequest{Repo: "acme/shop", Path: "compose.yaml", AutoApply: true}); err != nil {
+		t.Fatal(err)
+	}
+	compose("web:2")
+	var push map[string]any
+	_ = json.Unmarshal(pushBody("refs/heads/main", shaA, "compose.yaml"), &push)
+	push["repository"] = map[string]any{"id": fakeRepoID, "full_name": "acme/shop"}
+	push["installation"] = map[string]any{"id": fakeInstall}
+	body, _ := json.Marshal(push)
+	if _, err := h.c.GitWebhook(h.ctx, GitDelivery{HookID: appHook, Event: "push", ID: "c1", Signature: sign("app-secret", body), Body: body}); err != nil {
+		t.Fatal(err)
+	}
+	var last apitypes.ComposeSync
+	waitFor(t, func() bool {
+		got, err := h.c.ComposeSource(h.ctx, testSystem, env)
+		if err != nil || got.Source.Pending != "" || got.Source.Last == nil || got.Source.Last.Commit.SHA != shaA {
+			return false
+		}
+		last = *got.Source.Last
+		return true
+	})
+	if last.Outcome != apitypes.ComposeApplied || command("db") != dbtemplates.OldMongoCmd {
+		t.Errorf("sync %+v, db starts with %q", last, command("db"))
+	}
+	if rels, err := h.c.ListReleases(h.ctx, testSystem, db, 10); err != nil || len(rels) != 1 {
+		t.Errorf("the push gave db %d releases, %v", len(rels), err)
 	}
 }
