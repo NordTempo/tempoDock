@@ -105,7 +105,7 @@ func trimInsights(ins apitypes.DataInsights) apitypes.DataInsights {
 	}
 	var indexes []apitypes.DataIndexStats
 	for _, x := range ins.Indexes {
-		if named[x.Schema+"."+x.Name] {
+		if named[x.Subject(ins.Engine)] {
 			indexes = append(indexes, x)
 		}
 	}

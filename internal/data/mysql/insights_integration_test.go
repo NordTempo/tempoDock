@@ -51,6 +51,9 @@ func TestInsights(t *testing.T) {
 		}
 		ownerExec(t, e, tg, "CREATE INDEX items_name ON items (name)")
 		ownerExec(t, e, tg, "CREATE INDEX items_name2 ON items (name)")
+		// Another table's index of the same name, the one to keep there.
+		ownerExec(t, e, tg, "CREATE TABLE twins (name VARCHAR(20), KEY items_name2 (name), KEY z_name (name))")
+		defer ownerExec(t, e, tg, "DROP TABLE twins")
 		defer ownerExec(t, e, tg, "DROP INDEX items_name2 ON items")
 		defer ownerExec(t, e, tg, "DROP INDEX items_name ON items")
 		for range 3 {
@@ -119,8 +122,11 @@ func TestInsights(t *testing.T) {
 			t.Errorf("tables: %+v", ins.Tables)
 		}
 		dup := slices.ContainsFunc(ins.Hints, func(h apitypes.DataHint) bool {
-			return h.Kind == apitypes.HintDuplicateIndex && h.Subject == "app.items_name2" && strings.Contains(h.Copy, "DROP INDEX `items_name2`")
+			return h.Kind == apitypes.HintDuplicateIndex && h.Subject == "app.items.items_name2" && strings.Contains(h.Copy, "DROP INDEX `items_name2`")
 		})
+		if kept := slices.ContainsFunc(ins.Hints, func(h apitypes.DataHint) bool { return h.Subject == "app.twins.items_name2" }); kept {
+			t.Errorf("a hint about the index to keep: %+v", ins.Hints)
+		}
 		if !dup || !slices.ContainsFunc(ins.Indexes, func(x apitypes.DataIndexStats) bool { return x.Primary && x.Table == "items" && x.Bytes != nil }) {
 			t.Errorf("indexes: %+v hints %+v", ins.Indexes, ins.Hints)
 		}

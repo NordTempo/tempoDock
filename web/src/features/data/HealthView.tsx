@@ -427,10 +427,17 @@ const subjectLabel = (s: string | undefined) => {
   return m ? `pid ${m[1]}` : s;
 };
 
+/**
+ * What each statement did since the previous read. One that read left out,
+ * since it lists only the top ones, has no known change and isn't here.
+ */
 function deltas(ins: DataInsights, previous: DataInsights) {
-  const before = new Map((previous.queries ?? []).map((q) => [q.id, q]));
+  const read = previous.queries ?? [];
+  const before = new Map(read.map((q) => [q.id, q]));
+  const complete = read.length >= (previous.queries_tracked ?? Infinity);
   return (ins.queries ?? []).flatMap((q) => {
     const b = before.get(q.id);
+    if (!b && !complete) return [];
     const calls = q.calls - (b?.calls ?? 0);
     const total = q.total_ms - (b?.total_ms ?? 0);
     if (calls <= 0) return [];
@@ -980,6 +987,12 @@ function stateTone(s: DataSession, blocks: Map<string, number>) {
     : "text-xs text-(--g-dim)";
 }
 
+/** What a hint about index x names it, as the server's DataIndexStats.Subject. */
+const indexSubject = (ins: DataInsights, x: DataIndexStats) =>
+  ins.engine === "mysql"
+    ? `${x.schema}.${x.table}.${x.name}`
+    : `${x.schema}.${x.name}`;
+
 const hintsOf = (ins: DataInsights, view: DataInsightView) => {
   const m = new Map<string, DataHint[]>();
   for (const h of ins.hints ?? [])
@@ -1032,7 +1045,7 @@ function Tables({
               const idx = [...indexNotes.keys()].filter((k) =>
                 (ins.indexes ?? []).some(
                   (x) =>
-                    `${x.schema}.${x.name}` === k &&
+                    indexSubject(ins, x) === k &&
                     x.table === t.name &&
                     x.schema === t.schema,
                 ),
@@ -1178,7 +1191,7 @@ function Indexes({ ins }: { ins: DataInsights }) {
   const notes = hintsOf(ins, "indexes");
   const list = [...(ins.indexes ?? [])].sort(
     (a, b) =>
-      +notes.has(`${b.schema}.${b.name}`) - +notes.has(`${a.schema}.${a.name}`),
+      +notes.has(indexSubject(ins, b)) - +notes.has(indexSubject(ins, a)),
   );
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -1197,9 +1210,10 @@ function Indexes({ ins }: { ins: DataInsights }) {
           </thead>
           <tbody>
             {list.map((x) => {
-              const hs = notes.get(`${x.schema}.${x.name}`) ?? [];
+              const subject = indexSubject(ins, x);
+              const hs = notes.get(subject) ?? [];
               return (
-                <tr key={`${x.schema}.${x.name}`} title={x.definition}>
+                <tr key={subject} title={x.definition}>
                   <td className="font-mono text-xs">{x.name}</td>
                   <td className="font-mono text-xs text-(--g-dim)">
                     {x.schema}.{x.table}

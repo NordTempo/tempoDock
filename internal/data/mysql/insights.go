@@ -124,7 +124,7 @@ type insightCall struct {
 type evidence struct {
 	noIndex map[string]int64
 	tmpDisk map[string]int64
-	dupKeep map[string]bool
+	dupKeep map[[3]string]bool
 }
 
 func (ic *insightCall) reader() (*conn, error) {
@@ -541,7 +541,7 @@ WHERE stat_name = 'size' AND `+databasesFilter("database_name", ic.t.Database), 
 		d := k[0] + "\x00" + k[1] + "\x00" + strings.Join(cols[k], "\x00")
 		defs[d] = append(defs[d], k)
 	}
-	ic.evid.dupKeep = map[string]bool{}
+	ic.evid.dupKeep = map[[3]string]bool{}
 	ic.out.Indexes = make([]apitypes.DataIndexStats, 0, len(order))
 	for _, k := range order {
 		x := byKey[k]
@@ -557,7 +557,7 @@ WHERE stat_name = 'size' AND `+databasesFilter("database_name", ic.t.Database), 
 			keep := slices.MinFunc(group, func(a, b key) int {
 				return cmp.Or(rank(byKey[a])-rank(byKey[b]), strings.Compare(a[2], b[2]))
 			})
-			ic.evid.dupKeep[k[0]+"."+k[2]] = keep == k
+			ic.evid.dupKeep[k] = keep == k
 		}
 		ic.out.Indexes = append(ic.out.Indexes, *x)
 	}
@@ -618,9 +618,9 @@ func (ic *insightCall) hints() []apitypes.DataHint {
 		}
 	}
 	for _, x := range in.Indexes {
-		name := x.Schema + "." + x.Name
+		name := x.Subject(apitypes.EngineMySQL)
 		drop := "ALTER TABLE " + quoteTable(x.Schema, x.Table) + " DROP INDEX " + quoteIdent(x.Name) + ";"
-		if x.Duplicate && !ic.evid.dupKeep[name] && !x.Primary {
+		if x.Duplicate && !ic.evid.dupKeep[[3]string{x.Schema, x.Table, x.Name}] && !x.Primary {
 			h.Add("warn", apitypes.InsightIndexes, apitypes.HintDuplicateIndex, name, "Duplicate index",
 				fmt.Sprintf("same columns as another index on %s; %s", x.Table, sizeOf(x.Bytes)), drop)
 			continue
