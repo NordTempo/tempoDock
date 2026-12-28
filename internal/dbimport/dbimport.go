@@ -449,12 +449,13 @@ const pgLoad = `{
   [ -n "$DOCK_NEW" ] || cat <<'DOCKSQL'
 ` + pgClear + `DOCKSQL
   if [ "$DOCK_FORMAT" = postgres-custom ]; then
-    pg_restore -f - --no-owner --no-acl
+    pg_restore -f - --no-owner --no-acl || { : >/tmp/dock-restore-failed; exit 1; }
     printf '\nCOMMIT;\n'
   else
     cat
   fi
 } | psql -X -q -v ON_ERROR_STOP=1 -f - >/dev/null
+[ ! -e /tmp/dock-restore-failed ]
 `
 
 // mysqlLoad drops every database but the server's own, creates the

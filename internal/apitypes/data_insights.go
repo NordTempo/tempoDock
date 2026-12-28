@@ -250,6 +250,15 @@ type DataIndexStats struct {
 	Definition string `json:"definition"`
 }
 
+// Subject is what a hint about the index names it (DataHint.Subject).
+// MySQL's index names are unique only per table, so its table is in it.
+func (x DataIndexStats) Subject(e DataEngine) string {
+	if e == EngineMySQL {
+		return x.Schema + "." + x.Table + "." + x.Name
+	}
+	return x.Schema + "." + x.Name
+}
+
 // DataKeyPrefix is one key prefix of a Redis database ("user:", or ""
 // for keys without one), from a sample of its keys: what the sample
 // found, scaled up to the database's key count.

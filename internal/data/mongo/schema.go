@@ -288,7 +288,7 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 	if filter, err = withWhere(filter, req.Where, masked); err != nil {
 		return apitypes.DataPage{}, err
 	}
-	sort := wire.D{}
+	sort, idDir := wire.D{}, int32(1)
 	if req.Order != "" {
 		field, dir := strings.TrimPrefix(req.Order, "-"), int32(1)
 		if strings.HasPrefix(req.Order, "-") {
@@ -297,7 +297,9 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 		if touches(masked, field) {
 			return apitypes.DataPage{}, fmt.Errorf("%w: %s is sensitive; it can't be sorted by while masked", data.ErrInvalid, field)
 		}
-		if field != "_id" {
+		if field == "_id" {
+			idDir = dir
+		} else {
 			sort = append(sort, wire.E{Key: field, Value: dir})
 		}
 	}
@@ -307,7 +309,7 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 			sort = wire.D{{Key: "$natural", Value: int32(1)}}
 		}
 	} else {
-		sort = append(sort, wire.E{Key: "_id", Value: int32(1)})
+		sort = append(sort, wire.E{Key: "_id", Value: idDir})
 	}
 	offset := 0
 	if req.After != "" {

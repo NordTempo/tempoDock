@@ -65,6 +65,32 @@ func (c cutReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// The pgvector image's shell has no pipefail, so a dump pg_restore can't
+// read must fail the import by itself.
+func TestIntegrationImportBrokenCustomDump(t *testing.T) {
+	t.Parallel()
+	c := dockerHarness(t)
+	ctx := context.Background()
+	db := importDatabase(t, c, apitypes.TemplatePgvector)
+	psql := func(sql string) string {
+		return execIn(t, c, db, "psql", "-U", "postgres", "-d", "app", "-tAc", sql)
+	}
+	psql("CREATE TABLE kept (id int); INSERT INTO kept VALUES (1);")
+	custom, err := base64.StdEncoding.DecodeString(execIn(t, c, db, "sh", "-c", "pg_dump -Fc -U postgres app | base64 | tr -d '\\n'"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ImportDump(ctx, testSystem, db, "app.dump", strings.NewReader(string(custom[:len(custom)/3]))); err == nil || !strings.Contains(err.Error(), "nothing changed") {
+		t.Errorf("a dump cut in its table of contents: %v", err)
+	}
+	if _, err := c.ImportDump(ctx, testSystem, db, "app.dump", strings.NewReader(string(custom))); err != nil {
+		t.Errorf("the whole dump: %v", err)
+	}
+	if out := psql("SELECT count(*) FROM kept"); out != "1" {
+		t.Errorf("rows after the imports: %s, want 1", out)
+	}
+}
+
 func TestIntegrationImportPostgres(t *testing.T) {
 	t.Parallel()
 	c := dockerHarness(t)

@@ -212,7 +212,7 @@ func (st statement) command(limit int64, timeout time.Duration) (wire.D, bool, e
 				return nil, false, err
 			}
 		}
-		n := limit
+		n := limit + 1
 		if st.method == "findOne" {
 			n = 1
 		} else if st.limit > 0 && st.limit < n {
@@ -234,7 +234,7 @@ func (st statement) command(limit int64, timeout time.Duration) (wire.D, bool, e
 		if !ok {
 			return nil, false, errors.New("aggregate() takes a pipeline: [{$match: ...}, ...]")
 		}
-		pipeline = append(slices.Clone(pipeline), wire.D{{Key: "$limit", Value: limit}})
+		pipeline = append(slices.Clone(pipeline), wire.D{{Key: "$limit", Value: limit + 1}})
 		return wire.D{{Key: "aggregate", Value: st.coll}, {Key: "pipeline", Value: pipeline}, {Key: "cursor", Value: wire.D{}}, maxTime}, true, nil
 	case "countDocuments":
 		filter, err := docArg(0)

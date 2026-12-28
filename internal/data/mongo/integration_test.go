@@ -357,3 +357,42 @@ func TestBatchesAndExactGuards(t *testing.T) {
 		t.Fatalf("an operator-shaped _id: %+v, %v", res, err)
 	}
 }
+
+// A result cut at the row limit says so; one the query itself limits is
+// whole. Sorting by _id goes both ways.
+func TestLimitsAndIDOrder(t *testing.T) {
+	e := mongo.New()
+	tg := setUp(t, e, 21)
+	for text, want := range map[string]struct {
+		rows      int64
+		truncated bool
+	}{
+		`db.orders.find()`:                   {2, true},
+		`db.orders.find().limit(2)`:          {2, false},
+		`db.orders.find({status: "open"})`:   {2, false},
+		`db.orders.findOne()`:                {1, false},
+		`db.orders.aggregate([])`:            {2, true},
+		`db.orders.aggregate([{$limit: 2}])`: {2, false},
+	} {
+		truncated := false
+		stats, err := e.Query(t.Context(), tg, data.Call{}, apitypes.DataQueryRequest{SQL: text, Limit: 2}, func(f apitypes.DataQueryFrame) error {
+			truncated = truncated || f.Truncated
+			return nil
+		})
+		if err != nil {
+			t.Fatal(text, err)
+		}
+		if stats.Rows != want.rows || truncated != want.truncated {
+			t.Errorf("%s: %d rows, truncated %t; want %+v", text, stats.Rows, truncated, want)
+		}
+	}
+	for order, first := range map[string]string{"_id": "1", "-_id": "3"} {
+		page, err := e.Page(t.Context(), tg, data.Call{}, apitypes.DataPageRequest{Table: "app.orders", Limit: 1, Order: order})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cells(t, page.Rows[0])[0]; got != `{"$numberInt":"`+first+`"}` {
+			t.Errorf("order %s starts with %s", order, got)
+		}
+	}
+}
