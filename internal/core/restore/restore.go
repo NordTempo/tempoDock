@@ -336,9 +336,9 @@ func (r *Run) filled(log *string, then func(error)) {
 
 // InPlace restores into the service itself. replace stops the service,
 // keeps its data in snapshot safetyID, calls fill and starts the service
-// again. live, unless nil, is called once that worked and the service is
-// free for its next backup.
-func (r *Run) InPlace(safetyID int64, replace func(ctx context.Context, fill func(context.Context) error) error, live func(ctx context.Context)) {
+// again. ended, unless nil, is called once the service is free for its next
+// backup, whether that worked or not.
+func (r *Run) InPlace(safetyID int64, replace func(ctx context.Context, fill func(context.Context) error) error, ended func(ctx context.Context)) {
 	s, ctx, snap := r.s, r.s.d.Ctx, short(r.Row.SnapshotID)
 	what := fmt.Sprintf("restore of backup %s in place", snap)
 	restored := fmt.Sprintf("restored backup %s into %s's volumes; restore snapshot %d in place to undo", snap, r.to.Svc.Name, safetyID)
@@ -355,8 +355,8 @@ func (r *Run) InPlace(safetyID int64, replace func(ctx context.Context, fill fun
 		})
 		s.d.Locks.Unlock(r.to.Svc.ID)
 		r.finish(log, err, what, restored)
-		if err == nil && live != nil {
-			live(ctx)
+		if ended != nil {
+			ended(ctx)
 		}
 	})
 }

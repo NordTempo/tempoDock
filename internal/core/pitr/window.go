@@ -93,10 +93,11 @@ func (s *Service) ranges(ctx context.Context, svc scope.Service, row store.Pitr,
 	known := s.Ended(svc.Svc.ID)
 	for _, g := range gens {
 		var through *time.Time
+		over := g.Name != row.Generation || (!row.Enabled && row.ServerID == nil)
 		switch t, ok := known[g.Name]; {
-		case ok:
+		case over && ok:
 			through, ended[g.Name] = &t, t
-		case g.Name != row.Generation || (!row.Enabled && row.ServerID == nil):
+		case over:
 			if through = s.archivedThrough(ctx, svc, &g.Last); through != nil {
 				ended[g.Name] = *through
 			}

@@ -300,3 +300,49 @@ func TestRefreshPreviewData(t *testing.T) {
 		t.Errorf("a reader refreshed: %v", err)
 	}
 }
+
+// A refreshed database's changes don't follow on those from before: its
+// point-in-time archive starts over.
+func TestRefreshPreviewDataStartsANewArchive(t *testing.T) {
+	t.Parallel()
+	for name, fails := range map[string]bool{"copied": false, "left empty": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, appHook, cj := copyHarness(t, apitypes.PreviewDataMasked)
+			h.offBoxBackups()
+			if _, err := h.deliver(appHook, "d1", prEvent{action: "opened", number: 7, sha: shaA, updated: time.Now()}); err != nil {
+				t.Fatal(err)
+			}
+			h.waitData("pr-7")
+			db := ServiceRef{"shop", "pr-7", "db"}
+			h.waitReleases(ServiceRef{"shop", "pr-7", "api"}, 1)
+			h.settled("pr-7")
+			if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(true, 7)); err != nil {
+				t.Fatal(err)
+			}
+			h.settled("pr-7")
+			before, err := h.store.GetPITR(h.ctx, h.serviceID(db))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fails {
+				cj.mu.Lock()
+				cj.answer = func(spec node.JobSpec) *node.JobResult {
+					if strings.Contains(spec.Name, "_copy_load_") {
+						return &node.JobResult{ExitCode: 1, Output: "pg_restore: error: out of disk\n"}
+					}
+					return nil
+				}
+				cj.mu.Unlock()
+			}
+			if _, err := h.c.RefreshPreviewData(h.ctx, testSystem, EnvRef{"shop", "pr-7"}, apitypes.RefreshPreviewDataRequest{}); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "a new archive", func() bool {
+				after, err := h.store.GetPITR(h.ctx, h.serviceID(db))
+				return err == nil && after.Generation != before.Generation
+			})
+			h.settled("pr-7")
+		})
+	}
+}

@@ -881,7 +881,8 @@ func (c *Core) nowRuns(ctx context.Context, ss svcScope, rel store.Release, spec
 	if ss.project.Kind == string(apitypes.ProjectDatabase) {
 		c.shared.Replaced(ss.svc.ID)
 	}
-	if pitr.Archives(spec, ss.svc.ID) && c.pitr.Arrived(ss.svc.ID) {
+	if pitr.Archives(spec, ss.svc.ID) {
+		c.pitr.Arrived(ss.svc.ID)
 		c.pitr.Active(ctx, ss.public(), false, true)
 	}
 	return nil

@@ -243,8 +243,10 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 		}
 	}
 	if isTemplate {
-
-		c.pitr.Renew(ctx, ss.public())
+		if err := c.pitr.Renew(ctx, ss.public()); err != nil {
+			ended(err)
+			return fail("it was not started: %v", err)
+		}
 	}
 	done := make(chan bool, 1)
 	rel, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceRestart, from: &active, done: func(ok bool) { done <- ok }})
@@ -273,6 +275,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 	if !restores {
 		return res
 	}
+	defer c.pitr.Active(ctx, ss.public(), false, true)
 
 	if !restore.FillsVolumes(planned.Kind) {
 		if log, err = c.restores.Load(ctx, ss.svc.ID, row); err != nil {

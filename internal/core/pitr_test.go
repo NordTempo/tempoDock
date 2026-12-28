@@ -755,22 +755,29 @@ type baseWatch struct {
 
 func (h *harness) watchBases(ss svcScope) *baseWatch {
 	w := &baseWatch{h: h, ss: ss}
-	h.rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
-		if !strings.Contains(spec.Name, "_base") {
-			return node.JobResult{}, nil
-		}
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		for _, name := range h.rt.Running() {
-			if s, _ := h.rt.Spec(name); w.watching && s.Labels.Service == strconv.FormatInt(ss.svc.ID, 10) && !pitr.Archives(s, ss.svc.ID) {
-				w.seen = append(w.seen, name)
-			}
-		}
-		w.kept = append(w.kept, "base0000snap"+strings.Repeat("0", len(w.kept)+1))
-		base := walarchive.Base{Start: "000000010000000000000003", SegmentBytes: walarchive.DefaultSegmentBytes, Consistent: time.Now()}
-		return node.JobResult{Output: resticOutput(w.kept[len(w.kept)-1], 4096, w.kept...) + base.String() + "\n"}, nil
-	})
+	h.rt.OnJob(w.job)
 	return w
+}
+
+// job runs a base backup job; any other succeeds.
+func (w *baseWatch) job(spec node.JobSpec) (node.JobResult, error) {
+	h, ss := w.h, w.ss
+	if spec.Script == snapshotScript {
+		return node.JobResult{Output: "dock-snapshot: size 2048\n"}, nil
+	}
+	if !strings.Contains(spec.Name, "_base") {
+		return node.JobResult{}, nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, name := range h.rt.Running() {
+		if s, _ := h.rt.Spec(name); w.watching && s.Labels.Service == strconv.FormatInt(ss.svc.ID, 10) && !pitr.Archives(s, ss.svc.ID) {
+			w.seen = append(w.seen, name)
+		}
+	}
+	w.kept = append(w.kept, "base0000snap"+strings.Repeat("0", len(w.kept)+1))
+	base := walarchive.Base{Start: "000000010000000000000003", SegmentBytes: walarchive.DefaultSegmentBytes, Consistent: time.Now()}
+	return node.JobResult{Output: resticOutput(w.kept[len(w.kept)-1], 4096, w.kept...) + base.String() + "\n"}, nil
 }
 
 func (w *baseWatch) watch() {
@@ -806,6 +813,173 @@ func (h *harness) untilNoFirstBase(ss svcScope) {
 		h.c.pitr.ReleaseFirstBase(ss.svc.ID)
 		return true
 	})
+}
+
+// archivingDB is a Postgres database with point-in-time restore on and its
+// first base backup taken.
+func archivingDB(t *testing.T) (*harness, ServiceRef, svcScope, *baseWatch) {
+	t.Helper()
+	h := newHarness(t)
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	h.offBoxBackups()
+	ss, err := h.c.loadService(h.ctx, 1, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bases := h.watchBases(ss)
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(true, 7)); err != nil {
+		t.Fatal(err)
+	}
+	if rel := h.wait(db, 2); rel.Status != apitypes.ReleaseActive {
+		t.Fatalf("release 2: %s (%s)", rel.Status, rel.Error)
+	}
+	h.until("the first base backup", func() bool { return bases.taken() == 1 })
+	return h, db, ss, bases
+}
+
+// archive is a database's archive generation, and whether it has a base
+// backup.
+func (h *harness) archive(ss svcScope) (generation string, based bool) {
+	h.t.Helper()
+	row, err := h.store.GetPITR(h.ctx, ss.svc.ID)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	rows, err := h.store.ListPITRBases(h.ctx, ss.svc.ID)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return row.Generation, slices.ContainsFunc(rows, func(b store.Backup) bool { return b.WalGeneration == row.Generation && b.WalStart != "" })
+}
+
+// TestSnapshotRestoreStartsANewArchive: a snapshot restored in place takes
+// the database back, so what it archives next goes into a new archive with
+// its own base backup. So does a restore a crash cuts short, whatever it
+// left in the volume. One that fails puts the data back, and the archive
+// goes on without a gap.
+func TestSnapshotRestoreStartsANewArchive(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"works", "fails", "crashes"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			h, db, ss, bases := archivingDB(t)
+			before, _ := h.archive(ss)
+			snap := h.snapshot(db)
+			copying, stuck := make(chan struct{}), make(chan struct{})
+			copies := 0
+			h.rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
+				if spec.Script == snapshotRestoreScript {
+					copies++
+					switch {
+					case how == "crashes":
+						close(copying)
+						<-stuck
+					case how == "fails" && copies == 1:
+						// Someone looks at the backups meanwhile.
+						h.c.pitr.SetEnded(ss.svc.ID, map[string]time.Time{before: time.Now()})
+						return node.JobResult{ExitCode: 1, Output: "cp: No space left on device\n"}, nil
+					}
+				}
+				return bases.job(spec)
+			})
+			res := h.restoreSnapshot(db, snap.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
+			if how == "crashes" {
+				<-copying
+				h.crash()
+				t.Cleanup(func() { close(stuck) })
+				h.rt.OnJob(bases.job)
+				h.waitRestore(db, res.Restore.ID)
+				rel, err := h.c.Restart(h.ctx, testSystem, db)
+				if err != nil {
+					t.Fatal(err)
+				}
+				h.wait(db, rel.Number)
+			} else if r := h.waitRestore(db, res.Restore.ID); (r.Status == apitypes.BackupSucceeded) != (how == "works") {
+				t.Fatalf("restore: %+v", r)
+			}
+			if after, _ := h.archive(ss); (after == before) != (how == "fails") {
+				t.Fatalf("archive %s, was %s", after, before)
+			}
+			if _, ended := h.c.pitr.Ended(ss.svc.ID)[before]; how == "fails" && ended {
+				t.Error("the archive that goes on is taken for a finished one")
+			}
+			h.until("the new archive's base backup", func() bool { _, based := h.archive(ss); return based })
+		})
+	}
+}
+
+// An archiver that can't move to the new archive doesn't go on writing the
+// old one.
+func TestSnapshotRestoreRemovesAStuckArchiver(t *testing.T) {
+	t.Parallel()
+	h, db, ss, bases := archivingDB(t)
+	before, _ := h.archive(ss)
+	snap := h.snapshot(db)
+	h.rt.SetSidecarErr(errors.New("no room"))
+	res := h.restoreSnapshot(db, snap.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
+	if r := h.waitRestore(db, res.Restore.ID); r.Status != apitypes.BackupSucceeded {
+		t.Fatalf("restore: %+v", r)
+	}
+	if _, ok := h.rt.Sidecars()[pitr.ArchiverName(ss.public())]; ok {
+		t.Error("the old archiver still runs")
+	}
+	h.rt.SetSidecarErr(nil)
+	h.c.pitr.Active(h.ctx, ss.public(), false, true)
+	h.until("the new archive's base backup", func() bool { _, based := h.archive(ss); return based })
+	if after, _ := h.archive(ss); after == before || bases.taken() != 2 {
+		t.Errorf("archive %s after %s, %d base backups; want a new one and 2", after, before, bases.taken())
+	}
+}
+
+// A base backup that ran while the data was replaced belongs to no
+// archive; the new one gets its own.
+func TestBaseBackupOfReplacedData(t *testing.T) {
+	t.Parallel()
+	h, _, ss, bases := archivingDB(t)
+	replaced := false
+	h.rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
+		if strings.Contains(spec.Name, "_base") && !replaced {
+			replaced = true
+			if err := h.c.pitr.Renew(h.ctx, ss.public()); err != nil {
+				t.Error(err)
+			}
+		}
+		return bases.job(spec)
+	})
+	h.c.pitr.ScheduledBase(h.ctx, ss.public())
+	if _, based := h.archive(ss); !based || bases.taken() != 2 {
+		t.Errorf("the new archive has a base backup: %v, %d taken; want one, and 2", based, bases.taken())
+	}
+}
+
+// Restoring a database that is stopped takes no base backup, which would
+// fail, until it is started.
+func TestSnapshotRestoreOfAStoppedDatabaseWaitsWithItsBase(t *testing.T) {
+	t.Parallel()
+	h, db, ss, bases := archivingDB(t)
+	snap := h.snapshot(db)
+	if _, err := h.c.StopService(h.ctx, testSystem, db); err != nil {
+		t.Fatal(err)
+	}
+	res := h.restoreSnapshot(db, snap.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
+	if r := h.waitRestore(db, res.Restore.ID); r.Status != apitypes.BackupSucceeded {
+		t.Fatalf("restore: %+v", r)
+	}
+	h.c.pitr.Active(h.ctx, ss.public(), false, true)
+	h.untilNoFirstBase(ss)
+	b, err := h.c.ServiceBackups(h.ctx, testSystem, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range b.Runs {
+		if r.Kind == apitypes.BackupPITR && r.Status != apitypes.BackupSucceeded {
+			t.Errorf("a base backup of the stopped database: %+v", r)
+		}
+	}
+	if _, err := h.c.StartService(h.ctx, testSystem, db); err != nil {
+		t.Fatal(err)
+	}
+	h.until("the new archive's base backup", func() bool { return bases.taken() == 2 })
 }
 
 // TestPITRWindowBeforeTheNewArchivesBase: after the archive started over
@@ -896,6 +1070,14 @@ func TestPITRWindowBeforeTheNewArchivesBase(t *testing.T) {
 	if CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "the base backup that opens the new one hasn't succeeded yet") ||
 		!strings.Contains(err.Error(), "until it has, it restores from "+bases[0].ConsistentAt.UTC().Format(time.RFC3339)+" to "+end.UTC().Format(time.RFC3339)) {
 		t.Fatalf("a time in the new archive: %v", err)
+	}
+
+	// Back in the old archive, its end is the archiver's again.
+	if err := h.c.pitr.ArchiveInto(h.ctx, ss.public(), bases[0].WalGeneration); err != nil {
+		t.Fatal(err)
+	}
+	if w := window(); len(w.Ranges) != 1 || !w.Ranges[0].Through.Equal(archived) {
+		t.Fatalf("the window is %+v, want one range to %v", w.Ranges, archived)
 	}
 }
 

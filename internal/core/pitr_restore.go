@@ -151,9 +151,7 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, p
 				c.pruneSnapshots(ctx, ss, 0)
 			}
 		}()
-		return c.restoreInPlaceWith(ctx, ss, safety, safetyVols, mounts, "restore to "+at, fill, func(ctx context.Context) {
-			c.pitr.Renew(ctx, ss.public())
-		})
+		return c.restoreInPlaceWith(ctx, ss, safety, safetyVols, mounts, "restore to "+at, fill)
 	}, func(ctx context.Context) { c.pitr.Active(ctx, ss.public(), false, true) })
 	out, err := c.toService(ctx, a, ss, apitypes.PendingChanges{})
 	return apitypes.RestoreResult{Service: out, Restore: backuprun.ToRun(run.Row, ss.svc.Name, map[int64]string{ss.svc.ID: ss.svc.Name})}, err

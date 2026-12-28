@@ -244,7 +244,7 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbtemp
 		err := c.loadDump(ctx, ss, t, d, dbimport.Target{DataDir: t.MountPath}, []node.Mount{{Volume: data, Path: t.MountPath}})
 		written = err == nil
 		return err
-	}, nil)
+	})
 	switch {
 	case err != nil && !captured:
 		return 0, fmt.Errorf("%w; nothing was imported", err)

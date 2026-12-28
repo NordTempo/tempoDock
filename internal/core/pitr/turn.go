@@ -219,25 +219,39 @@ func (s *Service) Moved(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		s.Renew(ctx, svc)
+		if err := s.Renew(ctx, svc); err != nil {
+			s.d.Log.Warn("point-in-time restore after a move", "service", svc.String(), "err", err)
+			continue
+		}
 		s.Active(ctx, svc, false, true)
 	}
 }
 
 // Renew starts a new archive generation for svc when it has point-in-time
 // restore on: what it archives next doesn't follow on what it did before.
-func (s *Service) Renew(ctx context.Context, svc scope.Service) {
+// Call it once the database is stopped and before other data is put under
+// it, then Active; on an error keep the data as it is. An archiver that
+// can't move goes, and the database keeps its WAL until Active starts one.
+func (s *Service) Renew(ctx context.Context, svc scope.Service) error {
+	return s.ArchiveInto(ctx, svc, NewGeneration())
+}
+
+// ArchiveInto makes generation the one svc archives into when it has
+// point-in-time restore on: Renew's, or the one from before it once the
+// data that belongs to it is back.
+func (s *Service) ArchiveInto(ctx context.Context, svc scope.Service, generation string) error {
 	if !s.On(svc.Svc.ID) {
-		return
+		return nil
 	}
-	gen := NewGeneration()
-	if err := s.d.Store.SetPITRGeneration(ctx, store.SetPITRGenerationParams{Generation: gen, ServiceID: svc.Svc.ID}); err != nil {
-		s.d.Log.Warn("start a new WAL archive generation", "service", svc.String(), "err", err)
-		return
+	if err := s.d.Store.SetPITRGeneration(ctx, store.SetPITRGenerationParams{Generation: generation, ServiceID: svc.Svc.ID}); err != nil {
+		return fmt.Errorf("set the point-in-time archive: %w", err)
 	}
+	s.SetEnded(svc.Svc.ID, nil)
 	if _, _, err := s.KeepArchiver(ctx, svc); err != nil {
-		s.d.Log.Warn("move the WAL archiver to a new generation", "service", svc.String(), "err", err)
+		s.d.Log.Warn("move the WAL archiver to another generation", "service", svc.String(), "err", err)
+		s.removeArchiver(ctx, svc)
 	}
+	return nil
 }
 
 // Load reads which databases have point-in-time restore on and starts

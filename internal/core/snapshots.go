@@ -688,6 +688,7 @@ func (c *Core) restoreInPlace(ctx context.Context, a Actor, ss svcScope, snap st
 		c.volumes.Unlock(ss.svc.ID)
 		c.claims.Release(ss.svc.ID)
 		c.finishSnapshotRestore(c.ctx, ss, row, ss.svc.Name, err)
+		c.pitr.Active(c.ctx, ss.public(), false, true)
 	})
 	return apitypes.SnapshotRestoreResult{Restore: toSnapshotRestore(row, map[int64]string{ss.svc.ID: ss.svc.Name})}, nil
 }
@@ -695,11 +696,11 @@ func (c *Core) restoreInPlace(ctx context.Context, a Actor, ss svcScope, snap st
 func (c *Core) runRestoreInPlace(ctx context.Context, ss svcScope, snap, safety store.VolumeSnapshot, safetyVols []store.Volume, mounts []node.Mount) error {
 	return c.restoreInPlaceWith(ctx, ss, safety, safetyVols, mounts, "copy the snapshot in", func(ctx context.Context) error {
 		return c.copySnapshot(ctx, ss, snap, mounts)
-	}, nil)
+	})
 }
 
 func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store.VolumeSnapshot, safetyVols []store.Volume, mounts []node.Mount,
-	what string, fill func(context.Context) error, beforeStart func(context.Context)) error {
+	what string, fill func(context.Context) error) error {
 	active, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
 	if err != nil && !store.IsNotFound(err) {
 		c.failSafety(ctx, safety, "the service's release couldn't be read")
@@ -745,14 +746,21 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 	if err := c.expireProposals(ctx, ss.svc.ID); err != nil {
 		return errors.Join(fmt.Errorf("expire the changes proposed against the data it replaces, so nothing was restored: %w", err), start())
 	}
+	archive, err := c.store.GetPITR(ctx, ss.svc.ID)
+	if err == nil || store.IsNotFound(err) {
+		err = c.pitr.Renew(ctx, ss.public())
+	}
+	if err != nil {
+		return errors.Join(fmt.Errorf("nothing was restored: %w", err), start())
+	}
 	if err := fill(ctx); err != nil {
 		if back := c.copySnapshot(ctx, ss, safety, mounts); back != nil {
 			return fmt.Errorf("%s: %w; and putting the data back from snapshot %d failed too (%w), so %s stays stopped: restore snapshot %d in place again", what, err, safety.ID, back, ss.svc.Name, safety.ID)
 		}
+		if err := c.pitr.ArchiveInto(ctx, ss.public(), archive.Generation); err != nil {
+			c.log.Warn("go on with the archive of the data that was put back", "service", ss.String(), "err", err)
+		}
 		return errors.Join(fmt.Errorf("%s: %w; the data was put back from snapshot %d", what, err, safety.ID), start())
-	}
-	if beforeStart != nil {
-		beforeStart(ctx)
 	}
 	return start()
 }
