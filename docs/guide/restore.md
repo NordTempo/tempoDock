@@ -21,10 +21,12 @@ either:
   after a safety snapshot (see [Snapshots](databases.md#snapshots)): nothing refers
   to it by name. The service stops, the safety snapshot keeps what its
   volumes hold, the volumes in the backup are emptied and filled, and it
-  starts again. If that fails, or Dock is killed meanwhile, the safety snapshot is put back; restoring
-  it later undoes the restore. A volume added after the backup is left as
-  it is; one removed since must be added back first. To look at old data
-  without stopping anything, restore a backup into a copy instead
+  starts again. If that fails, the safety snapshot is put back. If Dock is
+  killed before the restore is done, it puts the snapshot back the next time
+  it starts. When putting it back fails too, the service stays stopped.
+  Restoring the safety snapshot later undoes the restore. A volume added
+  after the backup is left as it is; one removed since must be added back
+  first. To look at old data without stopping anything, restore a backup into a copy instead
   (`--as NAME`): a new service with the same settings, variables and
   volumes and no domains, filled from the backup before it starts on the
   image the service runs. The copy runs with the same variables as the

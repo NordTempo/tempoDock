@@ -460,7 +460,7 @@ func (c *Core) failInterruptedBackups(ctx context.Context) error {
 		c.restores.Cut(r.ServiceID, *r.RestoredTo, restore.Into{ID: r.ID})
 	}
 
-	const inPlace = "the daemon restarted during the restore. If it was still replacing data, that data is put back and the service runs on it again: then restore again. If the restore was done, the service runs on the restored data. If it stays stopped, restore the snapshot taken before it in place (`dock volume snapshot list`)"
+	const inPlace = "the daemon restarted during the restore. If it was still replacing data, that data is put back, and the service starts again if it ran before: then restore again. If the restore was done, the restored data stays. If the audit log says that putting the data back failed, restore the snapshot it names in place (`dock volume snapshot list`)"
 	const inPart = "the daemon restarted during the restore: if what it was to replace is there under a new name, as data no project uses, it is done; if not, nothing changed, and you can run it again"
 	if _, err := c.store.FailRunningInPlaceRestores(ctx, store.FailRunningInPlaceRestoresParams{Error: inPlace, DatabaseError: inPart, FinishedAt: new(now())}); err != nil {
 		return err

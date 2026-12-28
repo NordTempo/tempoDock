@@ -963,14 +963,20 @@ func (c *Core) putBackCut() {
 var errRestoreEnded = errors.New("the restore had ended")
 
 func (c *Core) putBack(ctx context.Context, cut cutRestore) error {
+	ended := func() error {
+		if err := c.volumesWhole(ctx, cut.ss.svc.ID, cut.ran); err != nil {
+			c.log.Error("record a cut-off restore as settled", "service", cut.ss.String(), "err", err)
+		}
+		return errRestoreEnded
+	}
 	// The restore removed every container before it replaced data. With one,
 	// or without the replacing mark, it had ended: Dock's database is an
 	// older copy.
-	switch ended, err := c.hasContainer(ctx, cut.ss); {
+	switch has, err := c.hasContainer(ctx, cut.ss); {
 	case err != nil:
 		return err
-	case ended:
-		return errors.Join(errRestoreEnded, c.volumesWhole(ctx, cut.ss.svc.ID, cut.ran))
+	case has:
+		return ended()
 	}
 	vols, err := c.appliedVolumes(ctx, cut.ss)
 	if err != nil {
@@ -984,7 +990,7 @@ func (c *Core) putBack(ctx context.Context, cut cutRestore) error {
 	case err != nil:
 		return err
 	case strings.Contains(out, replacedLine):
-		return errors.Join(errRestoreEnded, c.volumesWhole(ctx, cut.ss.svc.ID, cut.ran))
+		return ended()
 	}
 	c.archiveAsBefore(ctx, cut.ss, cut.archive)
 	c.markReplaced(ctx, cut.ss)
