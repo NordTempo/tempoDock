@@ -448,6 +448,8 @@ func TestPagesByEveryType(t *testing.T) {
 		"timestamp":  {"TIMESTAMP", "'2026-01-01' + INTERVAL %d DIV 3 HOUR"},
 		"varchar":    {"VARCHAR(20)", "ELT(%d MOD 6 + 1, 'a', 'A', 'b ', 'b', '', '10')"},
 		"longtext":   {"TEXT", "CONCAT(REPEAT('x', 2000), 60 - %d)"},
+		"longchar":   {"VARCHAR(2000)", "CONCAT(REPEAT('x', 1500), 60 - %d)"},
+		"longbinary": {"VARBINARY(2000)", "CONCAT(REPEAT('x', 1500), 60 - %d)"},
 		"varbinary":  {"VARBINARY(9)", "UNHEX(HEX(%d * 77))"},
 		"blob":       {"BLOB", "CONCAT(REPEAT('x', 2000), 60 - %d)"},
 		"json":       {"JSON", "ELT(%d MOD 6 + 1, '1', '\"a\"', '[1, 2]', '{\"b\": 1}', '1.50', 'null')"},

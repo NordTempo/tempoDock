@@ -134,26 +134,40 @@ const sortedChars = 80
 // and those after a row by comparing value, of type typ, with the row's.
 type sortKey struct{ order, value, typ string }
 
-// sortKeyOf is the sort key of column name of type typ. Both expressions
-// are the column itself, except for types the server sorts in another way
-// than it compares a value with, and for long texts outside the table's key.
-func sortKeyOf(name, typ string, inKey bool) sortKey {
-	col := quoteIdent(name)
-	switch typ {
-	case "enum", "set", "bit":
+// sortKeyOf is the sort key of column c of a table paged by key. Both
+// expressions are the column itself, except for types the server sorts in
+// another way than it compares a value with, and for long texts outside the
+// key. A table without a key is paged by offset, which compares nothing.
+func sortKeyOf(c apitypes.DataColumn, key []string) sortKey {
+	col := quoteIdent(c.Name)
+	switch {
+	case len(key) == 0:
+	case c.TypeName == "enum" || c.TypeName == "set" || c.TypeName == "bit":
 		return sortKey{col, "CAST(" + col + " AS UNSIGNED)", "bigint"}
-	case "float":
+	case c.TypeName == "float":
 		return sortKey{col, "(" + col + " + 0e0)", "double"}
-	case "json":
+	case c.TypeName == "json":
 		start := fmt.Sprintf("LEFT(CAST(%s AS CHAR), %d)", col, sortedChars)
 		return sortKey{start, start, "text"}
-	case "tinytext", "text", "mediumtext", "longtext", "tinyblob", "blob", "mediumblob", "longblob":
-		if !inKey {
-			start := fmt.Sprintf("LEFT(%s, %d)", col, sortedChars)
-			return sortKey{start, start, typ}
-		}
+	case longText(c) && !slices.Contains(key, c.Name):
+		start := fmt.Sprintf("LEFT(%s, %d)", col, sortedChars)
+		return sortKey{start, start, c.TypeName}
 	}
-	return sortKey{col, col, typ}
+	return sortKey{col, col, c.TypeName}
+}
+
+// longText reports whether c holds texts or bytes the servers may sort by
+// their start only.
+func longText(c apitypes.DataColumn) bool {
+	switch c.TypeName {
+	case "tinytext", "text", "mediumtext", "longtext", "tinyblob", "blob", "mediumblob", "longblob":
+		return true
+	case "varchar", "varbinary":
+		var width int
+		_, _ = fmt.Sscanf(c.Type, c.TypeName+"(%d)", &width)
+		return width > 255
+	}
+	return false
 }
 
 type pagePlan struct {
@@ -292,7 +306,7 @@ func planPage(tm *tableMeta, req apitypes.DataPageRequest, masked map[string]boo
 	for _, name := range names {
 		oc := orderCol{
 			name: name, nullable: tm.Columns[tm.col[name]].Nullable,
-			sortKey: sortKeyOf(name, tm.typeName(name), slices.Contains(tm.key, name)),
+			sortKey: sortKeyOf(tm.Columns[tm.col[name]], tm.key),
 		}
 		if j, ok := at[name]; ok && oc.value == quoteIdent(name) {
 			oc.at = j
