@@ -92,6 +92,24 @@ func TestIntegrationSnapshotScripts(t *testing.T) {
 		t.Fatalf("restored:\n%s\nwant:\n%s", got, want)
 	}
 
+	// Data that is put back after a cut-off restore: only while the
+	// snapshot has its mark.
+	env["REPLACING"] = "1"
+	back := func(name string) string {
+		t.Helper()
+		run("write-"+name, "echo newer > /volumes/data/base/f", nil, at(data, "/volumes/data"))
+		out := run(name, snapshotRestoreScript, env, at(data, "/volumes/data"), at(snaps, snapshotsPath)).Output
+		return out + run("read-"+name, "cat /volumes/data/base/f", nil, at(data, "/volumes/data")).Output
+	}
+	run("safety", snapshotScript, env, node.Mount{Volume: data, Path: "/volumes/data", ReadOnly: true}, at(snaps, snapshotsPath))
+	if got := back("cut"); !strings.Contains(got, "hello") || strings.Contains(got, replacedLine) {
+		t.Errorf("a cut-off restore: %s", got)
+	}
+	run("replaced", snapshotReplacedScript, map[string]string{"SNAPSHOTS": "6 7"}, at(snaps, snapshotsPath))
+	if got := back("ended"); !strings.Contains(got, "newer") || !strings.Contains(got, replacedLine) {
+		t.Errorf("a restore that had ended: %s", got)
+	}
+
 	// 6 MB measured against a 4 MB disk: refused before copying.
 	run("big", "head -c 6000000 /dev/zero > /volumes/data/big", nil, at(data, "/volumes/data"))
 	res = run("no-room", snapshotScript, map[string]string{"SNAPSHOT": "8", "VOLUMES": "data"}, node.Mount{Volume: data, Path: "/volumes/data", ReadOnly: true}, at(small, snapshotsPath))
