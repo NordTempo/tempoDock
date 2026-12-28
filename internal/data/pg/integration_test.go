@@ -1306,6 +1306,50 @@ func TestQuerySessionEffects(t *testing.T) {
 	}
 }
 
+// A generated column can hold a sensitive one's value, so masked callers
+// see it masked too, on pages, in SQL and through views. An identity
+// column is no copy of anything and stays readable.
+func TestMaskedGeneratedColumns(t *testing.T) {
+	ctx := ctxT(t)
+	e := newEngine(t)
+	ownerExec(t, ctx, `CREATE TABLE people (id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text, email text,
+  email_lower text GENERATED ALWAYS AS (lower(email)) STORED);
+INSERT INTO people (name, email) VALUES ('Ada', 'Ada@x.io');
+CREATE VIEW people_search AS SELECT id, email_lower FROM people;
+CREATE VIEW people_names AS SELECT id, name FROM people`)
+	defer ownerExec(t, context.Background(), "DROP TABLE people CASCADE")
+	tg := maskedTarget(61)
+	if _, err := e.Setup(ctx, tg, owner, tg.Reader, tg.Writer); err != nil {
+		t.Fatal(err)
+	}
+	sensitive := []apitypes.DataColumnRef{{Schema: "public", Table: "people", Column: "email"}}
+	if _, err := e.SyncGrants(ctx, tg, owner, sensitive); err != nil {
+		t.Fatal(err)
+	}
+	c := data.Call{Masked: true, Sensitive: sensitive}
+	page, err := e.Page(ctx, tg, c, apitypes.DataPageRequest{Table: "public.people", Limit: 1})
+	if err != nil || string(page.Rows[0]) != `[1,"Ada",{"masked":true},{"masked":true}]` {
+		t.Fatalf("masked page: %s %v", page.Rows, err)
+	}
+	if _, err := e.Page(ctx, tg, c, apitypes.DataPageRequest{Table: "public.people", Order: "email_lower"}); !errors.Is(err, data.ErrInvalid) {
+		t.Errorf("sort by the generated column: %v", err)
+	}
+	if _, err := e.Page(ctx, tg, c, apitypes.DataPageRequest{Table: "public.people_search", Limit: 1}); !errors.Is(err, data.ErrInvalid) {
+		t.Errorf("page of a view with the generated column: %v", err)
+	}
+	for sql, want := range map[string]apitypes.DataFrameType{
+		"SELECT id, name FROM people":    apitypes.FrameEnd,
+		"SELECT * FROM people_names":     apitypes.FrameEnd,
+		"SELECT email_lower FROM people": apitypes.FrameError,
+		"SELECT * FROM people_search":    apitypes.FrameError,
+	} {
+		var last apitypes.DataQueryFrame
+		if _, err := e.Query(ctx, tg, c, apitypes.DataQueryRequest{SQL: sql}, func(f apitypes.DataQueryFrame) error { last = f; return nil }); err != nil || last.Type != want {
+			t.Errorf("%s: %+v %v, want %s", sql, last, err, want)
+		}
+	}
+}
+
 // TestReferencesMasked: masked references run as the masked reader, can't
 // name a row by a sensitive key and leave out foreign keys over sensitive
 // columns.

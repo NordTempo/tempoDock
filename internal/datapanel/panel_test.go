@@ -404,9 +404,47 @@ func TestChangesetMasked(t *testing.T) {
 	if _, ok := cs.Changes[0].New["email"]; !ok {
 		t.Fatal("masking changed the host's changeset")
 	}
+	// A column only compared may be generated from the sensitive one.
+	lower := "old@x.io"
+	only := cs
+	only.Changes = []apitypes.DataChange{{Op: apitypes.DataChangeUpdate, Table: "public.customers", Key: map[string]string{"id": "1"},
+		Old: map[string]*string{"email_lower": &lower, "name": &name}, New: map[string]*string{"name": &newName}}}
+	only.Conflicts = []apitypes.DataConflict{{Change: 0, Reason: "changed", Current: map[string]*string{"email_lower": &cur, "name": &name}}}
+	if out := p.changesetFor(tg, only); len(out.Changes[0].Old) != 1 || len(out.Conflicts[0].Current) != 1 || strings.Contains(out.SQL, "@") {
+		t.Fatalf("a compared column: %+v %+v %s", out.Changes[0], out.Conflicts, out.SQL)
+	}
 	tg.db.Perm.Sensitive = visible
 	if out := p.changesetFor(tg, cs); out.SQL != cs.SQL || *out.Changes[0].New["email"] != "new@x.io" {
 		t.Fatalf("visible: %+v", out)
+	}
+}
+
+// Masked callers can't name a computed column beside a sensitive one, not
+// as a key either: the conflict would tell its value.
+func TestMaskedChangesLeaveOutComputedColumns(t *testing.T) {
+	p, _, eng := newTestPanel(t)
+	eng.tables = []apitypes.DataTable{{Schema: "public", Name: "customers", PrimaryKey: []string{"id"}, Columns: []apitypes.DataColumn{
+		{Name: "id", Generated: true, Identity: true}, {Name: "email", Sensitive: true}, {Name: "email_lower", Generated: true}, {Name: "name"},
+	}}}
+	tg := &target[string]{eng: eng, db: testDB(apitypes.DataPermission{Sensitive: masked}), sensitive: []apitypes.DataColumnRef{{Schema: "public", Table: "customers", Column: "email"}}}
+	v := "a"
+	change := func(compared string) []apitypes.DataChange {
+		return []apitypes.DataChange{{Op: apitypes.DataChangeUpdate, Table: "public.customers", Key: map[string]string{"id": "1"},
+			Old: map[string]*string{"name": &v, compared: &v}, New: map[string]*string{"name": &v}}}
+	}
+	if err := p.checkSensitiveChanges(t.Context(), Actor{Name: "ada", Kind: "user", UserID: 1}, tg, change("name")); err != nil {
+		t.Fatalf("a change of a plain column: %v", err)
+	}
+	if err := p.checkSensitiveChanges(t.Context(), Actor{Name: "ada", Kind: "user", UserID: 1}, tg, change("email_lower")); err == nil {
+		t.Fatal("a masked caller compared a computed column")
+	}
+	if err := p.checkSensitiveChanges(t.Context(), Actor{Name: "ada", Kind: "user", UserID: 1}, tg, change("id")); err != nil {
+		t.Fatalf("a compared identity column: %v", err)
+	}
+	keyed := change("name")
+	keyed[0].Key = map[string]string{"email_lower": "ada@x.io"}
+	if err := p.checkSensitiveChanges(t.Context(), Actor{Name: "ada", Kind: "user", UserID: 1}, tg, keyed); err == nil {
+		t.Fatal("a masked caller guessed a computed key")
 	}
 }
 

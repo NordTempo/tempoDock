@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -90,9 +91,10 @@ func grantsSQL(dbs []string) []string {
 
 // SyncGrants gives the masked reader SELECT on every table and view of
 // the user databases, column by column on tables with sensitive columns
-// (which it can't select), as the owner, and returns GrantsHash of the
-// schema it synced for. The reader's and writer's database-level grants
-// are re-applied too, which covers databases created since setup.
+// (which it can't select, nor the generated columns beside them), as the
+// owner, and returns GrantsHash of the schema it synced for. The reader's
+// and writer's database-level grants are re-applied too, which covers
+// databases created since setup.
 func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Credentials, sensitive []apitypes.DataColumnRef) (string, error) {
 	c, _, err := e.ownerConn(ctx, t, owner)
 	if err != nil {
@@ -135,14 +137,12 @@ func maskedGrantsSQL(tables []apitypes.DataTable) []string {
 			continue
 		}
 		target := quoteTable(tb.Schema, tb.Name)
+		masked := slices.ContainsFunc(tb.Columns, func(c apitypes.DataColumn) bool { return c.Sensitive })
 		var cols []string
-		masked := false
 		for _, col := range tb.Columns {
-			if col.Sensitive {
-				masked = true
-				continue
+			if !col.Sensitive && (!masked || !col.Computed()) {
+				cols = append(cols, quoteIdent(col.Name))
 			}
-			cols = append(cols, quoteIdent(col.Name))
 		}
 		switch {
 		case !masked:
