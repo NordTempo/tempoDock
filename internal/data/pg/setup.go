@@ -131,11 +131,12 @@ func (e *Engine) ownerConnWith(ctx context.Context, t data.Target, owner data.Cr
 // and dock_writer their privileges on every user schema (grantsSQL), and
 // in every user schema revokes all of dock_reader_masked's table
 // privileges (which also drops column grants), grants it USAGE, then
-// SELECT on each relation's columns that aren't sensitive. Relations
-// another role creates later stay invisible to the roles until the next
-// sync (the owner's get dock_reader's and dock_writer's grants through
-// default privileges). The owner's fresh catalog replaces the cached one,
-// so the returned hash matches what Schema reports.
+// SELECT on each relation's columns that aren't sensitive, nor computed
+// next to a sensitive one. Relations another role creates later stay
+// invisible to the roles until the next sync (the owner's get
+// dock_reader's and dock_writer's grants through default privileges). The
+// owner's fresh catalog replaces the cached one, so the returned hash
+// matches what Schema reports.
 func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Credentials, sensitive []apitypes.DataColumnRef) (string, error) {
 	pg, _, err := e.ownerConn(ctx, t, owner)
 	if err != nil {
@@ -167,7 +168,7 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 	}
 	stmts := membershipSQL(existing)
 	stmts = append(stmts, grantsSQL(schemas)...)
-	stmts = append(stmts, maskedGrantsSQL(schema.Tables, leaks)...)
+	stmts = append(stmts, maskedGrantsSQL(schema.Tables, hiddenColumns(cat, marks), leaks)...)
 	if err := simpleExec(ctx, pg, "BEGIN;\n"+strings.Join(stmts, ";\n")+";\nCOMMIT"); err != nil {
 		return "", fmt.Errorf("grant %s, %s and %s their privileges as %s: %w", data.RoleReader, data.RoleWriter, data.RoleReaderMasked, owner.User, err)
 	}
@@ -223,9 +224,10 @@ type relRef struct{ schema, name string }
 type viewDep struct {
 	view, rel relRef
 	column    string
+	computed  bool
 }
 
-const viewDepsSQL = `SELECT DISTINCT vn.nspname, vc.relname, rn.nspname, rc.relname, coalesce(a.attname, '')
+const viewDepsSQL = `SELECT DISTINCT vn.nspname, vc.relname, rn.nspname, rc.relname, coalesce(a.attname, ''), coalesce(a.attgenerated <> '', false)
 FROM pg_rewrite r
 JOIN pg_class vc ON vc.oid = r.ev_class AND vc.relkind IN ('v', 'm')
 JOIN pg_namespace vn ON vn.oid = vc.relnamespace
@@ -242,7 +244,7 @@ func viewDeps(ctx context.Context, pg *pgx.Conn) ([]viewDep, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (viewDep, error) {
 		var d viewDep
-		err := r.Scan(&d.view.schema, &d.view.name, &d.rel.schema, &d.rel.name, &d.column)
+		err := r.Scan(&d.view.schema, &d.view.name, &d.rel.schema, &d.rel.name, &d.column, &d.computed)
 		return d, err
 	})
 }
@@ -259,8 +261,8 @@ func leakingViews(deps []viewDep, marks map[colRef]bool) map[relRef]bool {
 			if leaks[d.view] {
 				continue
 			}
-			whole := d.column == "" && hasSensitive[d.rel]
-			if whole || leaks[d.rel] || marks[colRef{d.rel.schema, d.rel.name, d.column}] {
+			derived := (d.column == "" || d.computed) && hasSensitive[d.rel]
+			if derived || leaks[d.rel] || marks[colRef{d.rel.schema, d.rel.name, d.column}] {
 				leaks[d.view], hasSensitive[d.view], changed = true, true, true
 			}
 		}
@@ -268,7 +270,7 @@ func leakingViews(deps []viewDep, marks map[colRef]bool) map[relRef]bool {
 	return leaks
 }
 
-func maskedGrantsSQL(tables []apitypes.DataTable, leaks map[relRef]bool) []string {
+func maskedGrantsSQL(tables []apitypes.DataTable, hidden map[colRef]bool, leaks map[relRef]bool) []string {
 	role := pgx.Identifier{string(data.RoleReaderMasked)}.Sanitize()
 	var out []string
 	var schema string
@@ -283,7 +285,7 @@ func maskedGrantsSQL(tables []apitypes.DataTable, leaks map[relRef]bool) []strin
 		}
 		var cols []string
 		for _, c := range t.Columns {
-			if !c.Sensitive {
+			if !hidden[colRef{t.Schema, t.Name, c.Name}] {
 				cols = append(cols, c.Name)
 			}
 		}

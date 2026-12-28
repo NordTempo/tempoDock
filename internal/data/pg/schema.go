@@ -48,6 +48,8 @@ SELECT coalesce(json_agg(r ORDER BY r.schema, r.name), '[]')::text FROM (
       CROSS JOIN unnest(p.conkey) WITH ORDINALITY k(num, ord)
       JOIN pg_attribute a ON a.attrelid = p.conrelid AND a.attnum = k.num
       WHERE p.conrelid = c.oid AND p.contype = 'p') AS primary_key,
+    (SELECT coalesce(json_agg(a.attname), '[]') FROM pg_attribute a
+      WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated <> '') AS computed,
     (SELECT coalesce(json_agg(json_build_object(
         'name', f.conname,
         'columns', (SELECT json_agg(a.attname ORDER BY k.ord) FROM unnest(f.conkey) WITH ORDINALITY k(num, ord)
@@ -100,6 +102,9 @@ const referencingSQL = relationsSQL + ` AND c.oid IN (` + namedSQL + `
 type rawTable struct {
 	apitypes.DataTable
 	Idx []rawIndex `json:"idx"`
+	// Computed are the columns made from others; DataColumn.Generated is
+	// true for identity columns too.
+	Computed []string `json:"computed"`
 }
 
 type rawIndex struct {
@@ -136,6 +141,8 @@ type tableMeta struct {
 	key []string
 
 	sysKey []string
+
+	computed []string
 }
 
 type incomingFK struct {
@@ -396,7 +403,7 @@ func parseCatalog(doc []byte, readAt time.Time) (*catalog, error) {
 		tb.Editable = (tb.Kind == apitypes.TableKindTable || tb.Kind == apitypes.TableKindPartitioned) && len(tb.PrimaryKey) > 0
 		cat.tables[i] = tb
 
-		tm := &tableMeta{DataTable: &cat.tables[i], col: make(map[string]int, len(tb.Columns))}
+		tm := &tableMeta{DataTable: &cat.tables[i], computed: r.Computed, col: make(map[string]int, len(tb.Columns))}
 		for j, col := range tb.Columns {
 			tm.col[col.Name] = j
 		}
@@ -460,6 +467,22 @@ func markSet(sensitive []apitypes.DataColumnRef) map[colRef]bool {
 	return marks
 }
 
+// hiddenColumns is what the masked reader gets no grant for: the marked
+// columns and, in their tables, the computed ones, as masks has them.
+func hiddenColumns(cat *catalog, marks map[colRef]bool) map[colRef]bool {
+	hidden := maps.Clone(marks)
+	for m := range marks {
+		if tm := cat.byName[tableKey(m.schema, m.table)]; tm != nil {
+			for _, name := range tm.computed {
+				hidden[colRef{m.schema, m.table, name}] = true
+			}
+		}
+	}
+	return hidden
+}
+
+// masks is the columns a call sees masked in tm: its sensitive ones and,
+// when there are any, every computed column, which may be made from them.
 func masks(c data.Call, tm *tableMeta) map[string]bool {
 	if !c.Masked {
 		return nil
@@ -471,6 +494,11 @@ func masks(c data.Call, tm *tableMeta) map[string]bool {
 				out = map[string]bool{}
 			}
 			out[s.Column] = true
+		}
+	}
+	if out != nil {
+		for _, name := range tm.computed {
+			out[name] = true
 		}
 	}
 	return out

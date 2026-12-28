@@ -516,6 +516,35 @@ func TestMasked(t *testing.T) {
 	})
 }
 
+// A generated column can hold a sensitive one's value, so masked callers
+// see it masked too, on pages and in SQL.
+func TestMaskedGeneratedColumns(t *testing.T) {
+	each(t, func(t *testing.T, e *Engine, tg data.Target) {
+		ownerExec(t, e, tg, "CREATE TABLE people (id INT PRIMARY KEY, name VARCHAR(50), email VARCHAR(100), email_lower VARCHAR(100) GENERATED ALWAYS AS (LOWER(email)) STORED)")
+		defer ownerExec(t, e, tg, "DROP TABLE people")
+		ownerExec(t, e, tg, "INSERT INTO people (id, name, email) VALUES (1, 'Ada', 'Ada@x.io')")
+		sens := []apitypes.DataColumnRef{{Schema: "app", Table: "people", Column: "email"}}
+		if _, err := e.SyncGrants(t.Context(), tg, owner, sens); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _, _ = e.SyncGrants(context.Background(), tg, owner, nil) }()
+		c := data.Call{Masked: true, Sensitive: sens}
+		p, err := e.Page(t.Context(), tg, c, apitypes.DataPageRequest{Table: "app.people", Limit: 1})
+		if err != nil || string(p.Rows[0]) != `[1,"Ada",{"masked":true},{"masked":true}]` {
+			t.Fatalf("masked page: %s %v", p.Rows, err)
+		}
+		if _, err := e.Page(t.Context(), tg, c, apitypes.DataPageRequest{Table: "app.people", Order: "email_lower"}); !errors.Is(err, data.ErrInvalid) {
+			t.Errorf("sort by the generated column: %v", err)
+		}
+		if f := query(t, e, tg, c, "SELECT email_lower FROM people"); f[len(f)-1].Type != apitypes.FrameError {
+			t.Errorf("masked SQL read the generated column: %+v", f)
+		}
+		if f := query(t, e, tg, c, "SELECT id, name FROM people"); f[len(f)-1].Type != apitypes.FrameEnd {
+			t.Errorf("masked SQL: %+v", f)
+		}
+	})
+}
+
 func TestCommit(t *testing.T) {
 	each(t, func(t *testing.T, e *Engine, tg data.Target) {
 		ctx := t.Context()

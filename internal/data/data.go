@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -361,14 +362,16 @@ type CancelResult struct {
 }
 
 // GrantsHash identifies what the roles' grants were synced for:
-// every table's columns and which of them are sensitive, as Schema marks
-// them. Core compares it with the hash SyncGrants returned to tell when
+// every table's columns and which of them are hidden from the masked
+// reader: the sensitive ones, as Schema marks them, and the generated ones
+// beside them. Core compares it with the hash SyncGrants returned to tell when
 // the grants are out of date.
 func GrantsHash(tables []apitypes.DataTable) string {
 	h := sha256.New()
 	for _, t := range tables {
+		marked := slices.ContainsFunc(t.Columns, func(c apitypes.DataColumn) bool { return c.Sensitive })
 		for _, c := range t.Columns {
-			_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%t\n", t.Schema, t.Name, c.Name, c.Sensitive)
+			_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%t\n", t.Schema, t.Name, c.Name, c.Sensitive || marked && c.Generated)
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil)[:16])

@@ -318,6 +318,9 @@ func markSensitive(cat *catalog, sensitive []apitypes.DataColumnRef) apitypes.Da
 	return apitypes.DataSchema{Tables: tables, ReadAt: cat.readAt}
 }
 
+// masks is the columns a call sees masked in tm: its sensitive ones and,
+// when there are any, every generated column, which may be computed from
+// them.
 func masks(c data.Call, tm *tableMeta) map[string]bool {
 	if !c.Masked {
 		return nil
@@ -329,6 +332,13 @@ func masks(c data.Call, tm *tableMeta) map[string]bool {
 				out = map[string]bool{}
 			}
 			out[s.Column] = true
+		}
+	}
+	if out != nil {
+		for _, col := range tm.Columns {
+			if col.Generated {
+				out[col.Name] = true
+			}
 		}
 	}
 	return out
