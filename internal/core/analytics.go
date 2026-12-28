@@ -59,6 +59,10 @@ type analyticsState struct {
 
 	moving    *analyticsMove
 	restoring bool
+	// unfilled: a control plane backup's analytics wait to go into the
+	// store, which takes them only while it is empty, so nothing is
+	// forwarded until they are in.
+	unfilled bool
 
 	binMu sync.Mutex
 
@@ -147,6 +151,7 @@ func (c *Core) runAnalytics(ctx context.Context, st store.AnalyticsSetting) erro
 	c.analytics.runCtx, c.analytics.runCancel = context.WithCancel(c.ctx)
 	c.analytics.serverID = serverID
 	c.analytics.client = c.storeClient(serverID, string(token))
+	c.analytics.unfilled = c.storeBackupWaits()
 	c.analytics.mu.Unlock()
 	c.ensureAnalyticsStore(serverID)
 	c.forwardFrom(c.localID)
@@ -527,7 +532,7 @@ func (c *Core) forwardOnce(sp spoolOf) error {
 	}
 	defer c.analytics.writing.RUnlock()
 	c.analytics.mu.Lock()
-	held := c.analytics.moving != nil || c.analytics.restoring
+	held := c.analytics.moving != nil || c.analytics.restoring || c.analytics.unfilled
 	c.analytics.mu.Unlock()
 	if held || cl == nil || !c.online(serverID) || !c.online(storeServer) {
 		return errNotReady

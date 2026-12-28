@@ -97,7 +97,7 @@ func (s *storeStart) problem(store, works, runningVersion string) string {
 
 func (c *Core) retryStores() {
 	c.analytics.mu.Lock()
-	analytics, analyticsServer := c.analytics.failures > 0 && c.analytics.rested(c.analytics.backoff()), c.analytics.serverID
+	analytics, analyticsServer := (c.analytics.failures > 0 || c.analytics.unfilled) && c.analytics.rested(c.analytics.backoff()), c.analytics.serverID
 	c.analytics.mu.Unlock()
 	if analytics {
 		c.ensureAnalyticsStore(analyticsServer)
@@ -122,16 +122,26 @@ func (c *Core) ensureAnalyticsStore(serverID int64) {
 		return
 	}
 	c.analytics.starting = true
+	if c.analytics.failures == 0 {
+		c.analytics.storeErr = ""
+	}
 	c.analytics.mu.Unlock()
 	c.goCounted("starting the analytics store", func() {
 		ctx, cancel := context.WithTimeout(c.ctx, storeStartTimeout)
 		defer cancel()
 
-		err := caughtErr(c.log, "starting the analytics store", func() error { return c.startStore(ctx, serverID, cl.Token) })
+		err := caughtErr(c.log, "starting the analytics store", func() error {
+			if err := c.startStore(ctx, serverID, cl.Token); err != nil {
+				return err
+			}
+			if err := c.restoreStoreBackup(ctx, cl); err != nil {
+				err = fmt.Errorf("fill the store from the control plane's backup: %w", err)
+				c.setStoreErr(err)
+				return err
+			}
+			return nil
+		})
 		c.analytics.mu.Lock()
-		if c.analytics.failures == 0 {
-			c.analytics.storeErr = ""
-		}
 		c.analytics.ended(err)
 		c.analytics.mu.Unlock()
 		if c.ctx.Err() != nil {
@@ -141,10 +151,6 @@ func (c *Core) ensureAnalyticsStore(serverID int64) {
 		if err != nil {
 			c.log.Error("analytics: start the store", "server", serverID, "err", err)
 			return
-		}
-		if err := c.restoreStoreBackup(ctx, cl); err != nil {
-			c.setStoreErr(err)
-			c.log.Error("analytics: fill the store from the control plane's backup", "err", err)
 		}
 		c.wakeForwarders()
 		c.updateGeoIP()
@@ -594,11 +600,24 @@ func (c *Core) analyticsSnapshot(ctx context.Context) (io.ReadCloser, int64, int
 	return snap, snap.Size, snap.Events, nil
 }
 
+func (c *Core) storeBackupWaits() bool {
+	for _, name := range []string{cpbackup.AnalyticsFile, cpbackup.AnalyticsInfoFile} {
+		if _, err := os.Stat(filepath.Join(c.cfg.DataDir, name)); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// restoreStoreBackup puts the analytics of the backup this control plane
+// was restored from into the store. The files go only once their events
+// are in it; until then a failure is tried again with the store's start.
 func (c *Core) restoreStoreBackup(ctx context.Context, cl *analytics.Client) error {
 	path := filepath.Join(c.cfg.DataDir, cpbackup.AnalyticsFile)
 	infoPath := filepath.Join(c.cfg.DataDir, cpbackup.AnalyticsInfoFile)
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
+		c.storeFilled()
 		return nil
 	}
 	if err != nil {
@@ -630,7 +649,8 @@ func (c *Core) restoreStoreBackup(ctx context.Context, cl *analytics.Client) err
 	if err != nil {
 		return err
 	}
-	if h.Events == 0 {
+	switch {
+	case h.Events == 0:
 		got, err := cl.Restore(ctx, f, info.Bytes)
 		if err != nil {
 			return fmt.Errorf("the analytics store didn't take the backup's data; it stays in %s: %w", path, err)
@@ -643,9 +663,24 @@ func (c *Core) restoreStoreBackup(ctx context.Context, cl *analytics.Client) err
 			return err
 		}
 		c.log.Info("analytics: the store has the backup's data", "events", info.Events, "bytes", info.Bytes)
-	} else {
-		c.log.Warn("analytics: the store has events already, so the backup's data isn't put in it", "events", h.Events)
+	case h.Events < info.Events:
+		c.storeFilled()
+		c.setStoreErr(fmt.Errorf("the analytics store already had %d events, so the %d from the control plane's backup weren't put in it; they stay in %s until you remove it", h.Events, info.Events, path))
+		return nil
+	default:
+		c.log.Info("analytics: the store has the backup's data already", "events", h.Events)
 	}
-	_ = os.Remove(infoPath)
-	return os.Remove(path)
+	c.storeFilled()
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	return os.Remove(infoPath)
+}
+
+func (c *Core) storeFilled() {
+	c.analytics.mu.Lock()
+	defer c.analytics.mu.Unlock()
+	if c.analytics.unfilled {
+		c.analytics.unfilled, c.analytics.storeErr = false, ""
+	}
 }
