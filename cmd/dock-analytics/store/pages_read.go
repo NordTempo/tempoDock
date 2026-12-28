@@ -18,6 +18,7 @@ const daysWithoutPageNext = `SELECT site_id, day::TIMESTAMP AS day FROM rollup_d
 WHERE NOT stale AND day >= (SELECT min(ts)::DATE FROM events)
   AND (site_id, day) IN (SELECT (site_id, day) FROM rollups WHERE dim = 'page')
 EXCEPT SELECT DISTINCT site_id, day::TIMESTAMP FROM rollups WHERE dim = '` + string(dimPageNext) + `'
+EXCEPT SELECT site_id, day::TIMESTAMP FROM pruned_days
 ORDER BY day, site_id`
 
 func wholeDays(day, scope string) string {

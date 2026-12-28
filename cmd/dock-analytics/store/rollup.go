@@ -58,35 +58,33 @@ CREATE TABLE IF NOT EXISTS rollup_days (
 
 // prunedSchema is the days rolled up whose raw events, or some of them,
 // are gone. A table of its own, so an older version can still open the
-// store. A store from before it finds the days it pruned by their totals
-// counting more events than it has.
+// store. Every start also adds the days such a version pruned: their
+// totals count more events than the store has, and as events are pruned
+// oldest first, so did the site's days before them.
 const prunedSchema = `
-CREATE TABLE pruned_days (
+CREATE TABLE IF NOT EXISTS pruned_days (
     site_id UINTEGER NOT NULL,
     day     DATE NOT NULL,
     PRIMARY KEY (site_id, day)
 );
-INSERT INTO pruned_days
-SELECT t.site_id, t.day FROM (
-    SELECT site_id, day, sum(pageviews + events) AS n FROM rollup_totals GROUP BY site_id, day
-) AS t LEFT JOIN (
-    SELECT site_id, ts::DATE AS day, count(*) AS n FROM events GROUP BY site_id, ts::DATE
-) AS e ON e.site_id = t.site_id AND e.day = t.day
-WHERE t.n > coalesce(e.n, 0);
+INSERT OR IGNORE INTO pruned_days
+SELECT DISTINCT r.site_id, r.day FROM rollup_totals AS r JOIN (
+    SELECT t.site_id, max(t.day) AS day FROM rollup_totals AS t LEFT JOIN (
+        SELECT site_id, ts::DATE AS day, count(*) AS n FROM events GROUP BY site_id, ts::DATE
+    ) AS e ON e.site_id = t.site_id AND e.day = t.day
+    WHERE t.pageviews::BIGINT + t.events > coalesce(e.n, 0)
+    GROUP BY t.site_id
+) AS last ON last.site_id = r.site_id AND r.day <= last.day;
 UPDATE rollup_days SET stale = false
 WHERE stale AND EXISTS (SELECT 1 FROM pruned_days AS p WHERE p.site_id = rollup_days.site_id AND p.day = rollup_days.day);
 `
 
-func (s *Store) migratePruned(ctx context.Context) error {
+func (s *Store) findPruned(ctx context.Context) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var there bool
-	if err := tx.QueryRowContext(ctx, "SELECT count(*) > 0 FROM duckdb_tables() WHERE table_name = 'pruned_days'").Scan(&there); err != nil || there {
-		return err
-	}
 	if _, err := tx.ExecContext(ctx, prunedSchema); err != nil {
 		return err
 	}

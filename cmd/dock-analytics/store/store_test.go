@@ -375,23 +375,31 @@ func TestLateEventKeepsAPrunedDaysTotals(t *testing.T) {
 	if _, err := s.Prune(t.Context(), analytics.PruneQuery{Site: 1, Before: day0.Add(day + 12*time.Hour).UnixMilli()}); err != nil {
 		t.Fatal(err)
 	}
-	write(t, s, "b", 1, at(8, time.Hour, "/"), at(8, day, "/"), at(8, 2*day, "/"))
+	write(t, s, "b", 1, at(8, time.Hour, "/"), at(8, 2*time.Hour, "/"), at(8, 3*time.Hour, "/"), at(8, day, "/"), at(8, 2*day, "/"))
 	build()
 	visitors("after late events", 3, 3, 3)
 
-	// A store from before Dock recorded pruned days, with an event for one
-	// of them waiting to be counted.
-	if _, err := s.db.ExecContext(t.Context(), "DROP TABLE pruned_days; UPDATE rollup_days SET stale = true"); err != nil {
-		t.Fatal(err)
+	// Versions that don't record pruned days leave late events waiting to
+	// be counted, for the first day as many as its totals count.
+	late := uint64(20)
+	for i, older := range []struct{ what, sql string }{
+		{"never had the table", "DROP TABLE pruned_days"},
+		{"pruned after a rollback", "DELETE FROM pruned_days"},
+		{"counted after a rollback", "UPDATE rollup_totals SET pageviews = 1 WHERE day < '" + day0.Add(2*day).Format(time.DateOnly) + "'"},
+	} {
+		if _, err := s.db.ExecContext(t.Context(), older.sql+"; UPDATE rollup_days SET stale = true"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		s = reopen()
+		build()
+		write(t, s, older.what, 1, at(late, time.Hour, "/"), at(late, 2*day, "/"))
+		late++
+		build()
+		visitors(older.what, 3, 3, 4+int64(i))
 	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s = reopen()
-	build()
-	write(t, s, "b", 2, at(9, time.Hour, "/"), at(9, day, "/"), at(9, 2*day, "/"))
-	build()
-	visitors("after an upgrade", 3, 3, 4)
 }
 
 func TestPruneKeepsDailyTotals(t *testing.T) {
