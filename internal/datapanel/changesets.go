@@ -58,7 +58,7 @@ func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChange
 	if len(tg.sensitive) > 0 {
 		out.Conflicts = slices.Clone(out.Conflicts)
 		for i := range out.Conflicts {
-			out.Conflicts[i].Message = duplicateEntry.ReplaceAllString(out.Conflicts[i].Message, "$1$2")
+			out.Conflicts[i].Message = quotedValue.ReplaceAllString(out.Conflicts[i].Message, "$1$2$3$4$5$6$7$8")
 		}
 	}
 	if changes, conflicts, touched := maskChanges(out.Changes, out.Conflicts, tg.sensitive, marksArePaths(tg.db.Engine)); touched {
@@ -74,9 +74,17 @@ func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChange
 	return out
 }
 
-// duplicateEntry matches what MySQL and MariaDB say of a key that is there
-// already. The value they quote can hold a sensitive column's.
-var duplicateEntry = regexp.MustCompile(`(?s)^(Duplicate entry) '.*'( for key )`)
+// quotedValue matches the values that databases quote when they refuse a
+// change, which can be a sensitive column's, and keeps the rest in groups.
+var quotedValue = regexp.MustCompile(`(?s)` + strings.Join([]string{
+	// MySQL and MariaDB.
+	`^(Duplicate entry) '.*'( for key )`,
+	`^(Incorrect [\w ]+ value): '.*'( for column )`,
+	`^(Truncated incorrect [\w ]+ value): '.*'$`,
+	// PostgreSQL.
+	`^([^"]+): ".*"$`,
+	`^(value) ".*"( is out of range )`,
+}, "|"))
 
 func maskKeyChanges(changes []apitypes.DataKeyChange, conflicts []apitypes.DataConflict, patterns []string) ([]apitypes.DataKeyChange, []apitypes.DataConflict, bool) {
 	touched := false

@@ -429,22 +429,37 @@ func TestChangesetMasked(t *testing.T) {
 	if out := p.changesetFor(lite, only); len(out.Changes[0].Old) != 1 || len(out.Conflicts[0].Current) != 1 || out.SQL != redactedText {
 		t.Fatalf("a compared column on libSQL: %+v %+v %s", out.Changes[0], out.Conflicts, out.SQL)
 	}
-	// A key over two columns quotes the one the change didn't name.
-	dup := cs
-	dup.Conflicts = []apitypes.DataConflict{{Reason: apitypes.ConflictFailed, Message: "Duplicate entry '7-it's' for key 'b@x.io' for key 'customers.tenant_email'"}}
-	said := func(why, want string) {
-		t.Helper()
-		if got := p.changesetFor(tg, dup).Conflicts[0].Message; got != want {
-			t.Errorf("%s: %q, want %q", why, got, want)
+	refused := func(message string) string {
+		cs := cs
+		cs.Conflicts = []apitypes.DataConflict{{Reason: apitypes.ConflictFailed, Message: message}}
+		return p.changesetFor(tg, cs).Conflicts[0].Message
+	}
+	const duplicate = "Duplicate entry '7-it's' for key 'b@x.io' for key 'customers.tenant_email'"
+	for message, want := range map[string]string{
+		// A key over two columns quotes the one the change didn't name.
+		duplicate: "Duplicate entry for key 'customers.tenant_email'",
+		"Incorrect date value: '1990-13-01' for column 'dob' at row 1":                      "Incorrect date value for column 'dob' at row 1",
+		"Truncated incorrect DOUBLE value: 'secret'":                                        "Truncated incorrect DOUBLE value",
+		"Column 'email' cannot be null":                                                     "Column 'email' cannot be null",
+		`invalid input syntax for type date: "1990-13-01"`:                                  "invalid input syntax for type date",
+		`value "99999999999" is out of range for type integer`:                              "value is out of range for type integer",
+		`duplicate key value violates unique constraint "customers_email_key"`:              `duplicate key value violates unique constraint "customers_email_key"`,
+		`null value in column "email" of relation "customers" violates not-null constraint`: `null value in column "email" of relation "customers" violates not-null constraint`,
+	} {
+		if got := refused(message); got != want {
+			t.Errorf("masked: %q, want %q", got, want)
 		}
 	}
-	said("masked", "Duplicate entry for key 'customers.tenant_email'")
 	marks := tg.sensitive
 	tg.sensitive = nil
-	said("without sensitive columns", dup.Conflicts[0].Message)
+	if got := refused(duplicate); got != duplicate {
+		t.Errorf("without sensitive columns: %q", got)
+	}
 	tg.sensitive = marks
 	tg.db.Perm.Sensitive = visible
-	said("visible", dup.Conflicts[0].Message)
+	if got := refused(duplicate); got != duplicate {
+		t.Errorf("visible: %q", got)
+	}
 	if out := p.changesetFor(tg, cs); out.SQL != cs.SQL || *out.Changes[0].New["email"] != "new@x.io" {
 		t.Fatalf("visible: %+v", out)
 	}
