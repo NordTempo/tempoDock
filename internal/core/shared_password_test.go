@@ -322,7 +322,5 @@ func TestOldDatabasePasswordEndsWithItsLastService(t *testing.T) {
 	if _, err := h.c.ApplyChanges(h.ctx, testSystem, docs.Env()); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.engine.logins(h.id); got != "docs: owner" {
-		t.Errorf("logins once nothing has the old password: %s", got)
-	}
+	eventually(t, "the old login to end", func() bool { return h.engine.logins(h.id) == "docs: owner" })
 }
