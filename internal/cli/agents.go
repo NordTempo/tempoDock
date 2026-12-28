@@ -48,13 +48,8 @@ you, signed in on the Account page. --agent narrows one agent only.`,
   dock agent set deploy=edit data=read --kinds other,previews --ask`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			for _, k := range kinds {
-				if !slices.Contains(agentKinds, k) {
-					return usageError(fmt.Sprintf("--kinds takes production, other and previews, not %q", k), "")
-				}
-			}
-			if len(kinds) == 0 {
-				kinds = agentKinds
+			if err := checkAgentKinds(kinds); err != nil {
+				return err
 			}
 			s, err := g.connect()
 			if err != nil {
@@ -65,26 +60,12 @@ you, signed in on the Account page. --agent narrows one agent only.`,
 			if err != nil {
 				return err
 			}
-			req := apitypes.AgentSettings{Agent: agent}
-			for _, arg := range args {
-				area, level, ok := strings.Cut(arg, "=")
-				if !ok {
-					return usageError(fmt.Sprintf("write each as AREA=LEVEL, like deploy=view, not %q", arg), "")
-				}
-				for _, c := range cur.Settings {
-					if c.Area != area || !slices.Contains(kinds, c.Kind) {
-						continue
-					}
-					c.Level = level
-					if ask || noAsk {
-						c.Ask = ask
-					}
-					req.Settings = append(req.Settings, c)
-				}
-				if !slices.ContainsFunc(cur.Settings, func(c apitypes.AgentSetting) bool { return c.Area == area }) {
-					return usageError(fmt.Sprintf("%q isn't an area role", area), "`dock role list` lists them, like deploy")
-				}
+			change := agentChange{args: args, kinds: kinds, ask: ask, setAsk: ask || noAsk}
+			cells, err := change.cells(cur.Settings)
+			if err != nil {
+				return err
 			}
+			req := apitypes.AgentSettings{Agent: agent, Settings: cells}
 			next, err := send[apitypes.AgentSettings](cmd.Context(), s, http.MethodPut, apiPrefix+"/me/agent-settings", req)
 			if err != nil {
 				return err
@@ -99,6 +80,48 @@ you, signed in on the Account page. --agent narrows one agent only.`,
 	set.MarkFlagsMutuallyExclusive("ask", "no-ask")
 	cmd.AddCommand(settings, set, newAgentRulesCmd(g), newAgentRuleCmd(g))
 	return cmd
+}
+
+func checkAgentKinds(kinds []string) error {
+	for _, k := range kinds {
+		if !slices.Contains(agentKinds, k) {
+			return usageError(fmt.Sprintf("--kinds takes production, other and previews, not %q", k), "")
+		}
+	}
+	return nil
+}
+
+// agentChange is what `dock agent set` and `dock agent rule` are asked to
+// change: AREA=LEVEL args, for kinds (none is all of them) and, with
+// setAsk, whether agents ask first.
+type agentChange struct {
+	args, kinds []string
+	ask, setAsk bool
+}
+
+// cells is the settings in cur the change is about, changed.
+func (ch agentChange) cells(cur []apitypes.AgentSetting) ([]apitypes.AgentSetting, error) {
+	var out []apitypes.AgentSetting
+	for _, arg := range ch.args {
+		area, level, ok := strings.Cut(arg, "=")
+		if !ok {
+			return nil, usageError(fmt.Sprintf("write each as AREA=LEVEL, like deploy=view, not %q", arg), "")
+		}
+		if !slices.ContainsFunc(cur, func(c apitypes.AgentSetting) bool { return c.Area == area }) {
+			return nil, usageError(fmt.Sprintf("%q isn't an area role", area), "`dock role list` lists them, like deploy")
+		}
+		for _, c := range cur {
+			if c.Area != area || len(ch.kinds) > 0 && !slices.Contains(ch.kinds, c.Kind) {
+				continue
+			}
+			c.Level = level
+			if ch.setAsk {
+				c.Ask = ch.ask
+			}
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 func newAgentRulesCmd(g *globals) *cobra.Command {
@@ -132,8 +155,8 @@ changes there wait for an approver.`,
   dock agent rule deploy=all --kinds production --ask`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(kinds) == 0 {
-				kinds = agentKinds
+			if err := checkAgentKinds(kinds); err != nil {
+				return err
 			}
 			s, err := g.connect()
 			if err != nil {
@@ -143,22 +166,12 @@ changes there wait for an approver.`,
 			if err != nil {
 				return err
 			}
-			var req apitypes.AgentSettings
-			for _, arg := range args {
-				area, level, ok := strings.Cut(arg, "=")
-				if !ok {
-					return usageError(fmt.Sprintf("write each as AREA=LEVEL, like data=propose, not %q", arg), "")
-				}
-				for _, c := range cur.Settings {
-					if c.Area == area && slices.Contains(kinds, c.Kind) {
-						c.Level = level
-						if ask || noAsk {
-							c.Ask = ask
-						}
-						req.Settings = append(req.Settings, c)
-					}
-				}
+			change := agentChange{args: args, kinds: kinds, ask: ask, setAsk: ask || noAsk}
+			cells, err := change.cells(cur.Settings)
+			if err != nil {
+				return err
 			}
+			req := apitypes.AgentSettings{Settings: cells}
 			next, err := send[apitypes.AgentSettings](cmd.Context(), s, http.MethodPut, apiPrefix+"/agent-rules", req)
 			if err != nil {
 				return err

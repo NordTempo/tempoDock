@@ -126,3 +126,18 @@ func TestParseServerURL(t *testing.T) {
 		t.Errorf("got %v, %v", u, err)
 	}
 }
+
+// An answer without a body, as deletes send, is a success also for a caller
+// that expects one.
+func TestNoContent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	t.Cleanup(srv.Close)
+	c, err := New(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct{}
+	if err := c.JSON(t.Context(), http.MethodDelete, "/x", nil, &out); err != nil {
+		t.Error(err)
+	}
+}
