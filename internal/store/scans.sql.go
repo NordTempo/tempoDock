@@ -645,7 +645,7 @@ JOIN services s ON s.id = r.service_id
 JOIN environments e ON e.id = s.environment_id
 JOIN projects p ON p.id = e.project_id
 WHERE r.image_scan_id = +?1 AND p.org_id = +?2
-ORDER BY r.status = 'active' DESC, r.id DESC LIMIT 200
+ORDER BY r.status = 'active' DESC, r.id DESC
 `
 
 type ListImageScanReleasesParams struct {

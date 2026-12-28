@@ -433,3 +433,33 @@ func TestOrgFindingsCap(t *testing.T) {
 	}
 	check("one ignored", limited, false, apitypes.VulnHigh, 1, false)
 }
+
+// An image hundreds of releases elsewhere run too is still found by someone
+// who sees one of its releases.
+func TestImageManyHiddenReleasesRun(t *testing.T) {
+	t.Parallel()
+	h := scanHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateService(h.ctx, testSystem, EnvRef{"blog", "production"}, apitypes.CreateServiceRequest{Name: "api"}); err != nil {
+		t.Fatal(err)
+	}
+	h.deploy(web, "app:1")
+	scan := h.waitScan(web, apitypes.ScanScanned)
+	h.deploy(web, "other:1")
+	h.deploy(ServiceRef{"blog", "production", "api"}, "app:1")
+	h.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)
+		INSERT INTO releases (service_id, number, status, source, image_ref, config, created_by, image_scan_id)
+		SELECT s.id, 1000 + i, 'superseded', 'image', 'app:1', x'7b7d', 'ada', ? FROM n, services s WHERE s.name = 'api'`, scan.ID)
+
+	limited := Actor{Kind: "token", OrgID: 1, Name: "ro", TokenID: 1, Scope: apitypes.ScopeRead, ProjectID: h.scope(web).project.ID, ProjectName: "shop"}
+	got, err := h.c.GetImage(h.ctx, limited, scan.ID)
+	if err != nil || len(got.UsedBy) != 1 || got.UsedBy[0].Service != "web" {
+		t.Errorf("the image as web's reader sees it: %+v %v", got.UsedBy, err)
+	}
+	if got, err = h.c.GetImage(h.ctx, testSystem, scan.ID); err != nil || len(got.UsedBy) != maxImageUses {
+		t.Errorf("an admin sees %d uses %v, want %d", len(got.UsedBy), err, maxImageUses)
+	}
+}

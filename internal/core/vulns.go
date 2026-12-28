@@ -219,6 +219,8 @@ func (c *Core) GetImage(ctx context.Context, a Actor, scanID int64) (apitypes.Im
 	return c.imageDetail(ctx, a, scanID, "", nil)
 }
 
+const maxImageUses = 200
+
 func (c *Core) imageDetail(ctx context.Context, a Actor, scanID int64, name string, at []vulns.Use) (apitypes.ImageDetail, error) {
 	rels, err := c.store.ListImageScanReleases(ctx, store.ListImageScanReleasesParams{ScanID: &scanID, OrgID: a.OrgID})
 	if err != nil {
@@ -228,6 +230,7 @@ func (c *Core) imageDetail(ctx context.Context, a Actor, scanID int64, name stri
 	if len(rels) == 0 {
 		return apitypes.ImageDetail{}, notFound("image %d not found; `dock images` lists the images your releases run", scanID)
 	}
+	rels = rels[:min(len(rels), maxImageUses)]
 	row, err := c.store.GetImageScan(ctx, scanID)
 	if err != nil {
 		return apitypes.ImageDetail{}, err
