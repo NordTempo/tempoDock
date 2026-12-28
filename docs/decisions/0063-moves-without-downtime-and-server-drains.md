@@ -157,9 +157,10 @@ dock-sync has the block-level deltas named above.
   tries it on an unnamed file (`O_TMPFILE`) and takes whole files when the
   time comes back changed or it can't try. Linux reports write errors to
   `syncfs` from 5.8 on.
-- **Whole seconds.** Volumes can't move to a file system that keeps those,
-  with or without blocks: the check compares times to the nanosecond, so it
-  finds differences and the move rolls back.
+- **Whole seconds.** Volumes can't move to a file system that keeps those
+  from one that keeps nanoseconds, with or without blocks: the check compares
+  times, so it would find differences. The target refuses in the first pass,
+  before anything stops.
 - **A wrong result.** The sums (two CRC-32s) only choose blocks. A patched
   file that misses its SHA-256 goes whole in the same pass.
 - **Compression.** From the sums on, the source's stream is deflated at

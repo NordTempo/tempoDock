@@ -30,7 +30,7 @@ const (
 	// about, except between a write and the mark after it: a write sets the
 	// target's current time, which stays when the target is killed or loses
 	// power right then. The source's file would need that very nanosecond,
-	// and the same size, to pass for it (see exactTimes). The next pass
+	// and the same size, to pass for it (see keepsTimes). The next pass
 	// sends either again, a large one as a patch: its sums are of what is
 	// there. No source has this time, also where only whole seconds are kept.
 	unfinished = 123_456_789_987_654_321
@@ -229,22 +229,35 @@ func openBase(p string) (*os.File, error) {
 	return f, nil
 }
 
-// exactTimes reports whether dir's file system keeps times to the
-// nanosecond, tried on a file without a name. One with whole seconds (ext3,
-// ext4 with 128-byte inodes) could give a half patched file the source's
-// time, so it isn't offered blocks, and neither is one that can't say.
-func exactTimes(dir *os.File, fstat func(int, *unix.Stat_t) error) bool {
+// timeKeeping is how a file system keeps the times it is given.
+type timeKeeping int
+
+const (
+	unknownTimes timeKeeping = iota
+	exactTimes
+	roundedTimes
+)
+
+// keepsTimes tells whether dir's file system keeps times to the
+// nanosecond, tried on a file without a name. One that rounds them (ext3,
+// ext4 with 128-byte inodes) can't hold the times of one that doesn't. Only
+// one that keeps them is offered blocks: another could give a half patched
+// file the source's time.
+func keepsTimes(dir *os.File, fstat func(int, *unix.Stat_t) error) timeKeeping {
 	fd, err := unix.Openat(int(dir.Fd()), ".", unix.O_TMPFILE|unix.O_WRONLY|unix.O_CLOEXEC, 0o600)
 	if err != nil {
-		return false
+		return unknownTimes
 	}
 	defer func() { _ = unix.Close(fd) }()
 	ts := unix.NsecToTimespec(unfinished)
 	var st unix.Stat_t
 	if unix.UtimesNanoAt(unix.AT_FDCWD, fmt.Sprintf("/proc/self/fd/%d", fd), []unix.Timespec{ts, ts}, 0) != nil || fstat(fd, &st) != nil {
-		return false
+		return unknownTimes
 	}
-	return st.Mtim.Nano() == unfinished
+	if st.Mtim.Nano() != unfinished {
+		return roundedTimes
+	}
+	return exactTimes
 }
 
 // markAsked puts the time unfinished of every asked file on disk, before
