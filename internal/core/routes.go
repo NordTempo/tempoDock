@@ -49,8 +49,8 @@ func (l *serverLocks) hold(serverID int64) (release func()) {
 // site, service and release (ADR 0037) and, unless the site's auto_script
 // is off, the script added to their pages (ADR 0106), and the active
 // release's security headers (ADR 0107); services that moved away are
-// forwarded with their domains, except generated ones under another
-// server's base (ADR 0063); a domain's paths go to their own services
+// forwarded with the domains they had here, so without the ones generated
+// under another server's base since (ADR 0063); a domain's paths go to their own services
 // (domain_paths.go); redirect domains redirect, and
 // those of a stopped service answer 503 saying so (ADR 0050), uncounted
 // (2026-12-17-dock-answers-are-not-traffic.md). Those of an
@@ -152,16 +152,20 @@ func (c *Core) writeRoutes(ctx context.Context, serverID int64, override map[int
 	held := c.heldServices()
 	holdPorts := c.holdPorts(serverID)
 	var base string
+	var newer []string
 	if len(fwd) > 0 {
 		srv, err := c.store.GetServer(ctx, serverID)
 		if err != nil {
 			return err
 		}
 		base = c.ingressOf(srv).baseDomain
+		if newer, err = c.store.ListGeneratedSinceForwards(ctx, serverID); err != nil {
+			return err
+		}
 	}
 	for _, f := range fwd {
 
-		if f.Generated && !underBase(f.Hostname, base) {
+		if slices.Contains(newer, f.Hostname) && !underBase(f.Hostname, base) {
 			continue
 		}
 		held[f.ServiceID] = true
