@@ -3,6 +3,8 @@ package core
 import (
 	"archive/tar"
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -355,4 +357,140 @@ func TestControlPlaneBackupHasTheAnalyticsStore(t *testing.T) {
 		_, err := os.Stat(filepath.Join(h2.opts.Config.DataDir, cpbackup.AnalyticsFile))
 		return os.IsNotExist(err)
 	})
+}
+
+// storeBackup is an analytics store's snapshot with events, as a control
+// plane's backup holds it.
+func storeBackup(t *testing.T, events ...[]byte) []byte {
+	t.Helper()
+	h := newHarness(t)
+	h.rt.AppendSpool(events...)
+	if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the events in the store", func() bool { return storeEvents(h) == len(events) })
+	r, _, _, err := h.c.analyticsSnapshot(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	b, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// placeStoreBackup writes the files a restored control plane finds in its
+// data dir: data, said to be bytes long with events in it.
+func (h *harness) placeStoreBackup(data []byte, bytes int, events int64) (path string) {
+	h.t.Helper()
+	path = filepath.Join(h.opts.Config.DataDir, cpbackup.AnalyticsFile)
+	info := fmt.Sprintf(`{"bytes":%d,"events":%d}`, bytes, events)
+	for name, b := range map[string][]byte{path: data, filepath.Join(h.opts.Config.DataDir, cpbackup.AnalyticsInfoFile): []byte(info)} {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o700), os.WriteFile(name, b, 0o600)); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+	return path
+}
+
+// A store that didn't take the backup's analytics keeps waiting for them:
+// nothing else goes in, a restart doesn't drop them, and a later try fills
+// the store.
+func TestStoreBackupSurvivesAFailedRestore(t *testing.T) {
+	t.Parallel()
+	data := storeBackup(t, pageview(1), pageview(2))
+	h := newHarness(t)
+	path := h.placeStoreBackup(data[:len(data)/2], len(data), 2)
+	// The spool still has the two events that are in the backup.
+	h.rt.AppendSpool(pageview(1), pageview(2), pageview(3))
+	if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {
+		t.Fatal(err)
+	}
+	failed := func(what string) {
+		t.Helper()
+		eventually(t, what, func() bool {
+			st, err := h.c.AnalyticsStatus(h.ctx, testSystem)
+			return err == nil && !st.Starting && strings.Contains(st.Error, path)
+		})
+	}
+	failed("the restore to fail")
+	h.c.ensureAnalyticsStore(h.c.localID)
+	failed("the restore to fail again")
+	if n := storeEvents(h); n != 0 {
+		t.Fatalf("%d events went into the store before the backup's", n)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("the backup's analytics: %v", err)
+	}
+
+	h.placeStoreBackup(data, len(data), 2)
+	h.c.analytics.mu.Lock()
+	h.c.analytics.endedAt = now().Add(-time.Hour)
+	h.c.analytics.mu.Unlock()
+	h.c.retryStores()
+	eventually(t, "the backup's events and the new one", func() bool { return storeEvents(h) == 3 })
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("the backup's analytics are still there: %v", err)
+	}
+}
+
+// A store that already holds other events can't take the backup's, however
+// many it has: they stay on disk, the status says so, and new events go on.
+func TestStoreBackupStaysWhenTheStoreHasEvents(t *testing.T) {
+	t.Parallel()
+	data := storeBackup(t, pageview(1), pageview(2))
+	for name, own := range map[string][][]byte{
+		"fewer": {pageview(3)},
+		"more":  {pageview(3), pageview(4), pageview(5)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.rt.AppendSpool(own...)
+			if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "the store's own events", func() bool { return storeEvents(h) == len(own) })
+			waitStoreStarted(t, h.c, h.c.localName())
+			path := h.placeStoreBackup(data, len(data), 2)
+			h.c.ensureAnalyticsStore(h.c.localID)
+			eventually(t, "the status to name the file", func() bool {
+				st, err := h.c.AnalyticsStatus(h.ctx, testSystem)
+				return err == nil && !st.Starting && strings.Contains(st.Error, path)
+			})
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("the backup's analytics: %v", err)
+			}
+			h.rt.AppendSpool(pageview(6))
+			eventually(t, "the next event", func() bool { return storeEvents(h) == len(own)+1 })
+		})
+	}
+}
+
+// Removing a backup's analytics that can't be read goes on without them.
+func TestStoreBackupRemovedByHand(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	path := h.placeStoreBackup([]byte("damaged"), 100, 2)
+	h.rt.AppendSpool(pageview(1))
+	if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the status to say how to go on", func() bool {
+		st, err := h.c.AnalyticsStatus(h.ctx, testSystem)
+		return err == nil && !st.Starting && strings.Contains(st.Error, "remove "+path)
+	})
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	h.c.analytics.mu.Lock()
+	h.c.analytics.endedAt = now().Add(-time.Hour)
+	h.c.analytics.mu.Unlock()
+	h.c.retryStores()
+	eventually(t, "the new event", func() bool { return storeEvents(h) == 1 })
+	if st, err := h.c.AnalyticsStatus(h.ctx, testSystem); err != nil || st.Error != "" {
+		t.Errorf("status %q, %v", st.Error, err)
+	}
 }
