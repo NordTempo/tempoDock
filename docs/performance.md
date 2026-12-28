@@ -461,7 +461,7 @@ directory of the path before it. A `context.WithTimeout` or a
 | Running step clock (browser) | `web/src/ui/clock.ts` (`useNow`) | 1 s, one timer for the whole page | a release in flight is on screen (its steps, the overview's progress header) and the tab is visible | one state update; the step table and header re-render their text |
 | Replay player clock (browser) | `web/src/features/analytics/ReplayPlayer.tsx` | 250 ms | a session replay is playing | one state update |
 | Session recorder flush (visitor's browser) | `web/src/recorder/recorder.ts` (`/_dock/a/r.js`) | 5 s | a sampled page load of a site that records is open | one POST of the recorded chunk, when there is one |
-| CLI deploy follow refetch | `internal/cli/follow.go` | 15 s | `dock deploy` is following releases | one GET per open release |
+| CLI deploy follow refetch | `internal/cli/follow.go`, `release_wait.go` | 15 s | `dock deploy` is following releases, or `dock release wait` waits for a queued one | one GET per open or queued release |
 | CLI domain wait | `internal/cli/domains.go` | 10 s | `dock domain add` waits for DNS | one GET |
 | Analytics spool tail | `internal/node/collect/collect.go` | once, a second after the first event that arrives while the tail is caught up | events, replay chunks or spans wait to go to the control plane; each spool has its own tail | one timer; then one spool read of up to 1,000 events |
 | Analytics forwarder retry | `internal/core/analytics.go` | 1 s, doubling to 30 s | the store doesn't answer or a write fails | one cursor request to the store |

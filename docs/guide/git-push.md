@@ -13,6 +13,7 @@ dock git connect acme/monorepo --watch 'apps/web/**' --watch 'packages/ui/**'
 dock git connect https://gitlab.com/acme/platform/shop --branch main
 dock git status                                           # source, queued push, last delivery, skipped pushes
 dock git deploy                                           # the branch's head now (or --ref <sha>)
+dock release wait                                         # until that deploy is live or failed
 dock git disconnect
 ```
 

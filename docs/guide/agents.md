@@ -197,7 +197,8 @@ progress to stderr. With `--json` it then prints the final release
 (`number`, `status`, `error_code`, ...), also when it failed. To follow a
 release that is already running (another deploy, or one whose wait was
 cut off), `dock release wait [N]` waits until it is done and exits the
-same way.
+same way. After `dock git deploy` it waits for the queued commit's release
+to start first, and exits 6 when none could.
 
 A failed deploy needs no rollback. To learn why it failed (or why the live
 release crash loops or turned unhealthy), `dock diagnose --json` (MCP

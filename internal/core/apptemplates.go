@@ -432,7 +432,7 @@ func (c *Core) deployCommit(ctx context.Context, a Actor, ss svcScope, sha strin
 	}
 	defer func() {
 		if err != nil {
-			c.gitEvent(conn.ID, fmt.Sprintf("deploy %s: not deployed: %s", repohost.ShortSHA(sha), c.errorLine(err)))
+			c.gitEvent(conn.ID, fmt.Sprintf("deploy %s: %s: %s", repohost.ShortSHA(sha), apitypes.GitNotDeployed, c.errorLine(err)))
 		}
 	}()
 	cred, err := c.gitCred(ctx, ss, conn)

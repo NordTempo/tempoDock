@@ -717,7 +717,7 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 		return gitDone
 	}
 	if ss.svc.ArchivedAt != nil {
-		return finish(fmt.Sprintf("push %s: not deployed, the service is archived", repohost.ShortSHA(sha)))
+		return finish(fmt.Sprintf("push %s: %s, the service is archived", repohost.ShortSHA(sha), apitypes.GitNotDeployed))
 	}
 	if _, err := c.store.GetInFlightRelease(ctx, serviceID); err == nil {
 		return gitDone
@@ -750,7 +750,7 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 		if ctx.Err() != nil {
 			return gitDone
 		}
-		return finish(fmt.Sprintf("push %s: not deployed: %s", repohost.ShortSHA(sha), c.errorLine(err)))
+		return finish(fmt.Sprintf("push %s: %s: %s", repohost.ShortSHA(sha), apitypes.GitNotDeployed, c.errorLine(err)))
 	}
 
 	fctx, cancel := context.WithTimeout(ctx, gitFetchTimeout)
@@ -802,7 +802,7 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 	if conn.PostStatus {
 		c.postGitStatus(ss, conn, store.Release{}, "error", c.errorLine(err))
 	}
-	return finish(fmt.Sprintf("push %s: not deployed: %s", repohost.ShortSHA(sha), c.errorLine(err)))
+	return finish(fmt.Sprintf("push %s: %s: %s", repohost.ShortSHA(sha), apitypes.GitNotDeployed, c.errorLine(err)))
 }
 
 func (c *Core) gitDeployStart(ss svcScope, rel store.Release) {

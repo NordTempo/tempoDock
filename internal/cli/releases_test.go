@@ -58,7 +58,7 @@ func TestReleaseWait(t *testing.T) {
 		r := ok[apitypes.Release](t, append([]string{"release", "show", "2"}, web...)...)
 		return r.Status == apitypes.ReleaseHealthChecking
 	})
-	code, _, stderr = exec(t, append([]string{"release", "wait", "--timeout", "50ms"}, web...)...)
+	code, _, stderr = exec(t, append([]string{"release", "wait", "--timeout", "500ms"}, web...)...)
 	if code != int(output.ExitError) || !strings.Contains(stderr, "still health_checking") || !strings.Contains(stderr, "`dock release wait 2 -p shop -e production -s web`") {
 		t.Fatalf("wait --timeout: exit %d\n%s", code, stderr)
 	}
