@@ -186,6 +186,7 @@ func TestUnhealthyDiagnosis(t *testing.T) {
 
 	h.rt.SetHealth(id, node.HealthUnhealthy, "GET /healthz returned 404")
 	h.until("first restart", func() bool { return h.restarts(name) == 1 })
+	h.healthSettled()
 	if a := h.openAlert(key, true); strings.Contains(a.Message, "Likely cause") {
 		t.Fatalf("diagnosed before a restart failed to help: %q", a.Message)
 	}

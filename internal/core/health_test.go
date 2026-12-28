@@ -229,6 +229,31 @@ func TestReconcileKeepsHowLongAServiceWasHealthy(t *testing.T) {
 	}
 }
 
+// A service that ran well for hours before it broke for good gets the
+// backoff too: a restart that didn't help makes the alert critical, and the
+// next one waits.
+func TestBackoffAfterALongHealthyTime(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
+	ss, id := h.deployHealthy(web), h.ctrID(web, 1)
+	h.c.health.mu.Lock()
+	h.c.health.state(ss.svc.ID, id).healthyAt = time.Now().Add(-5 * time.Hour)
+	h.c.health.mu.Unlock()
+
+	h.rt.SetHealth(id, node.HealthUnhealthy, "timed out")
+	h.until("the first restart", func() bool { return h.restarts(h.ctr(web, 1)) == 1 })
+	h.healthSettled()
+	h.rt.SetHealth(id, node.HealthUnhealthy, "timed out")
+	h.until("a critical alert", func() bool {
+		return h.openAlert(healthAlertKey(ss.svc.ID), true).Severity == string(apitypes.SeverityCritical)
+	})
+	h.healthSettled()
+	if n := h.restarts(h.ctr(web, 1)); n != 1 {
+		t.Errorf("%d restarts, want the second to wait", n)
+	}
+}
+
 // An unhealthy alert from before a daemon restart follows what happened
 // meanwhile: it resolves when its service turned healthy, and says why the
 // check fails now when it still does.
