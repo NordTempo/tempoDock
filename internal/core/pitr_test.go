@@ -875,6 +875,8 @@ func TestSnapshotRestoreStartsANewArchive(t *testing.T) {
 						close(copying)
 						<-stuck
 					case how == "fails" && copies == 1:
+						// Someone looks at the backups meanwhile.
+						h.c.pitr.SetEnded(ss.svc.ID, map[string]time.Time{before: time.Now()})
 						return node.JobResult{ExitCode: 1, Output: "cp: No space left on device\n"}, nil
 					}
 				}
@@ -897,6 +899,9 @@ func TestSnapshotRestoreStartsANewArchive(t *testing.T) {
 			}
 			if after, _ := h.archive(ss); (after == before) != (how == "fails") {
 				t.Fatalf("archive %s, was %s", after, before)
+			}
+			if _, ended := h.c.pitr.Ended(ss.svc.ID)[before]; how == "fails" && ended {
+				t.Error("the archive that goes on is taken for a finished one")
 			}
 			h.until("the new archive's base backup", func() bool { _, based := h.archive(ss); return based })
 		})

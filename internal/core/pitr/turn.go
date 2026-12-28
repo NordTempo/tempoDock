@@ -246,6 +246,7 @@ func (s *Service) ArchiveInto(ctx context.Context, svc scope.Service, generation
 	if err := s.d.Store.SetPITRGeneration(ctx, store.SetPITRGenerationParams{Generation: generation, ServiceID: svc.Svc.ID}); err != nil {
 		return fmt.Errorf("set the point-in-time archive: %w", err)
 	}
+	s.SetEnded(svc.Svc.ID, nil)
 	if _, _, err := s.KeepArchiver(ctx, svc); err != nil {
 		s.d.Log.Warn("move the WAL archiver to another generation", "service", svc.String(), "err", err)
 		s.removeArchiver(ctx, svc)
