@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -71,6 +72,73 @@ type routeOverride struct {
 }
 
 func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override map[int64]routeOverride) error {
+	err := c.writeRoutes(ctx, serverID, override)
+	if err == nil || override == nil {
+		c.routesWritten(serverID, err)
+	}
+	return err
+}
+
+const (
+	routesRetryAfter     = 5 * time.Second
+	routesRetryDoublings = 6
+)
+
+// routesFailed are the servers whose routes couldn't be written, each with
+// when they are written again, first after after.
+type routesFailed struct {
+	mu      sync.Mutex
+	after   time.Duration
+	servers map[int64]*routesRetry
+}
+
+// routesRetry is a server whose routes couldn't be written.
+type routesRetry struct {
+	tries int
+	timer *time.Timer
+}
+
+// routesWritten notes how writing a server's routes went. After a failure
+// they are written again, with longer and longer waits, until that works;
+// a server that is offline gets them when it reconnects.
+func (c *Core) routesWritten(serverID int64, err error) {
+	if err == nil {
+		c.closeStaleHolds(serverID)
+	}
+	c.routesFailed.mu.Lock()
+	defer c.routesFailed.mu.Unlock()
+	r := c.routesFailed.servers[serverID]
+	if err == nil || !c.online(serverID) {
+		if r != nil {
+			r.timer.Stop()
+			delete(c.routesFailed.servers, serverID)
+		}
+		return
+	}
+	if r == nil {
+		r = &routesRetry{}
+		c.routesFailed.servers[serverID] = r
+	} else {
+		r.timer.Stop()
+	}
+	r.timer = c.afterCaught(c.routesFailed.after<<min(r.tries, routesRetryDoublings), "writing a server's routes again", func() { c.retryRoutes(serverID) })
+	r.tries++
+}
+
+func (c *Core) retryRoutes(serverID int64) {
+	if c.ctx.Err() != nil || !c.online(serverID) {
+		return
+	}
+	c.goCounted("writing a server's routes again", func() {
+		if err := c.applyRoutes(c.ctx, serverID); err != nil {
+			c.log.Error("write a server's routes again", "server", serverID, "err", err)
+			return
+		}
+		c.log.Info("a server's routes are in after a failure", "server", serverID)
+	})
+}
+
+func (c *Core) writeRoutes(ctx context.Context, serverID int64, override map[int64]routeOverride) error {
 	c.routesChanged.Add(1)
 	rows, err := c.store.ListRoutableDomains(ctx, serverID)
 	if err != nil {
