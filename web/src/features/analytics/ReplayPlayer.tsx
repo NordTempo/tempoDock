@@ -1,3 +1,4 @@
+import { copyText } from "../../ui/copyText";
 import "@rrweb/replay/dist/style.css";
 import { Replayer } from "@rrweb/replay";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
@@ -358,7 +359,7 @@ function Player({
             onClick={() => {
               const u = new URL(window.location.href);
               u.searchParams.set("t", String(Math.floor(now / 1000)));
-              void navigator.clipboard.writeText(u.toString());
+              void copyText(u.toString());
             }}
           >
             Copy link at {mmss(now)}

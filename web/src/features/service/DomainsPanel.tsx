@@ -14,6 +14,7 @@ import type { Domain, DomainPath, ServiceRef } from "../../data/types";
 import { watchQuery } from "../../data/watch";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
+import { copyText } from "../../ui/copyText";
 import { ago, isoDay, isWildcard, shellArg } from "../../ui/format";
 import {
   Act,
@@ -426,9 +427,8 @@ function DomainRow({
               <>
                 <MoreItem
                   close={close}
-                  onClick={() => {
-                    void navigator.clipboard.writeText(d.url);
-                    notify(`Copied ${d.url}`);
+                  onClick={async () => {
+                    if (await copyText(d.url)) notify(`Copied ${d.url}`);
                   }}
                 >
                   Copy its address

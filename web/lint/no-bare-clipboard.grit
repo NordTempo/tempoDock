@@ -1,0 +1,6 @@
+language js
+
+`navigator.clipboard` as $clipboard where {
+  $filename <: not includes "copyText.ts",
+  register_diagnostic(span=$clipboard, message="Browsers have no navigator.clipboard on a plain http page. Copy with copyText (src/ui/copyText.ts), which says when nothing was copied.")
+}

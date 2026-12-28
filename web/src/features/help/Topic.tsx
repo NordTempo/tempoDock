@@ -1,6 +1,7 @@
 import { Link, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 import { useCurrentContext, useOrg } from "../../shell/location";
+import { copyText } from "../../ui/copyText";
 import { notify } from "../../ui/notice";
 import { orgPlaces, type Place, projectPlaces, servicePlaces } from "./places";
 import type { TopicMatch } from "./search";
@@ -116,11 +117,9 @@ function DoRow({
             title="Copy"
             aria-label={`Copy: ${cli}`}
             className="self-start text-left font-mono text-xs text-fg hover:text-info"
-            onClick={() =>
-              navigator.clipboard
-                .writeText(cli)
-                .then(() => notify("Command copied"))
-            }
+            onClick={async () => {
+              if (await copyText(cli)) notify("Command copied");
+            }}
           >
             <CliWords cli={cli} />
           </button>

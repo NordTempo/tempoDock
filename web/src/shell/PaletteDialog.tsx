@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { useSeesPlatform } from "../data/queries";
 import { openHelp } from "../features/help/open";
+import { copyText } from "../ui/copyText";
 import { useMountEffect } from "../ui/hooks";
 import { ErrorText } from "../ui/kit";
 import { toneText } from "../ui/status";
@@ -144,7 +145,7 @@ export default function PaletteDialog({
       !window.getSelection()?.toString()
     ) {
       event.preventDefault();
-      navigator.clipboard.writeText(selected.command.cli);
+      void copyText(selected.command.cli);
     }
   }
 
