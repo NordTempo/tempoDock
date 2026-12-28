@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/data/mongo/wire"
 )
 
@@ -43,7 +44,7 @@ func Start() (*Server, error) {
 	name := "dock-mongotest-" + rand.Text()
 	out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::27017",
 		"-e", "MONGO_INITDB_ROOT_USERNAME="+Root, "-e", "MONGO_INITDB_ROOT_PASSWORD="+Password,
-		Image, "mongod", "--wiredTigerCacheSizeGB", "0.25").CombinedOutput()
+		"--entrypoint", "sh", Image, "-c", dbtemplates.MongoCmd).CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("docker run: %w: %s", err, out)
 	}

@@ -155,6 +155,14 @@ func mysqlTemplate(name apitypes.Template, title, license, description, image, s
 // MongoPort is the port the MongoDB template listens on.
 const MongoPort = 27017
 
+// MongoCmd starts the MongoDB template's image. On a new volume its
+// entrypoint first runs a temporary server and goes on when that one's lock
+// file is empty, with its port maybe still taken; here it goes on once the
+// temporary server is gone.
+const MongoCmd = `exec bash -c 'mongod() { command mongod "$@"; ` +
+	`if [ "${!#}" = --shutdown ]; then while ps "$(<"$pidfile")" >/dev/null; do sleep 0.1; done; fi; }; ` +
+	`export -f mongod; exec docker-entrypoint.sh mongod --wiredTigerCacheSizeGB 0.25'`
+
 // mongoTemplate is the MongoDB template (ADR 0110) running image, the
 // official one: its entrypoint creates the root user from the
 // MONGO_INITDB_ROOT_* variables on a new volume and then turns
@@ -170,7 +178,7 @@ func mongoTemplate(image string) Template {
 		Port:        MongoPort,
 		MountPath:   "/data/db",
 		MemoryMB:    512,
-		Cmd:         "exec docker-entrypoint.sh mongod --wiredTigerCacheSizeGB 0.25",
+		Cmd:         MongoCmd,
 		Backup:      apitypes.BackupMongoDB,
 		Database:    apitypes.DatabaseMongoDB,
 		Vars: func(svc, password string) map[string]string {

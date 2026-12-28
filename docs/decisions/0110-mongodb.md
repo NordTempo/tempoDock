@@ -39,6 +39,8 @@ compose import that warned "Dock has no template for mongo".
 - **Health:** a TCP connect on the network, as for MySQL and Redis. The
   entrypoint creates the root user on a server listening on its loopback
   alone, so the port opens only once the real server runs.
+  The start command waits until that first server is gone: the
+  entrypoint doesn't, and the real one then fails on a port still taken.
 - **Backups:** `mongodump --archive` of every database, from the
   template's own image, streamed into restic (`mongodb.archive`). A
   single server has no oplog, so `--oplog` can't make the dump one moment
