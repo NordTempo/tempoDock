@@ -997,7 +997,7 @@ func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentM
 	defer context.AfterFunc(ctx, func() {
 		_, _ = manR.CloseWithError(ctx.Err()), opsR.CloseWithError(ctx.Err())
 	})()
-	name := ss.public().DockerName(fmt.Sprintf("move%d_%d", m.ID, time.Now().UnixNano()))
+	name := ss.public().DockerName(node.JobName(fmt.Sprintf("move%d", m.ID)))
 	recvScript := "exec " + node.SyncPath + " recv " + root
 	if root != syncVolRoot {
 		recvScript = "mkdir -p " + root + " && " + recvScript

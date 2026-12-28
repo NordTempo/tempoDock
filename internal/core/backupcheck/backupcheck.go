@@ -377,7 +377,7 @@ func (s *Service) job(ctx context.Context, t Target) error {
 		return errors.New("the backups moved to other storage meanwhile")
 	}
 	_, err = s.d.Jobs.Restic(ctx, t.ServerID, rt, repo, node.JobSpec{
-		Name: fmt.Sprintf("dock_backup_check_%d", now().UnixNano()), Image: s.d.ResticImage,
+		Name: node.JobName("dock_backup_check"), Image: s.d.ResticImage,
 		Labels: node.Labels{ControlPlane: s.d.Install}, Script: restic.VerifyScript, Env: repo.Env(),
 	})
 	return err

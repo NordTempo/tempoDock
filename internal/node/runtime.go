@@ -9,6 +9,7 @@ package node
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"net"
@@ -351,6 +352,12 @@ const RoleRegistryGC = "registry-gc"
 
 // MaxJobOutput caps JobResult.Output: the tail of the job's output is kept.
 const MaxJobOutput = 256 << 10
+
+// JobName is a name for a one-off container that starts with prefix and that
+// no other has, also when jobs start at the same moment.
+func JobName(prefix string) string {
+	return prefix + "_" + strings.ToLower(rand.Text()[:12])
+}
 
 // JobSpec describes a one-off container.
 type JobSpec struct {

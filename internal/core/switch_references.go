@@ -824,7 +824,7 @@ func (c *Core) streamData(ctx context.Context, from, to dataPlace, load func(ctx
 	goErr(&wg, c.log, "reading a database that moves", &dumpErr, func() (err error) {
 		defer func() { _ = pw.CloseWithError(cmp.Or(err, io.EOF)) }()
 		res, err := rt.RunJob(ctx, node.JobSpec{
-			Name:  from.ss.public().DockerName(fmt.Sprintf("move_%d", now().UnixNano())),
+			Name:  from.ss.public().DockerName(node.JobName("move")),
 			Image: image, Labels: c.labels(from.ss, 0), Env: env, Script: dbcopy.PostgresStream, Network: from.ss.public().Network(),
 			Resources: node.Resources{MemoryBytes: jobrun.MemoryMB << 20, NanoCPUs: 1e9},
 			Stream:    &node.JobStream{Stdout: pw, Stderr: &out},
