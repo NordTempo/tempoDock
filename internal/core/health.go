@@ -121,9 +121,9 @@ func (c *Core) onHealth(ss svcScope, containerID string, health string, now time
 			h.unhealthy = true
 			if h.since.IsZero() {
 				h.since = now
-			}
-			if !h.healthyAt.IsZero() && now.Sub(h.healthyAt) >= healthCalm {
-				h.streak = 0
+				if !h.healthyAt.IsZero() && now.Sub(h.healthyAt) >= healthCalm {
+					h.streak = 0
+				}
 			}
 		}
 		start := !h.busy
