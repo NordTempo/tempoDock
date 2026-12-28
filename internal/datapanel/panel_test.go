@@ -434,17 +434,22 @@ func TestChangesetMasked(t *testing.T) {
 		cs.Conflicts = []apitypes.DataConflict{{Reason: apitypes.ConflictFailed, Message: message}}
 		return p.changesetFor(tg, cs).Conflicts[0].Message
 	}
+	const masked = "the database refused it; its message is masked for you, as it can quote a value"
 	const duplicate = "Duplicate entry '7-it's' for key 'b@x.io' for key 'customers.tenant_email'"
 	for message, want := range map[string]string{
 		// A key over two columns quotes the one the change didn't name.
 		duplicate: "Duplicate entry for key 'customers.tenant_email'",
 		"Incorrect date value: '1990-13-01' for column 'dob' at row 1":                      "Incorrect date value for column 'dob' at row 1",
-		"Truncated incorrect DOUBLE value: 'secret'":                                        "Truncated incorrect DOUBLE value",
 		"Column 'email' cannot be null":                                                     "Column 'email' cannot be null",
 		`invalid input syntax for type date: "1990-13-01"`:                                  "invalid input syntax for type date",
-		`value "99999999999" is out of range for type integer`:                              "value is out of range for type integer",
 		`duplicate key value violates unique constraint "customers_email_key"`:              `duplicate key value violates unique constraint "customers_email_key"`,
 		`null value in column "email" of relation "customers" violates not-null constraint`: `null value in column "email" of relation "customers" violates not-null constraint`,
+		"CONSTRAINT `age` failed for `shop`.`customers`":                                    "CONSTRAINT `age` failed for `shop`.`customers`",
+		"Cannot add or update a child row: a foreign key constraint fails (`shop`.`orders`, CONSTRAINT `o1` FOREIGN KEY (`customer`) REFERENCES `customers` (`id`))": "Cannot add or update a child row: a foreign key constraint fails (`shop`.`orders`, CONSTRAINT `o1` FOREIGN KEY (`customer`) REFERENCES `customers` (`id`))",
+		// Anything else may quote a value.
+		"Table has no partition for value 1990":         masked,
+		`invalid input value for enum "Role": "secret"`: masked,
+		`"1e999" is out of range for type real`:         masked,
 	} {
 		if got := refused(message); got != want {
 			t.Errorf("masked: %q, want %q", got, want)

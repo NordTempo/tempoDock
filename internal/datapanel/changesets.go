@@ -57,8 +57,8 @@ func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChange
 	}
 	if len(tg.sensitive) > 0 {
 		out.Conflicts = slices.Clone(out.Conflicts)
-		for i := range out.Conflicts {
-			out.Conflicts[i].Message = quotedValue.ReplaceAllString(out.Conflicts[i].Message, "$1$2$3$4$5$6$7$8")
+		for i, cf := range out.Conflicts {
+			out.Conflicts[i].Message = maskRefusal(tg.db.Engine, cf)
 		}
 	}
 	if changes, conflicts, touched := maskChanges(out.Changes, out.Conflicts, tg.sensitive, marksArePaths(tg.db.Engine)); touched {
@@ -74,17 +74,33 @@ func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChange
 	return out
 }
 
-// quotedValue matches the values that databases quote when they refuse a
-// change, which can be a sensitive column's, and keeps the rest in groups.
-var quotedValue = regexp.MustCompile(`(?s)` + strings.Join([]string{
-	// MySQL and MariaDB.
-	`^(Duplicate entry) '.*'( for key )`,
-	`^(Incorrect [\w ]+ value): '.*'( for column )`,
-	`^(Truncated incorrect [\w ]+ value): '.*'$`,
-	// PostgreSQL.
-	`^([^"]+): ".*"$`,
-	`^(value) ".*"( is out of range )`,
-}, "|"))
+// refusals are the messages of MySQL, MariaDB and PostgreSQL that a masked
+// caller may read. Their groups leave out the values they quote.
+var refusals = regexp.MustCompile(`(?s)^(?:` + strings.Join([]string{
+	`(Duplicate entry) '.*'( for key '[^']*')`,
+	`(Incorrect [^']* value): '.*'( for column '[^']*' at row \d+)`,
+	`((?:Data too long|Data truncated|Out of range value) for column '[^']*' at row \d+)`,
+	`(Column '[^']*' cannot be null)`,
+	`(Field '[^']*' doesn't have a default value)`,
+	`(Check constraint '[^']*' is violated\.)`,
+	"(CONSTRAINT `[^`]*` failed for `[^`]*`\\.`[^`]*`)",
+	`(Cannot (?:add or update a child|delete or update a parent) row: a foreign key constraint fails [^']*)`,
+
+	`((?:null value|new row|duplicate key value|insert or update|update or delete|conflicting key value) [^:]*violates [a-z -]+ constraint[^:]*)`,
+	`(invalid input syntax for type [a-z ]+): ".*"`,
+	`(value too long for type [a-z ]+\(\d+\))`,
+}, "|") + `)$`)
+
+func maskRefusal(engine apitypes.DataEngine, cf apitypes.DataConflict) string {
+	quotes := engine == apitypes.EngineMySQL || engine == apitypes.EnginePostgres
+	if cf.Reason != apitypes.ConflictFailed || !quotes {
+		return cf.Message
+	}
+	if m := refusals.FindStringSubmatch(cf.Message); m != nil {
+		return strings.Join(m[1:], "")
+	}
+	return "the database refused it; its message is masked for you, as it can quote a value"
+}
 
 func maskKeyChanges(changes []apitypes.DataKeyChange, conflicts []apitypes.DataConflict, patterns []string) ([]apitypes.DataKeyChange, []apitypes.DataConflict, bool) {
 	touched := false
