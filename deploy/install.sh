@@ -750,6 +750,28 @@ summary() {
   fi
 }
 
+# remove_containers removes the containers Dock made.
+remove_containers() {
+  docker ps -aq --filter label=dock.managed | xargs -r docker rm -f > /dev/null
+  docker rm -f dock-registry dock-buildkit dock-cloudflared > /dev/null 2>&1 || true
+}
+
+# remove_volumes removes Dock's volumes and networks, after
+# remove_containers. A container that Docker was still making for dock when
+# it stopped can turn up late and use them: it is removed too.
+remove_volumes() {
+  local err try
+  for try in {1..10}; do
+    if err="$({ docker volume ls -q --filter label=dock.managed | xargs -r docker volume rm -f \
+      && docker network ls -q --filter label=dock.managed | xargs -r docker network rm; } 2>&1 > /dev/null)"; then
+      return 0
+    fi
+    [[ "$try" == 10 ]] || sleep 1
+    remove_containers
+  done
+  die "Dock's volumes or networks are still in use, so not everything is removed: $err. Stop what uses them, then run this again"
+}
+
 # uninstall removes Dock from this server: its units, binaries, kernel
 # setting, the app firewall and every container Dock made (apps included:
 # nothing routes to them once Caddy is gone). With purge it also removes
@@ -764,12 +786,8 @@ uninstall() {
   done
   if command -v docker > /dev/null && docker info > /dev/null 2>&1; then
     say "==> containers"
-    docker ps -aq --filter label=dock.managed | xargs -r docker rm -f > /dev/null
-    docker rm -f dock-registry dock-buildkit dock-cloudflared > /dev/null 2>&1 || true
-    if [[ "$purge" == true ]]; then
-      docker volume ls -q --filter label=dock.managed | xargs -r docker volume rm -f > /dev/null
-      docker network ls -q --filter label=dock.managed | xargs -r docker network rm > /dev/null
-    fi
+    remove_containers
+    [[ "$purge" != true ]] || remove_volumes
   fi
   say "==> firewall"
   [[ ! -x /usr/local/bin/dock ]] || /usr/local/bin/dock admin firewall remove > /dev/null 2>&1 || true

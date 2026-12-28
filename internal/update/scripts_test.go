@@ -436,6 +436,33 @@ esac
 	}
 }
 
+// --uninstall --purge removes a container that Docker finished making for
+// dock only after the others were removed, instead of stopping halfway at
+// the volume it uses.
+func TestInstallShPurgesPastALateContainer(t *testing.T) {
+	o := newOffline(t)
+	o.write(t, "fake/sleep", "#!/bin/sh\n", 0o755)
+	o.write(t, "fake/docker", `#!/bin/sh
+case "$1 $2" in
+"volume ls") [ -e "$HOME/purged" ] || echo cache ;;
+"volume rm") if [ -e "$HOME/late" ]; then echo "volume is in use" >&2; exit 1; fi; touch "$HOME/purged" ;;
+"rm -f") [ -n "$FAKE_STUCK" ] || rm -f "$HOME/late" ;;
+esac
+`, 0o755)
+	o.write(t, "late", "", 0o644)
+	if out, err := o.installSh(t, nil, "remove_volumes"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(o.dir, "purged")); err != nil {
+		t.Error("the volume is still there")
+	}
+	_ = os.Remove(filepath.Join(o.dir, "purged"))
+	o.write(t, "late", "", 0o644)
+	if out, err := o.installSh(t, []string{"FAKE_STUCK=1"}, "remove_volumes"); err == nil || !strings.Contains(out, "volume is in use") {
+		t.Errorf("a volume that stays in use: %v: %s", err, out)
+	}
+}
+
 // A restore drops [node] addrs (ADR 0102) however it is written: one line,
 // or several with a "]" inside an IPv6 address (in either kind of TOML
 // string) or a comment.
