@@ -498,3 +498,32 @@ func TestQualifyTable(t *testing.T) {
 		t.Errorf("an ambiguous name: %v", err)
 	}
 }
+
+// Marking or unmarking one column keeps marks the caller doesn't know of.
+func TestChangeSensitiveMarks(t *testing.T) {
+	p, h, _ := newTestPanel(t)
+	db := testDB(apitypes.DataPermission{Level: apitypes.LevelWrite, Manage: true, Sensitive: visible})
+	a := Actor{Kind: "user", Name: "ada", UserID: 1}
+	col := func(name string) apitypes.DataColumnRef {
+		return apitypes.DataColumnRef{Schema: "public", Table: "customers", Column: name}
+	}
+	h.sensitive = []apitypes.DataColumnRef{col("email")}
+	for _, step := range []struct {
+		req  apitypes.SetSensitiveColumnsRequest
+		want []apitypes.DataColumnRef
+	}{
+		{apitypes.SetSensitiveColumnsRequest{Add: []apitypes.DataColumnRef{col("phone"), col("email")}}, []apitypes.DataColumnRef{col("phone"), col("email")}},
+		{apitypes.SetSensitiveColumnsRequest{Remove: []apitypes.DataColumnRef{col("phone")}}, []apitypes.DataColumnRef{col("email")}},
+		{apitypes.SetSensitiveColumnsRequest{Columns: []apitypes.DataColumnRef{col("name")}}, []apitypes.DataColumnRef{col("name")}},
+		{apitypes.SetSensitiveColumnsRequest{Columns: []apitypes.DataColumnRef{}}, []apitypes.DataColumnRef{}},
+	} {
+		if got, err := p.SetSensitiveColumns(t.Context(), a, db, step.req); err != nil || !slices.Equal(got, step.want) {
+			t.Fatalf("%+v: %v %v", step.req, got, err)
+		}
+	}
+	for _, req := range []apitypes.SetSensitiveColumnsRequest{{}, {Columns: []apitypes.DataColumnRef{}, Add: []apitypes.DataColumnRef{col("email")}}} {
+		if _, err := p.SetSensitiveColumns(t.Context(), a, db, req); err == nil {
+			t.Errorf("%+v went through", req)
+		}
+	}
+}

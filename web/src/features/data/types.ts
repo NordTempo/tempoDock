@@ -78,6 +78,7 @@ export type DataPageRequest = {
 };
 
 export type DataColumnRef = Schemas["DataColumnRef"];
+export type SensitiveChange = Schemas["SetSensitiveColumnsRequest"];
 
 /** GET /data/tables/{table}/references (key goes over HTTP as JSON). */
 export type DataReferencesRequest = {

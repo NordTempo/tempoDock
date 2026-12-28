@@ -164,11 +164,11 @@ export function serviceSource(ref: ServiceRef): DataSource {
           body: req,
         }),
       ),
-    setSensitive: (columns) =>
+    setSensitive: (change) =>
       body(
         api.PUT(`${P}/sensitive-columns` as const, {
           ...params,
-          body: { columns },
+          body: change,
         }),
       ),
     keys: (req, signal) =>

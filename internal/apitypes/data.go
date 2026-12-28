@@ -769,10 +769,14 @@ type DataColumnRef struct {
 	Column string `json:"column"`
 }
 
-// SetSensitiveColumnsRequest replaces a database's sensitive columns
-// (PUT /data/sensitive-columns). Admin only.
+// SetSensitiveColumnsRequest changes a database's sensitive columns (PUT
+// /data/sensitive-columns). Admin only. Columns replaces the whole list
+// (empty clears it); Add and Remove change single marks and leave the
+// others as they are. A request has one or the other.
 type SetSensitiveColumnsRequest struct {
-	Columns []DataColumnRef `json:"columns"`
+	Columns []DataColumnRef `json:"columns,omitzero" required:"false" doc:"Replaces the whole list; empty clears it"`
+	Add     []DataColumnRef `json:"add,omitempty" doc:"Marks these and keeps the others"`
+	Remove  []DataColumnRef `json:"remove,omitempty" doc:"Unmarks these and keeps the others"`
 }
 
 // DataOutcome is how a data operation ended, in its audit detail.

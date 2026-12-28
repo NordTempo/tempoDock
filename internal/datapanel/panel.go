@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -34,6 +35,8 @@ type Panel[D any] struct {
 
 	browse   browseLog
 	deciding decisions
+	// marking is held while a list of sensitive columns is changed.
+	marking sync.Mutex
 
 	flights flights
 }
@@ -745,7 +748,27 @@ func columnsExist(s apitypes.DataSchema, refs []apitypes.DataColumnRef, paths bo
 	return nil
 }
 
-// SetSensitiveColumns replaces the database's sensitive columns and, when
+func (p *Panel[D]) replaceSensitive(ctx context.Context, tg *target[D], req apitypes.SetSensitiveColumnsRequest) error {
+	p.marking.Lock()
+	defer p.marking.Unlock()
+	cols := req.Columns
+	if cols == nil {
+		if err := p.loadSensitive(ctx, tg); err != nil {
+			return err
+		}
+		listed := func(in []apitypes.DataColumnRef) func(apitypes.DataColumnRef) bool {
+			return func(c apitypes.DataColumnRef) bool { return slices.Contains(in, c) }
+		}
+		cols = slices.DeleteFunc(slices.Clone(tg.sensitive), listed(slices.Concat(req.Add, req.Remove)))
+		cols = append(cols, req.Add...)
+	}
+	if err := p.host.ReplaceSensitiveColumns(ctx, tg.db.ID, cols); err != nil {
+		return err
+	}
+	return p.loadSensitive(ctx, tg)
+}
+
+// SetSensitiveColumns changes the database's sensitive columns and, when
 // the database is set up and reachable, checks they exist and syncs the
 // roles' grants (otherwise the next masked query does, or refuses). Needs
 // Manage.
@@ -753,7 +776,14 @@ func (p *Panel[D]) SetSensitiveColumns(ctx context.Context, a Actor, db *Databas
 	if !db.Perm.Manage {
 		return nil, forbidden("marking sensitive columns needs Data panel full here (%s)", Why(db.Perm))
 	}
-	for _, col := range req.Columns {
+	named := slices.Concat(req.Columns, req.Add)
+	switch changes := len(req.Add)+len(req.Remove) > 0; {
+	case changes && req.Columns != nil:
+		return nil, invalid("send the whole list in columns, or changes in add and remove, not both")
+	case !changes && req.Columns == nil:
+		return nil, invalid("send the whole list in columns, or changes in add and remove")
+	}
+	for _, col := range named {
 		if col.Schema == "" || col.Table == "" || col.Column == "" {
 			return nil, invalid("a sensitive column needs its schema, table and column")
 		}
@@ -773,15 +803,12 @@ func (p *Panel[D]) SetSensitiveColumns(ctx context.Context, a Actor, db *Databas
 	if t, ok := tg.eng.(data.Tables); ok && connErr == nil {
 		if s, err := t.Schema(ctx, tg.t, tg.call(a, false), nil); err == nil {
 			_, paths := tg.eng.(data.MasksItself)
-			if err := columnsExist(s, req.Columns, paths); err != nil {
+			if err := columnsExist(s, named, paths); err != nil {
 				return nil, err
 			}
 		}
 	}
-	if err := p.host.ReplaceSensitiveColumns(ctx, db.ID, req.Columns); err != nil {
-		return nil, err
-	}
-	if err := p.loadSensitive(ctx, tg); err != nil {
+	if err := p.replaceSensitive(ctx, tg, req); err != nil {
 		return nil, err
 	}
 	if tg.access != nil {

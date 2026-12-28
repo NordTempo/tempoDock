@@ -601,3 +601,27 @@ func TestCommit(t *testing.T) {
 		}
 	})
 }
+
+// The masked reader sees fewer columns in information_schema, so a schema
+// read again while following references for a masked caller still has the
+// sensitive columns, for everyone.
+func TestMaskedReferencesKeepTheSchema(t *testing.T) {
+	each(t, func(t *testing.T, e *Engine, tg data.Target) {
+		sens := []apitypes.DataColumnRef{{Schema: "app", Table: "customers", Column: "email"}}
+		if _, err := e.SyncGrants(t.Context(), tg, owner, sens); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _, _ = e.SyncGrants(context.Background(), tg, owner, nil) }()
+		e.mu.Lock()
+		delete(e.schemas, tg.ServiceID)
+		e.mu.Unlock()
+		refs, err := e.References(t.Context(), tg, data.Call{Masked: true, Sensitive: sens}, apitypes.DataReferencesRequest{Table: "app.customers", Key: map[string]string{"id": "1"}})
+		if err != nil || len(refs) != 1 {
+			t.Fatalf("references: %+v %v", refs, err)
+		}
+		p, err := e.Page(t.Context(), tg, data.Call{}, apitypes.DataPageRequest{Table: "app.customers", Limit: 1})
+		if err != nil || len(p.Columns) != 4 {
+			t.Fatalf("an unmasked page after them has the columns %+v, %v", p.Columns, err)
+		}
+	})
+}

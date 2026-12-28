@@ -152,15 +152,15 @@ var errBadCursor = fmt.Errorf("%w: the cursor doesn't belong to this table, orde
 // their sensitive columns as masked cells and can't filter or sort by
 // them.
 func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apitypes.DataPageRequest) (apitypes.DataPage, error) {
+	cat, err := e.catalog(ctx, t)
+	if err != nil {
+		return apitypes.DataPage{}, err
+	}
 	cn, err := e.acquire(ctx, t, data.RoleReader)
 	if err != nil {
 		return apitypes.DataPage{}, err
 	}
 	defer e.release(cn)
-	cat, err := e.catalog(ctx, t, cn.Conn)
-	if err != nil {
-		return apitypes.DataPage{}, err
-	}
 	tm, err := cat.table(req.Table)
 	if err != nil {
 		return apitypes.DataPage{}, err
@@ -545,6 +545,10 @@ func (e *Engine) References(ctx context.Context, t data.Target, c data.Call, req
 	if limit < 0 || limit > apitypes.DataReferencesMaxLimit {
 		return nil, fmt.Errorf("%w: limit must be 1 to %d", data.ErrInvalid, apitypes.DataReferencesMaxLimit)
 	}
+	cat, err := e.catalog(ctx, t)
+	if err != nil {
+		return nil, err
+	}
 	role := data.RoleReader
 	if c.Masked && t.ReaderMasked.User != "" {
 		role = data.RoleReaderMasked
@@ -554,10 +558,6 @@ func (e *Engine) References(ctx context.Context, t data.Target, c data.Call, req
 		return nil, err
 	}
 	defer e.release(cn)
-	cat, err := e.catalog(ctx, t, cn.Conn)
-	if err != nil {
-		return nil, err
-	}
 	tm, err := cat.table(req.Table)
 	if err != nil {
 		return nil, err

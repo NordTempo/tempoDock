@@ -20813,7 +20813,28 @@
       "SetSensitiveColumnsRequest": {
         "additionalProperties": false,
         "properties": {
+          "add": {
+            "description": "Marks these and keeps the others",
+            "items": {
+              "$ref": "#/components/schemas/DataColumnRef"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "columns": {
+            "description": "Replaces the whole list; empty clears it",
+            "items": {
+              "$ref": "#/components/schemas/DataColumnRef"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "remove": {
+            "description": "Unmarks these and keeps the others",
             "items": {
               "$ref": "#/components/schemas/DataColumnRef"
             },
@@ -20823,9 +20844,6 @@
             ]
           }
         },
-        "required": [
-          "columns"
-        ],
         "type": "object"
       },
       "SetSensitiveKeysRequest": {
@@ -68249,7 +68267,7 @@
     },
     "/api/v1/projects/{project}/environments/{environment}/services/{service}/data/sensitive-columns": {
       "put": {
-        "description": "Replaces the database's sensitive columns. Admin.",
+        "description": "Replaces the database's sensitive columns with `columns`, or changes single marks with `add` and `remove`. Admin.",
         "operationId": "set-sensitive-columns",
         "parameters": [
           {
