@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,4 +48,34 @@ func TestMoveRollsBackWhileRoutesFail(t *testing.T) {
 	eventually(t, "web's route to its container, and the hold's port closed", func() bool {
 		return upstreamPort(t, lab.Routes(), "shop.example.com") == p.hostPort(web) && lab.ForwardAddr(heldPort) == ""
 	})
+}
+
+// A server that hangs while a port opens on it holds up its own stale
+// ports only, not the routes of the others.
+func TestRoutesDontWaitForAnotherServersPort(t *testing.T) {
+	t.Parallel()
+	p, _, _, _, _ := movePool(t)
+	homelab, cp := p.ids["homelab"], p.ids["cp"]
+	p.c.fwd.holdMu.Lock()
+	p.c.fwd.stale[forwardKey{homelab, 20999}] = 1
+	p.c.fwd.holdMu.Unlock()
+	p.c.fwd.mu.Lock()
+	var homelabWaits, cpDone sync.WaitGroup
+	homelabWaits.Go(func() { p.c.routesWritten(homelab, nil) })
+	done := make(chan error, 1)
+	cpDone.Go(func() { done <- p.c.applyRoutes(p.ctx, cp) })
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(waitLimit):
+		t.Error("the control plane's routes wait for homelab's port")
+	}
+	p.c.fwd.mu.Unlock()
+	homelabWaits.Wait()
+	cpDone.Wait()
+	if p.c.hasStaleHolds(homelab) {
+		t.Error("homelab's stale port stays open")
+	}
 }

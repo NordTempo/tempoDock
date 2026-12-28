@@ -382,6 +382,9 @@ func (c *Core) staleHolds(serverID int64, svcIDs []int64) {
 // closeStaleHolds closes the ports staleHolds left open on a server, once
 // its routes are written: they point elsewhere now.
 func (c *Core) closeStaleHolds(serverID int64) {
+	if !c.hasStaleHolds(serverID) {
+		return
+	}
 	c.fwd.mu.Lock()
 	defer c.fwd.mu.Unlock()
 	c.fwd.holdMu.Lock()
@@ -396,6 +399,19 @@ func (c *Core) closeStaleHolds(serverID int64) {
 			delete(c.fwd.open, k)
 		}
 	}
+}
+
+// hasStaleHolds spares routes written on a server without any the wait for
+// fwd.mu, which is held while a port opens on another server.
+func (c *Core) hasStaleHolds(serverID int64) bool {
+	c.fwd.holdMu.Lock()
+	defer c.fwd.holdMu.Unlock()
+	for k := range c.fwd.stale {
+		if k.server == serverID {
+			return true
+		}
+	}
+	return false
 }
 
 func closeWrite(conn net.Conn) {

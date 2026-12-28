@@ -102,12 +102,12 @@ type routesRetry struct {
 // they are written again, with longer and longer waits, until that works;
 // a server that is offline gets them when it reconnects.
 func (c *Core) routesWritten(serverID int64, err error) {
-	c.routesFailed.mu.Lock()
-	defer c.routesFailed.mu.Unlock()
-	r := c.routesFailed.servers[serverID]
 	if err == nil {
 		c.closeStaleHolds(serverID)
 	}
+	c.routesFailed.mu.Lock()
+	defer c.routesFailed.mu.Unlock()
+	r := c.routesFailed.servers[serverID]
 	if err == nil || !c.online(serverID) {
 		if r != nil {
 			r.timer.Stop()
