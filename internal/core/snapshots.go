@@ -406,27 +406,123 @@ func (c *Core) runSnapshotJob(ctx context.Context, serverID int64, rt node.Runti
 	return c.runToolJob(ctx, serverID, rt, spec)
 }
 
-// syncSnapshots copies an environment's snapshots to the server it moves to.
-func (c *Core) syncSnapshots(ctx context.Context, es envScope, m store.EnvironmentMove, src, dst node.Runtime, svcs []movingService) error {
+// snapshotLookScript says of each snapshot in $SNAPSHOTS whether its files
+// are there or gone.
+const snapshotLookScript = `set -eu
+for s in $SNAPSHOTS; do if [ -d "` + snapshotsPath + `/$s" ]; then echo "dock-snapshot: there $s"; else echo "dock-snapshot: gone $s"; fi; done
+`
+
+var snapshotLookLine = regexp.MustCompile(`(?m)^dock-snapshot: (there|gone) (\d+)$`)
+
+// syncSnapshots copies an environment's snapshots to the server it moves
+// to, those of its archived services too, and notes them in p.snapshots:
+// the move points only those there and deletes only their files here. One
+// without files stays behind instead of failing the move.
+func (c *Core) syncSnapshots(ctx context.Context, p *movePart, src, dst node.Runtime) error {
+	es, m := p.es, p.m
+	p.snapshots = nil
 	snaps, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: m.FromServerID})
 	if err != nil || len(snaps) == 0 {
 		return err
 	}
+	snaps, gone, err := c.snapshotFiles(ctx, m.FromServerID, src, snaps)
+	if err != nil {
+		return err
+	}
+	if len(gone) > 0 {
+		c.log.Warn("snapshots without files stay behind", "snapshots", snapshotIDs(gone), "environment", es)
+	}
 	vol := c.snapshotVolume()
+	if err := c.jobrun.EnsureImage(ctx, m.ToServerID, dst, c.cfg.Backup.ResticImage); err != nil {
+		return err
+	}
 	if err := dst.EnsureVolume(ctx, vol, node.Labels{ControlPlane: c.install}); err != nil {
 		return fmt.Errorf("create the snapshot volume on the target: %w", c.nodeErr(m.ToServerID, err))
 	}
 	for _, sn := range snaps {
-		i := slices.IndexFunc(svcs, func(s movingService) bool { return s.ss.svc.ID == sn.ServiceID })
-		if i < 0 {
-			continue
+		svc, err := c.store.GetService(ctx, sn.ServiceID)
+		if err != nil {
+			return err
 		}
 		root := fmt.Sprintf("%s/%d", syncVolRoot, sn.ID)
-		if _, err := c.syncVolume(ctx, svcs[i].ss, m, src, dst, vol, root, syncFinal); err != nil {
-			return fmt.Errorf("copy snapshot %d of %s: %w", sn.ID, svcs[i].ss.svc.Name, err)
+		if _, err := c.syncVolume(ctx, svcScope{es, svc}, m, src, dst, vol, root, syncFinal); err != nil {
+			if _, gone := c.store.GetSnapshot(ctx, sn.ID); store.IsNotFound(gone) {
+				continue
+			}
+			return fmt.Errorf("copy snapshot %d of %s: %w", sn.ID, svc.Name, err)
 		}
+		p.snapshots = append(p.snapshots, sn.ID)
 	}
 	return nil
+}
+
+// dropMovedSnapshots deletes the old server's files of snapshots that
+// moved, once their files are seen on the new one. One without files there
+// is the old server's again.
+func (c *Core) dropMovedSnapshots(ctx context.Context, es envScope, m store.EnvironmentMove, src node.Runtime, moved []store.VolumeSnapshot) error {
+	dst, err := c.runtimeFor(m.ToServerID)
+	if err != nil {
+		return err
+	}
+	there, gone, err := c.snapshotFiles(ctx, m.ToServerID, dst, moved)
+	if err != nil {
+		return err
+	}
+	if len(gone) > 0 {
+		ids := make([]int64, len(gone))
+		for i, sn := range gone {
+			ids[i] = sn.ID
+		}
+		if err := c.store.MoveSnapshots(ctx, store.MoveSnapshotsParams{ToServerID: m.FromServerID, Ids: ids, FromServerID: m.ToServerID, EnvironmentID: es.env.ID}); err != nil {
+			return err
+		}
+	}
+	if len(there) == 0 {
+		return nil
+	}
+	_, err = c.runSnapshotJob(ctx, m.FromServerID, src, node.JobSpec{
+		Name:   fmt.Sprintf("dock_snapshot_delete_%d", now().UnixNano()),
+		Labels: node.Labels{ControlPlane: c.install}, Script: snapshotDeleteScript,
+		Env: map[string]string{"SNAPSHOTS": snapshotIDs(there)},
+	})
+	return err
+}
+
+// snapshotFiles splits snaps into those with files on a server and those
+// without. It fails unless the server answers for every one of them.
+func (c *Core) snapshotFiles(ctx context.Context, serverID int64, rt node.Runtime, snaps []store.VolumeSnapshot) (there, gone []store.VolumeSnapshot, err error) {
+	out, err := c.runSnapshotJob(ctx, serverID, rt, node.JobSpec{
+		Name:   fmt.Sprintf("dock_snapshot_look_%d", now().UnixNano()),
+		Labels: node.Labels{ControlPlane: c.install}, Script: snapshotLookScript,
+		Env: map[string]string{"SNAPSHOTS": snapshotIDs(snaps)},
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("look at the snapshots: %w", err)
+	}
+	says := map[string]string{}
+	for _, l := range snapshotLookLine.FindAllStringSubmatch(out, -1) {
+		says[l[2]] = l[1]
+	}
+	for _, sn := range snaps {
+		switch says[strconv.FormatInt(sn.ID, 10)] {
+		case "there":
+			there = append(there, sn)
+		case "gone":
+			gone = append(gone, sn)
+		default:
+			return nil, nil, fmt.Errorf("look at the snapshots: the server didn't say whether it has the files of snapshot %d", sn.ID)
+		}
+	}
+	return there, gone, nil
+}
+
+// snapshotIDs is snaps' IDs, as the scripts' $SNAPSHOTS takes them.
+func snapshotIDs(snaps []store.VolumeSnapshot) string {
+	ids := make([]string, len(snaps))
+	for i, sn := range snaps {
+		ids[i] = strconv.FormatInt(sn.ID, 10)
+	}
+	return strings.Join(ids, " ")
 }
 
 // runSyncJob runs spec in the restic image with the job memory limit,

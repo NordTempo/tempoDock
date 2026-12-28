@@ -928,7 +928,7 @@ func (c *Core) syncPart(ctx context.Context, p *movePart, predicted *time.Durati
 	if err != nil {
 		return err
 	}
-	if err := c.syncSnapshots(ctx, es, m, src, dst, svcs); err != nil {
+	if err := c.syncSnapshots(ctx, p, src, dst); err != nil {
 		return err
 	}
 	for i := range svcs {
@@ -1283,8 +1283,10 @@ func switchPart(ctx context.Context, q *store.Queries, p movePart, holdPorts map
 			return nil, err
 		}
 	}
-	if err := q.MoveEnvironmentSnapshots(ctx, store.MoveEnvironmentSnapshotsParams{ToServerID: m.ToServerID, FromServerID: m.FromServerID, EnvironmentID: es.env.ID}); err != nil {
-		return nil, err
+	if len(p.snapshots) > 0 {
+		if err := q.MoveSnapshots(ctx, store.MoveSnapshotsParams{ToServerID: m.ToServerID, Ids: p.snapshots, FromServerID: m.FromServerID, EnvironmentID: es.env.ID}); err != nil {
+			return nil, err
+		}
 	}
 	if err := q.EndProjectEnvironmentServer(ctx, store.EndProjectEnvironmentServerParams{ProjectID: es.project.ID, Name: newEnv{name: es.env.Name, preview: es.env.Preview}.definedName(), ServerID: m.FromServerID}); err != nil {
 		return nil, err
@@ -1342,20 +1344,19 @@ func (c *Core) cleanupMove(ctx context.Context, es envScope, m store.Environment
 		notes = append(notes, fmt.Sprintf("the old volumes stay on %s as a last copy; once the moved environment checks out, remove them there with `docker volume rm %s`", from.Name, strings.Join(old, " ")))
 	}
 
-	if snaps, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: to.ID}); err != nil {
+	moved, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: to.ID})
+	if err != nil {
 		return err
-	} else if len(snaps) > 0 {
-		ids := make([]string, len(snaps))
-		for i, sn := range snaps {
-			ids[i] = strconv.FormatInt(sn.ID, 10)
+	}
+	if len(moved) > 0 {
+		if err := c.dropMovedSnapshots(ctx, es, m, src, moved); err != nil {
+			notes = append(notes, fmt.Sprintf("the old copies of %d snapshots on %s couldn't be removed (%v); they take disk there until the server goes", len(moved), from.Name, err))
 		}
-		if _, err := c.runSnapshotJob(ctx, from.ID, src, node.JobSpec{
-			Name:   fmt.Sprintf("dock_snapshot_delete_%d", now().UnixNano()),
-			Labels: node.Labels{ControlPlane: c.install}, Script: snapshotDeleteScript,
-			Env: map[string]string{"SNAPSHOTS": strings.Join(ids, " ")},
-		}); err != nil {
-			notes = append(notes, fmt.Sprintf("the old copies of %d snapshots on %s couldn't be removed (%v); they take disk there until the server goes", len(snaps), from.Name, err))
-		}
+	}
+	if left, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: from.ID}); err != nil {
+		return err
+	} else if len(left) > 0 {
+		notes = append(notes, fmt.Sprintf("snapshots %s stay on %s: the move had no files of them to copy, or they came too late for it", snapshotIDs(left), from.Name))
 	}
 	c.releaseMoving(m.ID)
 	if err := c.store.FinishEnvironmentMove(ctx, store.FinishEnvironmentMoveParams{

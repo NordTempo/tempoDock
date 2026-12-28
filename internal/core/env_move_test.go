@@ -252,6 +252,137 @@ func TestMoveEnvironment(t *testing.T) {
 	})
 }
 
+// archivedSnapshots makes staging's service name with n snapshots, and
+// archives it.
+func (h *pool) archivedSnapshots(name string, n int) []apitypes.Snapshot {
+	h.t.Helper()
+	ref := h.createService("staging", name, apitypes.CreateServiceRequest{Port: 8080})
+	if _, err := h.c.AddVolume(h.ctx, testSystem, ref, apitypes.AddVolumeRequest{Name: "files", MountPath: "/files"}); err != nil {
+		h.t.Fatal(err)
+	}
+	h.deploy(ref, "app:1")
+	snaps := make([]apitypes.Snapshot, n)
+	for i := range snaps {
+		if snaps[i] = h.snapshot(ref); snaps[i].Status != apitypes.SnapshotReady {
+			h.t.Fatalf("snapshot = %+v", snaps[i])
+		}
+	}
+	if _, err := h.c.ArchiveService(h.ctx, testSystem, ref); err != nil {
+		h.t.Fatal(err)
+	}
+	return snaps
+}
+
+// lookAnswer is snapshotLookScript's output on a server that has the files
+// of every snapshot asked for but gone.
+func lookAnswer(spec node.JobSpec, gone ...int64) string {
+	var out strings.Builder
+	for id := range strings.FieldsSeq(spec.Env["SNAPSHOTS"]) {
+		is := "there"
+		if slices.ContainsFunc(gone, func(g int64) bool { return strconv.FormatInt(g, 10) == id }) {
+			is = "gone"
+		}
+		fmt.Fprintf(&out, "dock-snapshot: %s %s\n", is, id)
+	}
+	return out.String()
+}
+
+// An archived service doesn't move, but its snapshots do: they are what is
+// left to restore it from, and the move deletes the files it left.
+// One whose files are gone stays behind, as does one whose files the new
+// server turns out not to have, and the move goes on.
+func TestMoveCopiesAnArchivedServicesSnapshots(t *testing.T) {
+	t.Parallel()
+	p, lab, _, _, _ := movePool(t)
+	staging := EnvRef{"shop", "staging"}
+	snaps := p.archivedSnapshots("old", 3)
+	snap, lost, cut := snaps[0], snaps[1], snaps[2]
+
+	id := strconv.FormatInt(snap.ID, 10)
+	var mu sync.Mutex
+	var done []string
+	record := func(what string, match func(node.JobSpec) bool, gone ...int64) func(node.JobSpec) (node.JobResult, error) {
+		return func(spec node.JobSpec) (node.JobResult, error) {
+			if match(spec) {
+				mu.Lock()
+				done = append(done, what)
+				mu.Unlock()
+			}
+			switch spec.Script {
+			case moveSizeScript:
+				return node.JobResult{Output: "dock-move: kib 4\n"}, nil
+			case snapshotLookScript:
+				return node.JobResult{Output: lookAnswer(spec, gone...)}, nil
+			}
+			return node.JobResult{}, fake.ErrDefault
+		}
+	}
+	p.rt.OnJob(record("copied", func(s node.JobSpec) bool { return strings.HasSuffix(s.Script, " recv "+syncVolRoot+"/"+id) }, cut.ID))
+	lab.OnJob(record("deleted", func(s node.JobSpec) bool {
+		if s.Script == snapshotDeleteScript && s.Env["SNAPSHOTS"] != id {
+			t.Errorf("deleted the files of snapshots %s, want only %s", s.Env["SNAPSHOTS"], id)
+		}
+		return s.Script == snapshotDeleteScript
+	}, lost.ID))
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
+		t.Fatal(err)
+	}
+	m := p.waitMove(staging)
+	if m.Status != apitypes.MoveSucceeded || !strings.Contains(strings.Join(m.Notes, "\n"), fmt.Sprintf("snapshots %d %d stay on homelab", lost.ID, cut.ID)) {
+		t.Fatalf("move = %+v", m)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(done, []string{"copied", "deleted"}) {
+		t.Errorf("the snapshot's files were %v, want copied to the target, then deleted from the source", done)
+	}
+}
+
+// A server that doesn't say of every snapshot whether it has the files is
+// not taken to have them, nor to have lost them: the old server's files
+// stay, and a move that hasn't switched fails.
+func TestMoveKeepsSnapshotsAServerSaysNothingAbout(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		oldKnows, newKnows int // how many lines of the answer arrive
+		want               apitypes.MoveStatus
+		says               string
+	}{
+		"new server, nothing": {2, 0, apitypes.MoveSucceeded, "couldn't be removed"},
+		"new server, cut off": {2, 1, apitypes.MoveSucceeded, "couldn't be removed"},
+		"old server, nothing": {0, 2, apitypes.MoveFailed, "didn't say"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p, lab, _, _, _ := movePool(t)
+			staging := EnvRef{"shop", "staging"}
+			p.archivedSnapshots("old", 2)
+			answer := func(lines int) func(node.JobSpec) (node.JobResult, error) {
+				return func(spec node.JobSpec) (node.JobResult, error) {
+					switch spec.Script {
+					case moveSizeScript:
+						return node.JobResult{Output: "dock-move: kib 4\n"}, nil
+					case snapshotLookScript:
+						all := strings.SplitAfter(lookAnswer(spec), "\n")
+						return node.JobResult{Output: strings.Join(all[:lines], "")}, nil
+					case snapshotDeleteScript:
+						t.Errorf("deleted the files of snapshots %s", spec.Env["SNAPSHOTS"])
+					}
+					return node.JobResult{}, fake.ErrDefault
+				}
+			}
+			lab.OnJob(answer(c.oldKnows))
+			p.rt.OnJob(answer(c.newKnows))
+			if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
+				t.Fatal(err)
+			}
+			if m := p.waitMove(staging); m.Status != c.want || !strings.Contains(m.Error+strings.Join(m.Notes, "\n"), c.says) {
+				t.Fatalf("move = %+v", m)
+			}
+		})
+	}
+}
+
 func TestMoveEnvironmentRefused(t *testing.T) {
 	t.Parallel()
 	p, _, db, _, _ := movePool(t)

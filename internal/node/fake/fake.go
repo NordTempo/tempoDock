@@ -1279,10 +1279,10 @@ func (r *Runtime) Jobs() []node.JobSpec {
 // events), so OnJob's function sees them as node.StatePaused through
 // Inspect; an unknown ID, or one of another control plane, is
 // node.ErrNotFound before anything is paused. A Stream's Stdin is echoed
-// to its Stdout. A move's size job and a snapshot answer with their
-// volumes' size, and a Sync job plays dock-sync (syncJob). A job without
-// a network has none, as on a real server, so one that runs restic (it
-// has a repository in its environment) without one is refused: it could
+// to its Stdout. Jobs that ask about volumes get their answer (asked),
+// and a Sync job plays dock-sync (syncJob). A job without a network has
+// none, as on a real server, so one that runs restic (it has a repository
+// in its environment) without one is refused: it could
 // never reach its storage.
 func (r *Runtime) RunJob(ctx context.Context, spec node.JobSpec) (node.JobResult, error) {
 	if _, restic := spec.Env["RESTIC_REPOSITORY"]; restic && spec.Network == "" {
@@ -1309,28 +1309,8 @@ func (r *Runtime) RunJob(ctx context.Context, spec node.JobSpec) (node.JobResult
 	if st := spec.Stream; st != nil && spec.Sync {
 		return r.syncJob(spec)
 	}
-	if strings.Contains(spec.Script, "dock-move: kib") {
-		// A move measuring the volumes it copies (ADR 0053).
-		r.mu.Lock()
-		var n int
-		for _, m := range spec.Mounts {
-			n += len(r.data[m.Volume])
-		}
-		r.mu.Unlock()
-		return node.JobResult{Output: fmt.Sprintf("dock-move: kib %d\n", (n+1023)/1024)}, nil
-	}
-	if strings.Contains(spec.Script, "dock-snapshot: size") {
-		// A volume snapshot (ADR 0047) reports its size like the real
-		// script, so `make dev` and the agent eval can take snapshots:
-		// du -sk counts each volume's directory too (4 KiB on ext4), so
-		// a volume the fake holds no data for isn't reported as 0.
-		r.mu.Lock()
-		kib := 0
-		for _, m := range spec.Mounts {
-			kib += 4 + (len(r.data[m.Volume])+1023)/1024
-		}
-		r.mu.Unlock()
-		return node.JobResult{Output: fmt.Sprintf("dock-snapshot: size %d\n", kib)}, nil
+	if out, ok := r.asked(spec); ok {
+		return node.JobResult{Output: out}, nil
 	}
 	if st := spec.Stream; st != nil {
 		if vol, ok := tarVolume(spec, "tar -cf"); ok && st.Stdout != nil {
