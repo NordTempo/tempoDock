@@ -363,18 +363,19 @@ func TestSiteRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := rules.Set(map[int64]node.SiteRules{3: {ExcludedPaths: []string{"/admin/*", "/healthz", "/ansatte/møter*", "/my%20page"}, IgnoredIPs: []string{"198.51.100.0/24"}}}); err != nil {
+	if err := rules.Set(map[int64]node.SiteRules{3: {ExcludedPaths: []string{"/admin/*", "/healthz", "/ansatte/møter*", "/my%20page", "/om%20oss/økonomi"}, IgnoredIPs: []string{"198.51.100.0/24"}}}); err != nil {
 		t.Fatal(err)
 	}
 	in.Rules = rules
 	for _, c := range []struct{ path, ip string }{
 		{"/admin/users", "203.0.113.7"}, {"/healthz", "203.0.113.7"}, {"/", "198.51.100.9"},
-		{"/ansatte/m%C3%B8ter/1", "203.0.113.7"}, {"/my%20page", "203.0.113.7"},
+		{"/ansatte/m%C3%B8ter/1", "203.0.113.7"}, {"/my%20page", "203.0.113.7"}, {"/om%20oss/%C3%B8konomi", "203.0.113.7"},
+		{"/ansatte/m%C3%B8ter/" + strings.Repeat("a", maxPath-22) + "%C3%B8", "203.0.113.7"},
 	} {
 		post(in, "shop.example.com", `{"k":1,"u":"https://shop.example.com`+c.path+`"}`, chromeMac, c.ip)
 	}
 	post(in, "shop.example.com", `{"k":1,"u":"https://shop.example.com/admins"}`, chromeMac, "203.0.113.7")
-	if ev := spooled(t, sp); len(ev) != 1 || ev[0].Path != "/admins" || in.Stats().Excluded.Load() != 5 {
+	if ev := spooled(t, sp); len(ev) != 1 || ev[0].Path != "/admins" || in.Stats().Excluded.Load() != 7 {
 		t.Errorf("kept %+v, excluded %d; want only /admins", ev, in.Stats().Excluded.Load())
 	}
 }

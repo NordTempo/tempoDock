@@ -86,8 +86,11 @@ func (r *Rules) Set(sites map[int64]node.SiteRules) error {
 func (r *Rules) load(sites map[int64]node.SiteRules) {
 	m := make(map[int64]siteRules, len(sites))
 	for id, s := range sites {
-		sr := siteRules{paths: s.ExcludedPaths, errorsOff: s.ErrorsOff, replayPercent: min(max(s.ReplayPercent, 0), 100), maskAllText: s.MaskAllText,
+		sr := siteRules{errorsOff: s.ErrorsOff, replayPercent: min(max(s.ReplayPercent, 0), 100), maskAllText: s.MaskAllText,
 			remember: s.Remember}
+		for _, p := range s.ExcludedPaths {
+			sr.paths = append(sr.paths, p, readable(p))
+		}
 		switch s.Consent {
 		case "replay":
 			sr.consent = consentReplay
@@ -106,16 +109,25 @@ func (r *Rules) load(sites map[int64]node.SiteRules) {
 	r.sites.Store(&m)
 }
 
+// readable is a path as people read and write it, without the escapes a
+// browser puts in.
+func readable(path string) string {
+	if p, err := url.PathUnescape(path); err == nil {
+		return p
+	}
+	return path
+}
+
 func (r *Rules) skip(site int64, path, ip string) bool {
 	sr, ok := r.site(site)
 	if !ok {
 		return false
 	}
-	// An owner writes a path as people read it; a browser escapes it.
-	plain, err := url.PathUnescape(path)
-	if err != nil {
-		plain = path
+	plain := path
+	if i := strings.LastIndexByte(path, '%'); i >= 0 && len(path)-i < 3 {
+		plain = path[:i] // an escape cut in two by maxPath
 	}
+	plain = readable(plain)
 	for _, p := range sr.paths {
 		if globMatch(p, path) || globMatch(p, plain) {
 			return true
