@@ -595,6 +595,7 @@ func TestSnapshotRestoreNeverStartsHalfReplacedData(t *testing.T) {
 			if r := h.waitRestore(app, res.Restore.ID); !strings.Contains(r.Error, "stays stopped") {
 				t.Fatalf("restore = %+v", r)
 			}
+			first := res.Restore.Safety
 			cutOff, stuck := make(chan struct{}), make(chan struct{})
 			h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {
 				if spec.Script == snapshotScript && crash {
@@ -627,6 +628,13 @@ func TestSnapshotRestoreNeverStartsHalfReplacedData(t *testing.T) {
 			})
 			if r := h.waitRestore(app, res.Restore.ID); r.Status != apitypes.BackupSucceeded || len(h.ctrsOf(ss)) != 1 {
 				t.Errorf("restore = %+v, containers %+v", r, h.ctrsOf(ss))
+			}
+			// The first restore's safety snapshot loses its mark too, so it is
+			// never put over what the service writes from now on.
+			jobs := h.rt.Jobs()
+			i := slices.IndexFunc(jobs, func(j node.JobSpec) bool { return j.Script == snapshotReplacedScript })
+			if i < 0 || !slices.Contains(strings.Fields(jobs[i].Env["SNAPSHOTS"]), strconv.FormatInt(first, 10)) {
+				t.Errorf("snapshot %d still says its data is being replaced", first)
 			}
 		})
 	}
@@ -685,6 +693,45 @@ func TestCutRestoreOfAnOlderDatabaseKeepsTheData(t *testing.T) {
 				t.Errorf("said to be put back: %+v %v", evs, err)
 			}
 		})
+	}
+}
+
+// Nothing is replaced while Dock couldn't save that the safety snapshot is
+// there: after a crash it would take half-replaced data for whole.
+func TestSnapshotRestoreNeedsItsSafetySnapshotSaved(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.snapshotJobs(nil)
+	app := h.volumeService("app")
+	s := h.snapshot(app)
+	if _, err := h.store.DB.ExecContext(h.ctx, "CREATE TRIGGER full BEFORE UPDATE ON volume_snapshots WHEN NEW.status = 'ready' BEGIN SELECT RAISE(FAIL, 'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	res := h.restoreSnapshot(app, s.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
+	if r := h.waitRestore(app, res.Restore.ID); r.Status != apitypes.BackupFailed || !strings.Contains(r.Error, "nothing was restored") {
+		t.Errorf("restore = %+v", r)
+	}
+	if slices.ContainsFunc(h.rt.Jobs(), func(j node.JobSpec) bool { return j.Script == snapshotRestoreScript }) {
+		t.Error("the data was replaced")
+	}
+}
+
+// Dock doesn't start while it can't lock a service whose data may be half
+// replaced: unlocked, the service could be started on it.
+func TestCutRestoreThatCannotBeLockedStopsTheStart(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.snapshotJobs(nil)
+	app := h.volumeService("app")
+	s := h.snapshot(app)
+	if err := h.c.store.StartVolumeReplacement(h.ctx, store.StartVolumeReplacementParams{ServiceID: h.serviceID(app), SafetyID: s.ID, Ran: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.DB.ExecContext(h.ctx, "ALTER TABLE environment_moves RENAME TO unreadable"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.c.findCutRestores(h.ctx); err == nil {
+		t.Error("started with the service unlocked")
 	}
 }
 
