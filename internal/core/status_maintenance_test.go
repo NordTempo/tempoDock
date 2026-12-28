@@ -217,3 +217,75 @@ func TestStatusMaintenanceLocked(t *testing.T) {
 		t.Errorf("a token cancelled a window: %v", err)
 	}
 }
+
+// A window goes with its page, and follows its components: what it muted
+// is heard again, and an alert it held is sent.
+func TestStatusMaintenanceFollowsItsPage(t *testing.T) {
+	t.Parallel()
+	h, checks, _ := incidentPage(t)
+	k := newReceiver(h)
+	h.channel(apitypes.CreateAlertChannelRequest{Name: "hook", Kind: apitypes.ChannelWebhook, URL: k.srv.URL})
+	web := h.webCheck(checks[0]).ServiceID
+	window := func() {
+		t.Helper()
+		if _, err := h.c.ScheduleMaintenance(h.ctx, testSystem, "acme", apitypes.ScheduleMaintenanceRequest{Title: "Upgrade",
+			Components: []string{"API"}, StartsAt: time.Now().Add(-time.Minute), EndsAt: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		if !h.c.maint.Muted(0, web) {
+			t.Fatal("the window's service isn't muted")
+		}
+	}
+	raise := func(key string) {
+		h.c.alerting.Raise(h.ctx, alerts.Signal{Key: key, Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityCritical,
+			Title: "web is down", Project: "shop", Environment: "production", Service: "web", ServiceID: web}, time.Now())
+	}
+	components := func(a Actor, sources ...apitypes.StatusSourceRef) error {
+		_, err := h.c.SetStatusComponents(h.ctx, a, "acme", apitypes.SetStatusComponentsRequest{Components: []apitypes.StatusComponentInput{{Name: "API", Sources: sources}}})
+		return err
+	}
+
+	window()
+	raise("held")
+	if err := components(testSystem); err != nil {
+		t.Fatal(err)
+	}
+	if h.c.maint.Muted(0, web) {
+		t.Error("a service taken off the component is still muted")
+	}
+	if evs := k.events(t, 1); evs[0] != "opened" {
+		t.Errorf("the held alert: %v", evs)
+	}
+
+	// Adding a locked environment's service would mute it.
+	if _, err := h.c.LockEnvironment(h.ctx, testSystem, EnvRef{"shop", "production"}, apitypes.LockEnvironmentRequest{Reason: "live"}); err != nil {
+		t.Fatal(err)
+	}
+	agent := Actor{Kind: "token", OrgID: 1, Name: "agent", Scope: apitypes.ScopeAdmin}
+	service := apitypes.StatusSourceRef{Service: "shop/production/web"}
+	for _, src := range []apitypes.StatusSourceRef{service, {Check: checks[0].ID}} {
+		if err := components(agent, src); CodeOf(err) != apitypes.CodeEnvironmentLocked {
+			t.Errorf("a token muted a locked environment with %+v: %v", src, err)
+		}
+	}
+	if err := components(testSystem, service); err != nil {
+		t.Fatal(err)
+	}
+	if err := components(agent, service); err != nil {
+		t.Errorf("a token kept the sources there: %v", err)
+	}
+	if !h.c.maint.Muted(0, web) {
+		t.Error("a service added to the component isn't muted")
+	}
+
+	if err := h.c.DeleteStatusPage(h.ctx, testSystem, "acme"); err != nil {
+		t.Fatal(err)
+	}
+	if !h.c.maint.Idle() || h.c.maint.Muted(0, web) {
+		t.Error("the page is gone and its window still mutes")
+	}
+	raise("later")
+	if a, ok := h.c.alerting.Open("later"); !ok || a.MutedBy != nil {
+		t.Errorf("an alert after the page went: %+v (open %v)", a, ok)
+	}
+}

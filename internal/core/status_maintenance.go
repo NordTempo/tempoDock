@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -92,7 +93,7 @@ func (c *Core) maintenanceChanged(ctx context.Context) {
 }
 
 func (c *Core) releaseHeld(ctx context.Context, now time.Time) {
-	for _, a := range c.alerting.Unmute(c.maint.Running()) {
+	for _, a := range c.alerting.Unmute(c.maint.Holds) {
 		if err := c.store.UnmuteAlert(ctx, a.ID); err != nil {
 			c.log.Error("maintenance: send a held alert", "alert", a.Key, "err", err)
 		}
@@ -171,9 +172,6 @@ func (c *Core) ScheduleMaintenance(ctx context.Context, a Actor, slug string, re
 // checks, its safety net. A token gets environment_locked and an access
 // request that makes the change once approved; users are unaffected.
 func (c *Core) checkMaintenanceLocks(ctx context.Context, a Actor, p store.StatusPage, ims []status.Impact, action string) error {
-	if a.Kind != "token" && !a.askFirst && !a.checkOnly {
-		return nil
-	}
 	covered := make(map[int64]bool, len(ims))
 	for _, im := range ims {
 		covered[im.Component] = true
@@ -182,21 +180,34 @@ func (c *Core) checkMaintenanceLocks(ctx context.Context, a Actor, p store.Statu
 	if err != nil {
 		return err
 	}
-	seen := map[int64]bool{}
+	var envs []int64
 	for _, s := range srcs {
+		if covered[s.ComponentID] {
+			envs = append(envs, s.EnvironmentID)
+		}
+	}
+	return c.checkMuteLocks(ctx, a, envs, action)
+}
 
-		if !covered[s.ComponentID] || s.EnvironmentID == 0 || seen[s.EnvironmentID] {
+// checkMuteLocks refuses a token muting the alerts of locked environments;
+// 0 stands for none. Users are unaffected.
+func (c *Core) checkMuteLocks(ctx context.Context, a Actor, envs []int64, action string) error {
+	if a.Kind != "token" && !a.askFirst && !a.checkOnly {
+		return nil
+	}
+	slices.Sort(envs)
+	for _, id := range slices.Compact(envs) {
+		if id == 0 {
 			continue
 		}
-		seen[s.EnvironmentID] = true
-		e, err := c.store.GetEnvironment(ctx, s.EnvironmentID)
+		e, err := c.store.GetEnvironment(ctx, id)
 		if err != nil {
 			return err
 		}
 		if !a.lockedOut(e) {
 			continue
 		}
-		proj, err := c.store.GetProject(ctx, s.ProjectID)
+		proj, err := c.store.GetProject(ctx, e.ProjectID)
 		if err != nil {
 			return err
 		}
@@ -205,6 +216,37 @@ func (c *Core) checkMaintenanceLocks(ctx context.Context, a Actor, p store.Statu
 		}
 	}
 	return nil
+}
+
+// checkAddedSources is checkMaintenanceLocks for the sources a change adds
+// to components a maintenance window covers. keep has each component's ID,
+// 0 for a new one; envOf is the environment a source runs in.
+func (c *Core) checkAddedSources(ctx context.Context, a Actor, p store.StatusPage, keep []int64, comps [][]statusSource, envOf func(statusSource) int64) error {
+	covered, err := c.store.ListMaintainedComponents(ctx, p.ID)
+	if err != nil || len(covered) == 0 {
+		return err
+	}
+	srcs, err := c.store.ListStatusPageSources(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	var envs []int64
+	for i, id := range keep {
+		if !slices.Contains(covered, id) {
+			continue
+		}
+		for _, s := range comps[i] {
+			if !slices.ContainsFunc(srcs, func(o store.ListStatusPageSourcesRow) bool {
+				if s.check != nil {
+					return o.ComponentID == id && o.SourceCheck != nil && *o.SourceCheck == *s.check
+				}
+				return o.ComponentID == id && o.SourceCheck == nil && o.ServiceID == *s.service
+			}) {
+				envs = append(envs, envOf(s))
+			}
+		}
+	}
+	return c.checkMuteLocks(ctx, a, envs, "adding to a component in maintenance")
 }
 
 func maintImpacts(names []string) []apitypes.StatusImpact {

@@ -471,6 +471,7 @@ func (c *Core) DeleteStatusPage(ctx context.Context, a Actor, slug string) error
 	c.kickCloudflare()
 	c.audit(ctx, a, "status_page.delete", nil, nil, "status page "+p.Slug, "removed status page "+p.Slug)
 	c.statusPagesChanged(ctx)
+	c.maintenanceChanged(ctx)
 	return nil
 }
 
@@ -478,6 +479,8 @@ type statusCandidate struct {
 	serviceID, projectID, envID int64
 	checks                      []int64
 }
+
+type statusSource struct{ service, check *int64 }
 
 // SetStatusComponents replaces a page's components with the list given,
 // in order. Sources name services (project/environment/service) or
@@ -516,8 +519,7 @@ func (c *Core) SetStatusComponents(ctx context.Context, a Actor, slug string, re
 	for _, r := range outside {
 		checkSvc[r.ID] = 0
 	}
-	type source struct{ service, check *int64 }
-	comps := make([][]source, len(req.Components))
+	comps := make([][]statusSource, len(req.Components))
 	seen := map[string]bool{}
 	for i, in := range req.Components {
 		name := strings.TrimSpace(in.Name)
@@ -541,13 +543,13 @@ func (c *Core) SetStatusComponents(ctx context.Context, a Actor, slug string, re
 					return apitypes.StatusPage{}, notFound("component %q: no live service %s in the organization (preview environments can't be on a status page); name it project/environment/service", name, s.Service)
 				}
 				id := cand.serviceID
-				comps[i] = append(comps[i], source{service: &id})
+				comps[i] = append(comps[i], statusSource{service: &id})
 			default:
 				if _, ok := checkSvc[s.Check]; !ok {
 					return apitypes.StatusPage{}, notFound("component %q: no uptime check %d on a live service of the organization or outside Dock (preview environments can't be on a status page); `dock uptime list` shows a service's, `dock uptime list --outside` the organization's", name, s.Check)
 				}
 				id := s.Check
-				comps[i] = append(comps[i], source{check: &id})
+				comps[i] = append(comps[i], statusSource{check: &id})
 			}
 		}
 	}
@@ -557,6 +559,18 @@ func (c *Core) SetStatusComponents(ctx context.Context, a Actor, slug string, re
 	}
 	keep, err := keptComponents(old, req.Components, p.Slug)
 	if err != nil {
+		return apitypes.StatusPage{}, err
+	}
+	envs := map[int64]int64{}
+	for _, cand := range byName {
+		envs[cand.serviceID] = cand.envID
+	}
+	if err := c.checkAddedSources(ctx, a, p, keep, comps, func(s statusSource) int64 {
+		if s.service != nil {
+			return envs[*s.service]
+		}
+		return envs[checkSvc[*s.check]]
+	}); err != nil {
 		return apitypes.StatusPage{}, err
 	}
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
@@ -600,6 +614,7 @@ func (c *Core) SetStatusComponents(ctx context.Context, a Actor, slug string, re
 	}
 	c.audit(ctx, a, "status_page.components", nil, nil, "status page "+p.Slug, "status page "+p.Slug+": "+componentsDiff(old, req.Components))
 	c.statusPagesChanged(ctx)
+	c.maintenanceChanged(ctx)
 	return c.statusPage(ctx, a, p)
 }
 

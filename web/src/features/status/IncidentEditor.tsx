@@ -477,16 +477,14 @@ function PostUpdate({ page, inc }: { page: StatusPage; inc: StatusIncident }) {
     draft ? "investigating" : (inc.state as (typeof postStates)[number]),
   );
   const [message, setMessage] = useState(draft ? (inc.draft ?? "") : "");
-  const [ims, setIms] = useState<StatusImpact[]>(inc.components);
-  const changed =
-    JSON.stringify(ims) !== JSON.stringify(inc.components) || draft;
+  const [edited, setEdited] = useState<StatusImpact[]>();
   const cli = [
     draft
       ? `dock incident publish ${inc.id}`
       : `dock incident update ${inc.id}`,
     `--state ${state}`,
     `-m "${message ? "..." : "<message>"}"`,
-    ...(changed ? componentFlags(ims) : []),
+    ...componentFlags(edited ?? []),
   ].join(" ");
   const pending = post.isPending || save.isPending;
   return (
@@ -497,8 +495,13 @@ function PostUpdate({ page, inc }: { page: StatusPage; inc: StatusIncident }) {
         onSubmit={(e) => {
           e.preventDefault();
           post.mutate(
-            { state, message, components: changed ? ims : undefined },
-            { onSuccess: () => setMessage("") },
+            { state, message, components: edited },
+            {
+              onSuccess: () => {
+                setMessage("");
+                setEdited(undefined);
+              },
+            },
           );
         }}
       >
@@ -518,7 +521,11 @@ function PostUpdate({ page, inc }: { page: StatusPage; inc: StatusIncident }) {
         {state !== "resolved" && (
           <div className="flex flex-col gap-1">
             <span className="text-xs text-mut">Affects, while open</span>
-            <ImpactsEditor page={page} value={ims} onChange={setIms} />
+            <ImpactsEditor
+              page={page}
+              value={edited ?? inc.components}
+              onChange={setEdited}
+            />
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
@@ -532,7 +539,9 @@ function PostUpdate({ page, inc }: { page: StatusPage; inc: StatusIncident }) {
             <Act
               cli={`dock incident edit ${inc.id} --draft-message "..."`}
               disabled={pending}
-              onClick={() => save.mutate({ draft: message, components: ims })}
+              onClick={() =>
+                save.mutate({ draft: message, components: edited })
+              }
             >
               Save draft
             </Act>
