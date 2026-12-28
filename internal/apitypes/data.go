@@ -365,7 +365,13 @@ type DataColumn struct {
 	Generated bool   `json:"generated"`
 	Sensitive bool   `json:"sensitive"`
 	Comment   string `json:"comment,omitempty"`
+	// Identity says a Generated column is an identity: numbered by the
+	// database, not computed from other columns.
+	Identity bool `json:"-"`
 }
+
+// Computed says whether the column's values are made from other columns'.
+func (c DataColumn) Computed() bool { return c.Generated && !c.Identity }
 
 // DataForeignKey is an outgoing foreign key: Columns reference RefColumns
 // of RefSchema.RefTable.

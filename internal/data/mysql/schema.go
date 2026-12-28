@@ -336,7 +336,7 @@ func masks(c data.Call, tm *tableMeta) map[string]bool {
 	}
 	if out != nil {
 		for _, col := range tm.Columns {
-			if col.Generated {
+			if col.Computed() {
 				out[col.Name] = true
 			}
 		}

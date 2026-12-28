@@ -371,7 +371,7 @@ func GrantsHash(tables []apitypes.DataTable) string {
 	for _, t := range tables {
 		marked := slices.ContainsFunc(t.Columns, func(c apitypes.DataColumn) bool { return c.Sensitive })
 		for _, c := range t.Columns {
-			_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%t\n", t.Schema, t.Name, c.Name, c.Sensitive || marked && c.Generated)
+			_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%t\n", t.Schema, t.Name, c.Name, c.Sensitive || marked && c.Computed())
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil)[:16])

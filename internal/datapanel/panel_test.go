@@ -419,12 +419,12 @@ func TestChangesetMasked(t *testing.T) {
 	}
 }
 
-// Masked callers can't compare a generated column beside a sensitive one:
-// the conflict would tell its value.
-func TestMaskedChangesLeaveOutGeneratedColumns(t *testing.T) {
+// Masked callers can't name a computed column beside a sensitive one, not
+// as a key either: the conflict would tell its value.
+func TestMaskedChangesLeaveOutComputedColumns(t *testing.T) {
 	p, _, eng := newTestPanel(t)
 	eng.tables = []apitypes.DataTable{{Schema: "public", Name: "customers", PrimaryKey: []string{"id"}, Columns: []apitypes.DataColumn{
-		{Name: "id", Generated: true}, {Name: "email", Sensitive: true}, {Name: "email_lower", Generated: true}, {Name: "name"},
+		{Name: "id", Generated: true, Identity: true}, {Name: "email", Sensitive: true}, {Name: "email_lower", Generated: true}, {Name: "name"},
 	}}}
 	tg := &target[string]{eng: eng, db: testDB(apitypes.DataPermission{Sensitive: masked}), sensitive: []apitypes.DataColumnRef{{Schema: "public", Table: "customers", Column: "email"}}}
 	v := "a"
@@ -436,7 +436,15 @@ func TestMaskedChangesLeaveOutGeneratedColumns(t *testing.T) {
 		t.Fatalf("a change of a plain column: %v", err)
 	}
 	if err := p.checkSensitiveChanges(t.Context(), Actor{Name: "ada", Kind: "user", UserID: 1}, tg, change("email_lower")); err == nil {
-		t.Fatal("a masked caller compared a generated column")
+		t.Fatal("a masked caller compared a computed column")
+	}
+	if err := p.checkSensitiveChanges(t.Context(), Actor{Name: "ada", Kind: "user", UserID: 1}, tg, change("id")); err != nil {
+		t.Fatalf("a compared identity column: %v", err)
+	}
+	keyed := change("name")
+	keyed[0].Key = map[string]string{"email_lower": "ada@x.io"}
+	if err := p.checkSensitiveChanges(t.Context(), Actor{Name: "ada", Kind: "user", UserID: 1}, tg, keyed); err == nil {
+		t.Fatal("a masked caller guessed a computed key")
 	}
 }
 

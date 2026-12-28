@@ -141,8 +141,6 @@ type tableMeta struct {
 	key []string
 
 	sysKey []string
-
-	computed []string
 }
 
 type incomingFK struct {
@@ -403,9 +401,11 @@ func parseCatalog(doc []byte, readAt time.Time) (*catalog, error) {
 		tb.Editable = (tb.Kind == apitypes.TableKindTable || tb.Kind == apitypes.TableKindPartitioned) && len(tb.PrimaryKey) > 0
 		cat.tables[i] = tb
 
-		tm := &tableMeta{DataTable: &cat.tables[i], computed: r.Computed, col: make(map[string]int, len(tb.Columns))}
-		for j, col := range tb.Columns {
+		tm := &tableMeta{DataTable: &cat.tables[i], col: make(map[string]int, len(tb.Columns))}
+		for j := range tb.Columns {
+			col := &tb.Columns[j]
 			tm.col[col.Name] = j
+			col.Identity = col.Generated && !slices.Contains(r.Computed, col.Name)
 		}
 		tm.key = pageKey(tm, r.Idx)
 		if len(tm.key) == 0 {
@@ -473,8 +473,10 @@ func hiddenColumns(cat *catalog, marks map[colRef]bool) map[colRef]bool {
 	hidden := maps.Clone(marks)
 	for m := range marks {
 		if tm := cat.byName[tableKey(m.schema, m.table)]; tm != nil {
-			for _, name := range tm.computed {
-				hidden[colRef{m.schema, m.table, name}] = true
+			for _, col := range tm.Columns {
+				if col.Computed() {
+					hidden[colRef{m.schema, m.table, col.Name}] = true
+				}
 			}
 		}
 	}
@@ -497,8 +499,10 @@ func masks(c data.Call, tm *tableMeta) map[string]bool {
 		}
 	}
 	if out != nil {
-		for _, name := range tm.computed {
-			out[name] = true
+		for _, col := range tm.Columns {
+			if col.Computed() {
+				out[col.Name] = true
+			}
 		}
 	}
 	return out

@@ -140,7 +140,7 @@ func maskedGrantsSQL(tables []apitypes.DataTable) []string {
 		masked := slices.ContainsFunc(tb.Columns, func(c apitypes.DataColumn) bool { return c.Sensitive })
 		var cols []string
 		for _, col := range tb.Columns {
-			if !col.Sensitive && (!masked || !col.Generated) {
+			if !col.Sensitive && (!masked || !col.Computed()) {
 				cols = append(cols, quoteIdent(col.Name))
 			}
 		}

@@ -193,7 +193,7 @@ func (p *Panel[D]) checkSensitiveChanges(ctx context.Context, a Actor, tg *targe
 	if tg.db.Perm.Sensitive == apitypes.SensitiveVisible || len(tg.sensitive) == 0 {
 		return nil
 	}
-	hidden, err := p.withGenerated(ctx, a, tg)
+	hidden, err := p.withComputed(ctx, a, tg)
 	if err != nil {
 		return err
 	}
@@ -208,10 +208,9 @@ func (p *Panel[D]) checkSensitiveChanges(ctx context.Context, a Actor, tg *targe
 	return nil
 }
 
-// withGenerated is the sensitive columns and, in their tables, the
-// generated ones, whose value in a conflict would tell a sensitive one's.
-// A key stays out of it: a change has to name it.
-func (p *Panel[D]) withGenerated(ctx context.Context, a Actor, tg *target[D]) ([]apitypes.DataColumnRef, error) {
+// withComputed is the sensitive columns and, in their tables, the computed
+// ones, whose value in a conflict would tell a sensitive one's.
+func (p *Panel[D]) withComputed(ctx context.Context, a Actor, tg *target[D]) ([]apitypes.DataColumnRef, error) {
 	t, ok := tg.eng.(data.Tables)
 	if !ok {
 		return tg.sensitive, nil
@@ -226,7 +225,7 @@ func (p *Panel[D]) withGenerated(ctx context.Context, a Actor, tg *target[D]) ([
 			continue
 		}
 		for _, col := range tb.Columns {
-			if col.Generated && !slices.Contains(tb.PrimaryKey, col.Name) {
+			if col.Computed() {
 				out = append(out, apitypes.DataColumnRef{Schema: tb.Schema, Table: tb.Name, Column: col.Name})
 			}
 		}
