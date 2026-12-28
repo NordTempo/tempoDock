@@ -135,7 +135,7 @@ func (c *Core) ensureAnalyticsStore(serverID int64) {
 				return err
 			}
 			if err := c.restoreStoreBackup(ctx, cl); err != nil {
-				err = fmt.Errorf("fill the store from the control plane's backup: %w", err)
+				err = fmt.Errorf("the analytics from the control plane's backup aren't in the store yet: %w. New visits wait for them, and Dock keeps trying. To go on without them, remove %s", err, c.storeBackupPath())
 				c.setStoreErr(err)
 				return err
 			}
@@ -613,7 +613,7 @@ func (c *Core) storeBackupWaits() bool {
 // was restored from into the store. The files go only once their events
 // are in it; until then a failure is tried again with the store's start.
 func (c *Core) restoreStoreBackup(ctx context.Context, cl *analytics.Client) error {
-	path := filepath.Join(c.cfg.DataDir, cpbackup.AnalyticsFile)
+	path := c.storeBackupPath()
 	infoPath := filepath.Join(c.cfg.DataDir, cpbackup.AnalyticsInfoFile)
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -649,32 +649,36 @@ func (c *Core) restoreStoreBackup(ctx context.Context, cl *analytics.Client) err
 	if err != nil {
 		return err
 	}
-	switch {
-	case h.Events == 0:
+	switch h.Events {
+	case 0:
 		got, err := cl.Restore(ctx, f, info.Bytes)
 		if err != nil {
-			return fmt.Errorf("the analytics store didn't take the backup's data; it stays in %s: %w", path, err)
+			return fmt.Errorf("the store didn't take them: %w", err)
 		}
 		if got.Bytes != info.Bytes {
-			return fmt.Errorf("the analytics store took %d of the backup's %d bytes; they stay in %s", got.Bytes, info.Bytes, path)
+			return fmt.Errorf("the store took %d of %d bytes", got.Bytes, info.Bytes)
 		}
 
 		if _, err := c.readyStore(ctx, cl, info.Events); err != nil {
 			return err
 		}
 		c.log.Info("analytics: the store has the backup's data", "events", info.Events, "bytes", info.Bytes)
-	case h.Events < info.Events:
-		c.storeFilled()
-		c.setStoreErr(fmt.Errorf("the analytics store already had %d events, so the %d from the control plane's backup weren't put in it; they stay in %s until you remove it", h.Events, info.Events, path))
-		return nil
-	default:
+	case info.Events:
 		c.log.Info("analytics: the store has the backup's data already", "events", h.Events)
+	default:
+		c.storeFilled()
+		c.setStoreErr(fmt.Errorf("the analytics store already had %d events, so the %d from the control plane's backup weren't put in it. They stay in %s. Once you no longer need them, remove that file and restart Dock", h.Events, info.Events, path))
+		return nil
 	}
 	c.storeFilled()
 	if err := os.Remove(path); err != nil {
 		return err
 	}
 	return os.Remove(infoPath)
+}
+
+func (c *Core) storeBackupPath() string {
+	return filepath.Join(c.cfg.DataDir, cpbackup.AnalyticsFile)
 }
 
 func (c *Core) storeFilled() {

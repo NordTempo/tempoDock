@@ -436,27 +436,61 @@ func TestStoreBackupSurvivesAFailedRestore(t *testing.T) {
 	}
 }
 
-// A store that already holds other events can't take the backup's: they
-// stay on disk, the status says so, and new events go on.
+// A store that already holds other events can't take the backup's, however
+// many it has: they stay on disk, the status says so, and new events go on.
 func TestStoreBackupStaysWhenTheStoreHasEvents(t *testing.T) {
 	t.Parallel()
 	data := storeBackup(t, pageview(1), pageview(2))
+	for name, own := range map[string][][]byte{
+		"fewer": {pageview(3)},
+		"more":  {pageview(3), pageview(4), pageview(5)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.rt.AppendSpool(own...)
+			if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "the store's own events", func() bool { return storeEvents(h) == len(own) })
+			waitStoreStarted(t, h.c, h.c.localName())
+			path := h.placeStoreBackup(data, len(data), 2)
+			h.c.ensureAnalyticsStore(h.c.localID)
+			eventually(t, "the status to name the file", func() bool {
+				st, err := h.c.AnalyticsStatus(h.ctx, testSystem)
+				return err == nil && !st.Starting && strings.Contains(st.Error, path)
+			})
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("the backup's analytics: %v", err)
+			}
+			h.rt.AppendSpool(pageview(6))
+			eventually(t, "the next event", func() bool { return storeEvents(h) == len(own)+1 })
+		})
+	}
+}
+
+// Removing a backup's analytics that can't be read goes on without them.
+func TestStoreBackupRemovedByHand(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
-	h.rt.AppendSpool(pageview(3))
+	path := h.placeStoreBackup([]byte("damaged"), 100, 2)
+	h.rt.AppendSpool(pageview(1))
 	if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the store's own event", func() bool { return storeEvents(h) == 1 })
-	waitStoreStarted(t, h.c, h.c.localName())
-	path := h.placeStoreBackup(data, len(data), 2)
-	h.c.ensureAnalyticsStore(h.c.localID)
-	eventually(t, "the status to name the file", func() bool {
+	eventually(t, "the status to say how to go on", func() bool {
 		st, err := h.c.AnalyticsStatus(h.ctx, testSystem)
-		return err == nil && !st.Starting && strings.Contains(st.Error, path)
+		return err == nil && !st.Starting && strings.Contains(st.Error, "remove "+path)
 	})
-	if _, err := os.Stat(path); err != nil {
-		t.Errorf("the backup's analytics: %v", err)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
 	}
-	h.rt.AppendSpool(pageview(4))
-	eventually(t, "the next event", func() bool { return storeEvents(h) == 2 })
+	h.c.analytics.mu.Lock()
+	h.c.analytics.endedAt = now().Add(-time.Hour)
+	h.c.analytics.mu.Unlock()
+	h.c.retryStores()
+	eventually(t, "the new event", func() bool { return storeEvents(h) == 1 })
+	if st, err := h.c.AnalyticsStatus(h.ctx, testSystem); err != nil || st.Error != "" {
+		t.Errorf("status %q, %v", st.Error, err)
+	}
 }
