@@ -29,7 +29,7 @@ func TestErrorIssueQueryPlans(t *testing.T) {
 		{"GetErrorTarget", getErrorTarget, []any{1}},
 		{"ListOrgErrorIssues", listOrgErrorIssues, []any{1, "production", 1, "[2]", 201}},
 		{"ListOrgOpenErrorIssues", listOrgOpenErrorIssues, []any{1, "production", "[2]", 201}},
-		{"ListProjectErrorIssues", listProjectErrorIssues, []any{1, "", 0, 201}},
+		{"ListProjectErrorIssues", listProjectErrorIssues, []any{1, "", 0, "[2]", 201}},
 		{"ListServiceErrorIssues", listServiceErrorIssues, []any{1, 2, 201}},
 		{"ListErrorCounts", listErrorCounts, []any{0, "[1]"}},
 		{"ListBusyErrorIssues", listBusyErrorIssues, []any{0, 20, "[1]"}},
