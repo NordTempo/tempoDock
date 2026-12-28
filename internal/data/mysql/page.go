@@ -120,8 +120,54 @@ func resultColumn(c wire.Column) (apitypes.DataResultColumn, outCol) {
 type orderCol struct {
 	name     string
 	nullable bool
+	sortKey
 
 	at int
+}
+
+// sortedChars is how many characters of a text a page is sorted by: the
+// servers sort by at most max_sort_length bytes (1024), and a character
+// takes up to 12 in a sort key.
+const sortedChars = 80
+
+// sortKey is how pages are sorted by a column: by the SQL expression order,
+// and those after a row by comparing value, of type typ, with the row's.
+type sortKey struct{ order, value, typ string }
+
+// sortKeyOf is the sort key of column c of a table paged by key. Both
+// expressions are the column itself, except for types the server sorts in
+// another way than it compares a value with, and for long texts outside the
+// key. A table without a key is paged by offset, which compares nothing.
+func sortKeyOf(c apitypes.DataColumn, key []string) sortKey {
+	col := quoteIdent(c.Name)
+	switch {
+	case len(key) == 0:
+	case c.TypeName == "enum" || c.TypeName == "set" || c.TypeName == "bit":
+		return sortKey{col, "CAST(" + col + " AS UNSIGNED)", "bigint"}
+	case c.TypeName == "float":
+		return sortKey{col, "(" + col + " + 0e0)", "double"}
+	case c.TypeName == "json":
+		start := fmt.Sprintf("LEFT(CAST(%s AS CHAR), %d)", col, sortedChars)
+		return sortKey{start, start, "text"}
+	case longText(c) && !slices.Contains(key, c.Name):
+		start := fmt.Sprintf("LEFT(%s, %d)", col, sortedChars)
+		return sortKey{start, start, c.TypeName}
+	}
+	return sortKey{col, col, c.TypeName}
+}
+
+// longText reports whether c holds texts or bytes the servers may sort by
+// their start only.
+func longText(c apitypes.DataColumn) bool {
+	switch c.TypeName {
+	case "tinytext", "text", "mediumtext", "longtext", "tinyblob", "blob", "mediumblob", "longblob":
+		return true
+	case "varchar", "varbinary":
+		var width int
+		_, _ = fmt.Sscanf(c.Type, c.TypeName+"(%d)", &width)
+		return width > 255
+	}
+	return false
 }
 
 type pagePlan struct {
@@ -258,14 +304,16 @@ func planPage(tm *tableMeta, req apitypes.DataPageRequest, masked map[string]boo
 		}
 	}
 	for _, name := range names {
-		oc := orderCol{name: name, nullable: tm.Columns[tm.col[name]].Nullable}
-		if j, ok := at[name]; ok {
+		oc := orderCol{
+			name: name, nullable: tm.Columns[tm.col[name]].Nullable,
+			sortKey: sortKeyOf(tm.Columns[tm.col[name]], tm.key),
+		}
+		if j, ok := at[name]; ok && oc.value == quoteIdent(name) {
 			oc.at = j
 		} else {
 			oc.at = len(selects)
-			at[name] = oc.at
-			selects = append(selects, quoteIdent(name))
-			plan.selTypes = append(plan.selTypes, tm.typeName(name))
+			selects = append(selects, oc.value)
+			plan.selTypes = append(plan.selTypes, oc.typ)
 		}
 		plan.order = append(plan.order, oc)
 	}
@@ -287,7 +335,7 @@ func planPage(tm *tableMeta, req apitypes.DataPageRequest, masked map[string]boo
 			return nil, err
 		}
 		if keyset {
-			pred, err := keysetPredicate(tm, plan.order, cur.K, desc)
+			pred, err := keysetPredicate(plan.order, cur.K, desc)
 			if err != nil {
 				return nil, err
 			}
@@ -315,7 +363,7 @@ func planPage(tm *tableMeta, req apitypes.DataPageRequest, masked map[string]boo
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			b.WriteString(quoteIdent(oc.name))
+			b.WriteString(oc.order)
 			if desc {
 				b.WriteString(" DESC")
 			}
@@ -351,6 +399,9 @@ func compileFilters(tm *tableMeta, filters []apitypes.DataFilter) ([]string, err
 		cmpExpr, typ := expr, col.TypeName
 		if typ == "json" {
 			cmpExpr, typ = text, "text"
+		}
+		if typ == "float" {
+			cmpExpr = shownFloat(col.Name)
 		}
 		lit := func(v string) (string, error) { return literal(typ, v) }
 		if f.Op != apitypes.FilterIn && len(f.Values) > 0 {
@@ -400,7 +451,7 @@ func compileFilters(tm *tableMeta, filters []apitypes.DataFilter) ([]string, err
 	return out, nil
 }
 
-func keysetPredicate(tm *tableMeta, cols []orderCol, vals []*string, desc bool) (string, error) {
+func keysetPredicate(cols []orderCol, vals []*string, desc bool) (string, error) {
 	if len(vals) != len(cols) || len(cols) == 0 {
 		return "", errBadCursor
 	}
@@ -417,10 +468,13 @@ func keysetPredicate(tm *tableMeta, cols []orderCol, vals []*string, desc bool) 
 		exprs := make([]string, len(cs))
 		lits := make([]string, len(cs))
 		for i := range cs {
-			exprs[i] = quoteIdent(cs[i].name)
-			l, err := literal(tm.typeName(cs[i].name), *vs[i])
+			exprs[i] = cs[i].value
+			l, err := literal(cs[i].typ, *vs[i])
 			if err != nil {
 				return "", errBadCursor
+			}
+			if cs[i].typ == "time" {
+				l = "TIME" + l
 			}
 			lits[i] = l
 		}

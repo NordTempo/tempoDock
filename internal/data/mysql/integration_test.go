@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -425,6 +426,71 @@ func query(t *testing.T, e *Engine, tg data.Target, c data.Call, sql string) []a
 	return frames
 }
 
+// TestPagesByEveryType: whatever type a table is sorted by, its pages show
+// every row once and then end.
+func TestPagesByEveryType(t *testing.T) {
+	const total, limit = 60, 7
+	// Each is a column type and the value of row %d (0 to 59).
+	types := map[string]struct{ typ, value string }{
+		"int":        {"INT", "%d DIV 4 - 5"},
+		"decimal":    {"DECIMAL(10,2)", "%d / 7"},
+		"float":      {"FLOAT", "1.1 * (%d DIV 4) - 7"},
+		"floatfixed": {"FLOAT(7,2)", "%d / 7"},
+		"double":     {"DOUBLE", "%d / 7"},
+		"year":       {"YEAR", "2000 + %d DIV 3"},
+		"bit":        {"BIT(12)", "%d * 67"},
+		"enum":       {"ENUM('small','medium','large')", "%d MOD 3 + 1"},
+		"set":        {"SET('red','green','blue')", "%d MOD 8"},
+		"time":       {"TIME", "SEC_TO_TIME(%d * 7001 - 200000)"},
+		"timefrac":   {"TIME(3)", "SEC_TO_TIME((%d - 30) / 8)"},
+		"date":       {"DATE", "'2026-01-01' + INTERVAL %d DIV 3 DAY"},
+		"datetime":   {"DATETIME(6)", "'2026-01-01' + INTERVAL %d * 1300 MICROSECOND"},
+		"timestamp":  {"TIMESTAMP", "'2026-01-01' + INTERVAL %d DIV 3 HOUR"},
+		"varchar":    {"VARCHAR(20)", "ELT(%d MOD 6 + 1, 'a', 'A', 'b ', 'b', '', '10')"},
+		"longtext":   {"TEXT", "CONCAT(REPEAT('x', 2000), 60 - %d)"},
+		"longchar":   {"VARCHAR(2000)", "CONCAT(REPEAT('x', 1500), 60 - %d)"},
+		"longbinary": {"VARBINARY(2000)", "CONCAT(REPEAT('x', 1500), 60 - %d)"},
+		"varbinary":  {"VARBINARY(9)", "UNHEX(HEX(%d * 77))"},
+		"blob":       {"BLOB", "CONCAT(REPEAT('x', 2000), 60 - %d)"},
+		"json":       {"JSON", "ELT(%d MOD 6 + 1, '1', '\"a\"', '[1, 2]', '{\"b\": 1}', '1.50', 'null')"},
+	}
+	each(t, func(t *testing.T, e *Engine, tg data.Target) {
+		cols, vals := []string{"id INT PRIMARY KEY"}, []string{"%[1]d"}
+		for _, name := range slices.Sorted(maps.Keys(types)) {
+			v := strings.ReplaceAll(types[name].value, "%d", "%[1]d")
+			cols = append(cols, name+"_c "+types[name].typ+" NOT NULL", name+"_n "+types[name].typ+" NULL")
+			vals = append(vals, v, "IF(%[1]d MOD 5 = 0, NULL, "+v+")")
+		}
+		ownerExec(t, e, tg, "CREATE TABLE sorted ("+strings.Join(cols, ", ")+")")
+		defer ownerExec(t, e, tg, "DROP TABLE sorted")
+		for i := range total {
+			ownerExec(t, e, tg, fmt.Sprintf("INSERT INTO sorted VALUES ("+strings.Join(vals, ", ")+")", i))
+		}
+		for name := range types {
+			for _, order := range []string{name + "_c", "-" + name + "_c", name + "_n", "-" + name + "_n"} {
+				seen := map[string]bool{}
+				req, shown := apitypes.DataPageRequest{Table: "app.sorted", Order: order, Limit: limit}, 0
+				for n := 0; ; n++ {
+					page, err := e.Page(t.Context(), tg, data.Call{}, req)
+					if err != nil {
+						t.Fatalf("%s: %v", order, err)
+					}
+					for _, row := range rows(t, page) {
+						seen[fmt.Sprint(row[0])] = true
+						shown++
+					}
+					if req.After = page.Next; page.Next == "" || n > total {
+						break
+					}
+				}
+				if len(seen) != total || shown != total || req.After != "" {
+					t.Errorf("sorted by %s: %d of %d rows, %d shown, ended %t", order, len(seen), total, shown, req.After == "")
+				}
+			}
+		}
+	})
+}
+
 func TestQuery(t *testing.T) {
 	each(t, func(t *testing.T, e *Engine, tg data.Target) {
 		f := query(t, e, tg, data.Call{Actor: "ada"}, "SELECT id, price, raw FROM items ORDER BY id")
@@ -622,6 +688,38 @@ func TestMaskedReferencesKeepTheSchema(t *testing.T) {
 		p, err := e.Page(t.Context(), tg, data.Call{}, apitypes.DataPageRequest{Table: "app.customers", Limit: 1})
 		if err != nil || len(p.Columns) != 4 {
 			t.Fatalf("an unmasked page after them has the columns %+v, %v", p.Columns, err)
+		}
+	})
+}
+
+// TestShownFloats: a FLOAT holds more digits than its cell shows, and the
+// shown value still finds it: in a filter and as the old value of an edit.
+func TestShownFloats(t *testing.T) {
+	each(t, func(t *testing.T, e *Engine, tg data.Target) {
+		ownerExec(t, e, tg, "CREATE TABLE prices (id INT PRIMARY KEY, price FLOAT, fixed FLOAT(9,2))")
+		defer ownerExec(t, e, tg, "DROP TABLE prices")
+		ownerExec(t, e, tg, `INSERT INTO prices VALUES (1, 1.1, 1.1), (2, 0.7, 0.7), (3, 1.1e20, 12345.67),
+  (4, 123456.789, 1234567.89), (5, 1.0 / 3e9, 0), (6, -0.5, -0.5), (7, NULL, NULL)`)
+		page, err := e.Page(t.Context(), tg, data.Call{}, apitypes.DataPageRequest{Table: "app.prices"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows(t, page) {
+			for i, col := range []string{"price", "fixed"} {
+				change := apitypes.DataChange{Op: apitypes.DataChangeUpdate, Table: "app.prices", Key: map[string]string{"id": fmt.Sprint(row[0])},
+					Old: map[string]*string{col: nil}, New: map[string]*string{col: new("2.5")}}
+				if row[i+1] != nil {
+					shown := fmt.Sprint(row[i+1])
+					change.Old[col] = &shown
+					got := walk(t, e, tg, apitypes.DataPageRequest{Table: "app.prices", Filters: []apitypes.DataFilter{{Column: col, Op: apitypes.FilterEq, Value: shown}}})
+					if !slices.Contains(got, row[0]) {
+						t.Errorf("%s = %s finds %v, not row %v", col, shown, got, row[0])
+					}
+				}
+				if res, err := e.Commit(t.Context(), tg, data.Call{}, []apitypes.DataChange{change}); err != nil || len(res.Conflicts) != 0 {
+					t.Errorf("edit of %s in row %v: %+v %v", col, row, res.Conflicts, err)
+				}
+			}
 		}
 	})
 }
