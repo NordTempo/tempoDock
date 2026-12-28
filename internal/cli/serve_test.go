@@ -4,7 +4,9 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"path/filepath"
 	"strings"
@@ -32,14 +34,18 @@ func TestServeStopsWithAnOpenStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Caddy.AdminSocket = filepath.Join(dir, "caddy.sock")
+	// Below the ports the system hands out, so nothing takes one before the
+	// daemon does.
+	port := 20_000 + rand.IntN(10_000)
 	for _, addr := range []*string{&cfg.Listen, &cfg.InternalListen, &cfg.PublicListen, &cfg.Caddy.TrafficListen,
 		&cfg.Analytics.IngestListen, &cfg.Analytics.StatsListen, &cfg.Traces.IngestListen, &cfg.Status.Listen} {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
+		for free := false; !free; port++ {
+			*addr = fmt.Sprintf("127.0.0.1:%d", port)
+			ln, err := net.Listen("tcp", *addr)
+			if free = err == nil; free {
+				_ = ln.Close()
+			}
 		}
-		*addr = ln.Addr().String()
-		_ = ln.Close()
 	}
 
 	ctx, stop := context.WithCancel(t.Context())
