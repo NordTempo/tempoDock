@@ -6,7 +6,7 @@
 # commit CI builds): there is no copy of the guide under site/. BuildKit
 # fetches the archive again when the ref has moved.
 # Bases are pinned by digest; the tag is for humans (Dependabot moves both).
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS build
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 ARG GUIDE_REF=main
 ADD https://github.com/NordTempo/tempoDock/archive/${GUIDE_REF}.tar.gz /tmp/repo.tar.gz
 RUN tar -xzf /tmp/repo.tar.gz -C / --strip-components=1 "tempoDock-${GUIDE_REF}/docs/guide" && rm /tmp/repo.tar.gz
