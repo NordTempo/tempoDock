@@ -245,6 +245,65 @@ func TestWakeRecoversAnUnrecordedContainer(t *testing.T) {
 	}
 }
 
+// A deploy of a service that ends while its environment still wakes leaves
+// the container the wake couldn't record to be taken over later.
+func TestDeployEndingDuringAWakeKeepsAnUnrecordedContainer(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, web := h.sleepEnv()
+	worker := ServiceRef{"shop", "staging", "worker"}
+	if _, err := h.c.CreateService(h.ctx, testSystem, worker.Env(), apitypes.CreateServiceRequest{Name: worker.Service}); err != nil {
+		t.Fatal(err)
+	}
+	h.deploy(worker, "app:1")
+	for _, ref := range []ServiceRef{web, worker} {
+		id := h.ctrID(ref, 1)
+		if err := errors.Join(h.rt.Stop(h.ctx, id, time.Second), h.rt.Remove(h.ctx, id, node.RemoveOptions{})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.c.SleepEnvironment(h.ctx, testSystem, web.Env()); err != nil {
+		t.Fatal(err)
+	}
+	ss, err := h.c.loadService(h.ctx, 1, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last, err := h.c.loadService(h.ctx, 1, worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.DB.ExecContext(h.ctx, `CREATE TRIGGER no_container BEFORE UPDATE OF container_id ON releases
+		BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`); err != nil {
+		t.Fatal(err)
+	}
+	// The wake waits for worker once web runs.
+	waits := h.startWaits()
+	release, ok := h.c.volumes.TryHoldStart(last.svc.ID)
+	if !ok {
+		t.Fatal("worker's start hold is taken")
+	}
+	woke := make(chan error, 1)
+	go func() {
+		_, err := h.c.WakeEnvironment(h.ctx, testSystem, web.Env())
+		woke <- err
+	}()
+	waitedFor(t, waits, last.svc.ID)
+	h.until("web to be left to start again", func() bool { return h.c.leftToDeploy(h.ctx, ss) })
+	h.c.finishInterrupted(h.ctx, ss)
+	release()
+	if err := <-woke; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.DB.ExecContext(h.ctx, `DROP TRIGGER no_container`); err != nil {
+		t.Fatal(err)
+	}
+	h.restart()
+	if s := h.state(web); s != apitypes.ServiceRunning {
+		t.Fatalf("web is %s", s)
+	}
+}
+
 // ctrsOf is the containers of ss's active release.
 func (h *harness) ctrsOf(ss svcScope) []node.Container {
 	h.t.Helper()

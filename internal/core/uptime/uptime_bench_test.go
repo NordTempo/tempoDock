@@ -50,6 +50,11 @@ func BenchmarkUptimeRollup(b *testing.B) {
 			}
 		}
 	}
+	// The first pass prepares the statements. Counted, it would make the
+	// allocations depend on how many passes the machine fits in.
+	if _, err := f.s.rollUp(f.ctx, n, end-Hour); err != nil {
+		b.Fatal(err)
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		if got, err := f.s.rollUp(f.ctx, n, end-Hour); err != nil || got != end {

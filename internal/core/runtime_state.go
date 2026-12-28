@@ -446,6 +446,9 @@ func (c *Core) startInterruptedHeld(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
+	if ss.env.AsleepAt != nil && ss.svc.StoppedAt == nil {
+		return nil
+	}
 	if _, moves, err := c.moveOf(ctx, ss); err != nil || moves {
 		return err
 	}
