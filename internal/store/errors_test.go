@@ -12,7 +12,7 @@ func TestOpenErrorIssuesSkipResolvedOnes(t *testing.T) {
 	f := newDataFixture(t)
 	var id, parent, unused int
 	var step string
-	err := f.s.DB.QueryRow("EXPLAIN QUERY PLAN "+listOrgOpenErrorIssues, 1, "", 201).Scan(&id, &parent, &unused, &step)
+	err := f.s.DB.QueryRow("EXPLAIN QUERY PLAN "+listOrgOpenErrorIssues, 1, "", "[]", 201).Scan(&id, &parent, &unused, &step)
 	if err != nil || !strings.Contains(step, "error_issues_open_seen") {
 		t.Fatalf("the open issues are read with %q, %v; want error_issues_open_seen", step, err)
 	}
@@ -27,8 +27,8 @@ func TestErrorIssueQueryPlans(t *testing.T) {
 		{"GetErrorIssueByFingerprint", getErrorIssueByFingerprint, []any{1, "abc"}},
 		{"CountServiceErrorIssues", countServiceErrorIssues, []any{1}},
 		{"GetErrorTarget", getErrorTarget, []any{1}},
-		{"ListOrgErrorIssues", listOrgErrorIssues, []any{1, "production", 1, 201}},
-		{"ListOrgOpenErrorIssues", listOrgOpenErrorIssues, []any{1, "production", 201}},
+		{"ListOrgErrorIssues", listOrgErrorIssues, []any{1, "production", 1, "[2]", 201}},
+		{"ListOrgOpenErrorIssues", listOrgOpenErrorIssues, []any{1, "production", "[2]", 201}},
 		{"ListProjectErrorIssues", listProjectErrorIssues, []any{1, "", 0, 201}},
 		{"ListServiceErrorIssues", listServiceErrorIssues, []any{1, 2, 201}},
 		{"ListErrorCounts", listErrorCounts, []any{0, "[1]"}},

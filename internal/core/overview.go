@@ -395,7 +395,7 @@ func (c *Core) ListAudit(ctx context.Context, a Actor, f AuditFilter) ([]apitype
 	if !f.Platform {
 		params.OrgID = &a.OrgID
 	}
-	if params.MaxRows <= 0 || params.MaxRows > 500 {
+	if params.MaxRows <= 0 || params.MaxRows > auditPageMax {
 		params.MaxRows = 100
 	}
 	if params.BeforeID <= 0 {
@@ -425,6 +425,43 @@ func (c *Core) ListAudit(ctx context.Context, a Actor, f AuditFilter) ([]apitype
 	if f.Action != "" {
 		params.ActionFrom, params.ActionTo = prefixRange(f.Action)
 	}
+	want := int(params.MaxRows)
+	if a.hasGrants {
+		params.MaxRows = auditPageMax
+	}
+	out := make([]apitypes.AuditEvent, 0, want)
+	for range auditPages {
+		rows, err := c.auditRows(ctx, params, projectID)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			e := r.AuditEvent
+			if a.hasGrants && !a.canSee(a.OrgID, deref(e.ProjectID), deref(e.EnvironmentID)) {
+				continue // a person whose grants don't reach it (ADR 0080)
+			}
+			out = append(out, apitypes.AuditEvent{
+				ID: e.ID, Actor: e.Actor, ActorKind: e.ActorKind, Action: e.Action,
+				Project: r.ProjectName, Environment: r.EnvironmentName,
+				Target: e.Target, Summary: e.Summary, DetailID: e.DetailID, CreatedAt: e.CreatedAt,
+			})
+			if len(out) == want {
+				return out, nil
+			}
+		}
+		if len(rows) < int(params.MaxRows) {
+			break
+		}
+		params.BeforeID = rows[len(rows)-1].AuditEvent.ID
+	}
+	return out, nil
+}
+
+// auditPages is how many pages of auditPageMax events are read to find the
+// ones a person's grants reach.
+const auditPages, auditPageMax = 40, 500
+
+func (c *Core) auditRows(ctx context.Context, params store.ListAuditEventsParams, projectID *int64) ([]store.ListAuditEventsRow, error) {
 	var rows []store.ListAuditEventsRow
 	switch {
 	case projectID == nil && params.EnvironmentID == nil && params.ActionFrom != nil:
@@ -470,19 +507,7 @@ func (c *Core) ListAudit(ctx context.Context, a Actor, f AuditFilter) ([]apitype
 			return nil, err
 		}
 	}
-	out := make([]apitypes.AuditEvent, 0, len(rows))
-	for _, r := range rows {
-		e := r.AuditEvent
-		if a.hasGrants && !a.canSee(a.OrgID, deref(e.ProjectID), deref(e.EnvironmentID)) {
-			continue // a person whose grants don't reach it (ADR 0080)
-		}
-		out = append(out, apitypes.AuditEvent{
-			ID: e.ID, Actor: e.Actor, ActorKind: e.ActorKind, Action: e.Action,
-			Project: r.ProjectName, Environment: r.EnvironmentName,
-			Target: e.Target, Summary: e.Summary, DetailID: e.DetailID, CreatedAt: e.CreatedAt,
-		})
-	}
-	return out, nil
+	return rows, nil
 }
 
 // ListDatabases returns every database of the org the actor can see, by

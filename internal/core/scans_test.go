@@ -102,7 +102,7 @@ func TestScanAfterDeploy(t *testing.T) {
 	if s := ov.Environments[0].Services[0].Scan; s == nil || s.Critical != 1 {
 		t.Fatalf("overview scan = %+v", s)
 	}
-	org, err := h.c.OrgFindings(h.ctx, testSystem, true, apitypes.VulnHigh)
+	org, err := h.c.OrgFindings(h.ctx, testSystem, FindingsFilter{Production: true, MinSeverity: apitypes.VulnHigh})
 	if err != nil || len(org.Findings) != 2 || org.Findings[0].Service != "web" {
 		t.Fatalf("org findings = %+v, %v", org, err)
 	}
@@ -394,7 +394,7 @@ func TestOrgFindingsCap(t *testing.T) {
 
 	check := func(name string, a Actor, production bool, minimum apitypes.VulnSeverity, want int, truncated bool) {
 		t.Helper()
-		got, err := h.c.OrgFindings(h.ctx, a, production, minimum)
+		got, err := h.c.OrgFindings(h.ctx, a, FindingsFilter{Production: production, MinSeverity: minimum})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -409,6 +409,20 @@ func TestOrgFindingsCap(t *testing.T) {
 	}
 	check("limited to shop", limited, false, apitypes.VulnHigh, 2, false)
 	check("production", testSystem, true, apitypes.VulnHigh, 2, false)
+	in := func(project, environment string) int {
+		t.Helper()
+		got, err := h.c.OrgFindings(h.ctx, testSystem, FindingsFilter{Project: project, Environment: environment, MinSeverity: apitypes.VulnHigh})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(got.Findings)
+	}
+	if shop, production, staging := in("shop", ""), in("shop", "production"), in("blog", "production"); shop != 2 || production != 2 || staging != 0 {
+		t.Errorf("findings in shop %d, in shop/production %d, in blog/production %d; want 2, 2, 0", shop, production, staging)
+	}
+	if _, err := h.c.OrgFindings(h.ctx, testSystem, FindingsFilter{Project: "nope"}); CodeOf(err) != apitypes.CodeNotFound {
+		t.Errorf("a project that doesn't exist: %v", err)
+	}
 	check("at the cap", testSystem, false, apitypes.VulnCritical, maxOrgFindings, false)
 	check("over the cap", testSystem, false, apitypes.VulnHigh, maxOrgFindings, true)
 

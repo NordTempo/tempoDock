@@ -45,7 +45,7 @@ func registerScans(s *Server, a huma.API) {
 		Production bool                  `query:"production" doc:"Only production environments"`
 		Min        apitypes.VulnSeverity `query:"min" default:"high" enum:"critical,high,medium,low,negligible,unknown"`
 	}) (*out[apitypes.OrgFindings], error) {
-		return reply(s.core.OrgFindings(ctx, actor, in.Production, in.Min))
+		return reply(s.core.OrgFindings(ctx, actor, core.FindingsFilter{Production: in.Production, MinSeverity: in.Min}))
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "get-service-vulnerabilities", Method: http.MethodGet, Path: servicePathT + "/vulnerabilities",

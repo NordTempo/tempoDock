@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"time"
 
@@ -81,12 +82,15 @@ func (c *Core) errorQuery(ctx context.Context, a Actor, f ErrorFilter) (erroriss
 		}
 		f.Since = seen.Since
 	}
-	rows, err := c.errorIssueRows(ctx, a, f, state, int64(limit+1))
+	// Errors are logs: logs.read where each one is (ADR 0080).
+	kinds, err := c.envKinds(ctx, a)
 	if err != nil {
 		return errorissues.ListQuery{}, err
 	}
-	// Errors are logs: logs.read where each one is (ADR 0080).
-	kinds, err := c.envKinds(ctx, a)
+	reads := func(project, env int64) bool {
+		return a.canSee(a.OrgID, project, env) && a.holdsAt(perms.LogsRead, project, env, kinds[env])
+	}
+	rows, err := c.errorIssueRows(ctx, a, f, state, int64(limit+1), reads)
 	if err != nil {
 		return errorissues.ListQuery{}, err
 	}
@@ -96,14 +100,12 @@ func (c *Core) errorQuery(ctx context.Context, a Actor, f ErrorFilter) (erroriss
 	}
 	return errorissues.ListQuery{
 		Org: a.OrgID, Rows: rows, Limit: limit, NoFacets: f.NoFacets, Project: f.Project, Environment: env, Service: f.Service, Since: f.Since, Seen: seen,
-		Reads: func(project, env int64) bool {
-			return a.canSee(a.OrgID, project, env) && a.holdsAt(perms.LogsRead, project, env, kinds[env])
-		},
-		Sees: func(project, env int64) bool { return a.canSee(a.OrgID, project, env) },
+		Reads: reads,
+		Sees:  func(project, env int64) bool { return a.canSee(a.OrgID, project, env) },
 	}, nil
 }
 
-func (c *Core) errorIssueRows(ctx context.Context, a Actor, f ErrorFilter, state, maxRows int64) ([]errorissues.Row, error) {
+func (c *Core) errorIssueRows(ctx context.Context, a Actor, f ErrorFilter, state, maxRows int64, reads func(project, env int64) bool) ([]errorissues.Row, error) {
 	const action = "reading errors"
 	switch {
 	case f.Service != "":
@@ -132,11 +134,34 @@ func (c *Core) errorIssueRows(ctx context.Context, a Actor, f ErrorFilter, state
 		rows, err := c.store.ListProjectErrorIssues(ctx, store.ListProjectErrorIssuesParams{ProjectID: id, Environment: env, State: state, MaxRows: maxRows})
 		return convertRows(rows, func(r store.ListProjectErrorIssuesRow) errorissues.Row { return errorissues.Row(r) }), err
 	}
-	if state == errorStates["open"] {
-		return c.store.ListOrgOpenErrorIssues(ctx, store.ListOrgOpenErrorIssuesParams{OrgID: a.OrgID, Environment: f.Environment, MaxRows: maxRows})
+	hidden, err := c.hiddenEnvs(ctx, a, reads)
+	if err != nil {
+		return nil, err
 	}
-	rows, err := c.store.ListOrgErrorIssues(ctx, store.ListOrgErrorIssuesParams{OrgID: a.OrgID, Environment: f.Environment, State: state, MaxRows: maxRows})
+	if state == errorStates["open"] {
+		return c.store.ListOrgOpenErrorIssues(ctx, store.ListOrgOpenErrorIssuesParams{OrgID: a.OrgID, Environment: f.Environment, HiddenEnvironments: hidden, MaxRows: maxRows})
+	}
+	rows, err := c.store.ListOrgErrorIssues(ctx, store.ListOrgErrorIssuesParams{OrgID: a.OrgID, Environment: f.Environment, State: state, HiddenEnvironments: hidden, MaxRows: maxRows})
 	return convertRows(rows, func(r store.ListOrgErrorIssuesRow) errorissues.Row { return errorissues.Row(r) }), err
+}
+
+// hiddenEnvs are the org's environments whose errors a can't read, as a
+// JSON array of IDs.
+func (c *Core) hiddenEnvs(ctx context.Context, a Actor, reads func(project, env int64) bool) (string, error) {
+	ids := []int64{}
+	if a.hasGrants {
+		envs, err := c.store.ListOrgEnvironments(ctx, a.OrgID)
+		if err != nil {
+			return "", err
+		}
+		for _, e := range envs {
+			if !reads(e.ProjectID, e.ID) {
+				ids = append(ids, e.ID)
+			}
+		}
+	}
+	b, err := json.Marshal(ids)
+	return string(b), err
 }
 
 func convertRows[T, U any](rows []T, conv func(T) U) []U {

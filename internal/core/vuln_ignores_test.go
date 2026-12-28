@@ -112,7 +112,7 @@ func TestScanRefreshAlertsAndIgnores(t *testing.T) {
 	if err != nil || len(d.Findings) != 3 || !d.Findings[0].Ignored || d.Scan.Critical != 0 || len(d.Ignores) != 1 || d.Fixes[0].Kind != apitypes.FixUpgrade {
 		t.Fatalf("image = %+v, %v", d, err)
 	}
-	org, err := h.c.OrgFindings(h.ctx, testSystem, false, apitypes.VulnHigh)
+	org, err := h.c.OrgFindings(h.ctx, testSystem, FindingsFilter{MinSeverity: apitypes.VulnHigh})
 	if err != nil || len(org.Findings) != 1 || org.Findings[0].ID != "CVE-2026-2" {
 		t.Fatalf("org findings = %+v, %v", org, err)
 	}

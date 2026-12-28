@@ -340,18 +340,45 @@ func (c *Core) scanRelease(ctx context.Context, ss svcScope, number int64) (stor
 	return r, err
 }
 
-// OrgFindings is what is vulnerable in the org's live releases, at
-// least min severity, worst first: `dock vulns --all` and agents' "what
-// is vulnerable in production". It reads the 2,000 worst of the releases
-// the actor can see, and sets Truncated when those have more. Scope: read.
-func (c *Core) OrgFindings(ctx context.Context, a Actor, production bool, minSeverity apitypes.VulnSeverity) (apitypes.OrgFindings, error) {
-	if err := a.require(apitypes.ScopeRead, "reading vulnerabilities"); err != nil {
+// FindingsFilter narrows OrgFindings to a project, one of its environments
+// or production, and to findings at least MinSeverity.
+type FindingsFilter struct {
+	Project, Environment string
+	Production           bool
+	MinSeverity          apitypes.VulnSeverity
+}
+
+// OrgFindings is what is vulnerable in the org's live releases, worst
+// first: `dock vulns --all` and agents' "what is vulnerable in
+// production". It reads the 2,000 worst of the releases the actor can see,
+// and sets Truncated when those have more. Scope: read.
+func (c *Core) OrgFindings(ctx context.Context, a Actor, f FindingsFilter) (apitypes.OrgFindings, error) {
+	const action = "reading vulnerabilities"
+	if err := a.require(apitypes.ScopeRead, action); err != nil {
 		return apitypes.OrgFindings{}, err
 	}
-	live, err := c.visibleReleases(ctx, a, production)
+	var project, env int64
+	switch {
+	case f.Environment != "":
+		es, err := c.envFor(ctx, a, EnvRef{f.Project, f.Environment}, apitypes.ScopeRead, action)
+		if err != nil {
+			return apitypes.OrgFindings{}, err
+		}
+		project, env = es.project.ID, es.env.ID
+	case f.Project != "":
+		p, err := c.projectFor(ctx, a, f.Project, apitypes.ScopeRead, action)
+		if err != nil {
+			return apitypes.OrgFindings{}, err
+		}
+		project = p.ID
+	}
+	live, err := c.visibleReleases(ctx, a, f.Production)
 	if err != nil {
 		return apitypes.OrgFindings{}, err
 	}
+	live = slices.DeleteFunc(live, func(r store.ListOrgImagesRow) bool {
+		return project != 0 && r.ProjectID != project || env != 0 && r.EnvironmentID != env
+	})
 	ids := make([]int64, 0, len(live))
 	byRelease := make(map[int64]store.ListOrgImagesRow, len(live))
 	for _, r := range live {
@@ -362,7 +389,7 @@ func (c *Core) OrgFindings(ctx context.Context, a Actor, production bool, minSev
 	if err != nil {
 		return apitypes.OrgFindings{}, err
 	}
-	rows, err := c.store.ListReleaseFindings(ctx, store.ListReleaseFindingsParams{ReleaseIds: string(idsJSON), MinSeverity: int64(vulns.SeverityLevel(minSeverity)), MaxRows: maxOrgFindings + 1})
+	rows, err := c.store.ListReleaseFindings(ctx, store.ListReleaseFindingsParams{ReleaseIds: string(idsJSON), MinSeverity: int64(vulns.SeverityLevel(f.MinSeverity)), MaxRows: maxOrgFindings + 1})
 	if err != nil {
 		return apitypes.OrgFindings{}, err
 	}
