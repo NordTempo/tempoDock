@@ -442,6 +442,11 @@ func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
 			want:      "/entry migrate",
 			variables: nil,
 		},
+		"several lines": {
+			service:   "command: |\n      serve\n      --token ${CF}\n      --port ${LISTEN}",
+			want:      `serve --token "${CF}" --port 8080`,
+			variables: []string{"CF"},
+		},
 		"a connection string": {
 			service:   "environment: {DSN: 'Host=db;Password=${CF};Database=${NAME}'}\n    command: [migrate, --database, '${NAME}']",
 			want:      `["migrate","--database","shop"]`,

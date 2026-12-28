@@ -233,7 +233,7 @@ func (c *converter) templateSettings(s *svc) {
 	}
 	words := s.def.Command.list
 	if !s.def.Command.isList {
-		words = shellWords(s.def.Command.text)
+		words = composeWords(s.def.Command.text)
 	}
 	for i, w := range words {
 		w, _ = interpolate(w, c.lookup)
@@ -696,7 +696,7 @@ func (c *converter) commandWords(s *svc, key string, cmd command) (words []strin
 	words, missing := c.hideSecrets(texts)
 	c.warnMissing(s, key, strings.Join(texts, " "), missing)
 	if !cmd.isList {
-		words = shellWords(words[0])
+		words = composeWords(words[0])
 	}
 	return words, holdHidden(words)
 }

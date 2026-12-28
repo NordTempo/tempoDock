@@ -433,10 +433,16 @@ func shellJoin(words []string) string {
 	return strings.Join(quoted, " ")
 }
 
-// shellWords splits the first simple command of a shell line into words,
-// as Compose splits a command: quotes and backslashes are resolved, and it
-// stops at the first ;, |, & or newline outside quotes.
-func shellWords(line string) []string {
+// shellWords splits the first simple command of a shell line into words:
+// quotes and backslashes are resolved, and it stops at the first ;, |, &
+// or newline outside quotes.
+func shellWords(line string) []string { return splitWords(line, ";|&\n") }
+
+// composeWords splits a command or entrypoint into words as Compose does:
+// like shellWords, but a newline is a space.
+func composeWords(text string) []string { return splitWords(text, ";|&") }
+
+func splitWords(line, stops string) []string {
 	var words []string
 	var cur strings.Builder
 	inWord := false
@@ -467,10 +473,10 @@ func shellWords(line string) []string {
 			cur.WriteByte(line[i+1])
 			inWord = true
 			i++
-		case c == ';' || c == '|' || c == '&' || c == '\n':
+		case strings.IndexByte(stops, c) >= 0:
 			flush()
 			return words
-		case c == ' ' || c == '\t':
+		case c == ' ' || c == '\t' || c == '\n':
 			flush()
 		default:
 			cur.WriteByte(c)

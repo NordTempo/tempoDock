@@ -72,8 +72,8 @@ func (c *converter) markedWords(cmd command) []string {
 		words[i] = c.marked(w)
 	}
 	if cmd.set && !cmd.isList {
-		c.findGiven(words) // what shellWords stops before, too
-		words = shellWords(words[0])
+		c.findGiven(words) // what composeWords stops before, too
+		words = composeWords(words[0])
 	}
 	return words
 }
