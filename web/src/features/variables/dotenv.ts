@@ -1,32 +1,52 @@
 /**
- * Parses .env text: KEY=value lines, `export` prefixes, # comments, and
- * single- or double-quoted values (double quotes understand \n, \t, \"
- * and \\), like `dock env import`.
+ * A quoted value and the rest of its last line: what double quotes hold,
+ * what single quotes hold, what follows.
+ */
+const quoted = /^[ \t]*(?:"((?:[^"\\]|\\[\s\S])*)"|'([^']*)')([^\n]*)/;
+
+const escapes: Partial<Record<string, string>> = { n: "\n", r: "\r", t: "\t" };
+
+/**
+ * Parses .env text as `dock env import` does: KEY=value lines, `export`
+ * prefixes, # comments, and single- or double-quoted values that may span
+ * lines (double quotes understand \n, \r, \t, \", \$ and \\). `unread` has
+ * the numbers of the lines that aren't variables.
  */
 export function parseDotenv(text: string) {
-  const out: Array<{ name: string; value: string }> = [];
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim().replace(/^export\s+/, "");
+  const vars: Array<{ name: string; value: string }> = [];
+  const unread: number[] = [];
+  const rows = text.split(/\r?\n/);
+  for (let i = 0; i < rows.length; i++) {
+    const line = (rows[i] ?? "").trim().replace(/^export\s+/, "");
     if (!line || line.startsWith("#")) continue;
     const eq = line.indexOf("=");
-    if (eq <= 0) continue;
-    const name = line.slice(0, eq).trim();
-    let value = line.slice(eq + 1).trim();
-    const quote = value[0];
-    if (
-      (quote === '"' || quote === "'") &&
-      value.endsWith(quote) &&
-      value.length > 1
-    ) {
-      value = value.slice(1, -1);
-      if (quote === '"')
-        value = value.replace(/\\([nt"\\])/g, (_, c: string) =>
-          c === "n" ? "\n" : c === "t" ? "\t" : c,
-        );
-    } else {
-      value = value.replace(/\s+#.*$/, "");
+    const name = line.slice(0, Math.max(eq, 0)).trim();
+    const value = line.slice(eq + 1).trim();
+    if (!name) {
+      unread.push(i + 1);
+      continue;
     }
-    out.push({ name, value });
+    if (!/^["']/.test(value)) {
+      vars.push({ name, value: value.replace(/\s+#.*$/, "") });
+      continue;
+    }
+    const rest = rows.slice(i).join("\n");
+    const match = quoted.exec(rest.slice(rest.indexOf("=") + 1));
+    if (!match || !/^\s*(#|$)/.test(match[3] ?? "")) {
+      unread.push(i + 1);
+      continue;
+    }
+    i += match[0].split("\n").length - 1;
+    vars.push({
+      name,
+      value:
+        match[1]?.replace(
+          /\\([nrt"$\\])/g,
+          (_, c: string) => escapes[c] ?? c,
+        ) ??
+        match[2] ??
+        "",
+    });
   }
-  return out;
+  return { vars, unread };
 }
