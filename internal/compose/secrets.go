@@ -18,7 +18,7 @@ var (
 	// flagWordRe matches a word that is a flag, its value the next word.
 	flagWordRe = regexp.MustCompile(`^--?([A-Za-z][\w.-]*)$`)
 	// valueRe matches the value after givenRe: a quoted text or a word.
-	valueRe = regexp.MustCompile(`^(?:(?i:bearer|basic)\s+)?(?:"[^"]*"|'[^']*'|\S+)`)
+	valueRe = regexp.MustCompile(`^(?:(?i:bearer|basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s;&]+)`)
 	// urlPasswordRe matches the password of a URL anywhere in a text, up to
 	// the last @ before its path.
 	urlPasswordRe = regexp.MustCompile(`://[^/\s:]*:([^\s/?#]+)@`)
@@ -36,7 +36,7 @@ func mark(name, value string) (string, bool) {
 // given a secret: its last word says so, as in api-key but not auth-user.
 func namesSecret(name string) bool {
 	words := strings.FieldsFunc(name, func(r rune) bool { return strings.ContainsRune("-._", r) })
-	return len(words) > 0 && isSecretKey(words[len(words)-1])
+	return len(words) > 0 && isSecretKey(words[len(words)-1]) && isSecretKey(strings.Join(words, "_"))
 }
 
 // findSecrets notes in c.given the variables the file gives to something
@@ -101,11 +101,20 @@ func (c *converter) findGiven(words []string) {
 			}
 		}
 		text := plain.String()
+		// Of several variables, as in user/password, the ones named like
+		// secrets are the secrets. When none is, all are.
 		note := func(from, to int) {
+			var in []string
 			for _, u := range uses {
 				if u.from < to && from < u.to {
-					c.given[u.name] = true
+					in = append(in, u.name)
 				}
+			}
+			if slices.ContainsFunc(in, isSecretKey) {
+				return
+			}
+			for _, name := range in {
+				c.given[name] = true
 			}
 		}
 		if given && !strings.HasPrefix(text, "-") {
@@ -155,16 +164,40 @@ func (c *converter) hideSecrets(words []string) (out, missing []string) {
 	return out, missing
 }
 
-// secretParts are the values of the secret variables in a text.
-func (c *converter) secretParts(text string) []string {
+// secretParts are the values of the secret variables in a text, by a
+// placeholder each, and masked is the text with the placeholders in their
+// place: it splits as a URL whatever characters the values have.
+func (c *converter) secretParts(text string) (masked string, parts map[string]secretPart) {
 	out, _ := c.hideSecrets([]string{text})
-	var parts []string
+	parts = map[string]secretPart{}
+	var b strings.Builder
+	name := ""
 	for i, part := range strings.Split(out[0], hiddenMark) {
-		if i%3 == 2 {
-			parts = append(parts, part)
+		switch i % 3 {
+		case 0:
+			b.WriteString(part)
+		case 1:
+			name = part
+		case 2:
+			mark := fmt.Sprintf("%s%d%s", hiddenMark, i, hiddenMark)
+			parts[mark] = secretPart{name: name, value: part}
+			b.WriteString(mark)
 		}
 	}
-	return parts
+	return b.String(), parts
+}
+
+type secretPart struct{ name, value string }
+
+// unmask puts parts back into a text made of a masked one: value has their
+// values, message their names.
+func unmask(text string, parts map[string]secretPart) (value, message string) {
+	value, message = text, text
+	for mark, p := range parts {
+		value = strings.ReplaceAll(value, mark, p.value)
+		message = strings.ReplaceAll(message, mark, "${"+p.name+"}")
+	}
+	return value, message
 }
 
 // holdHidden reports whether hideSecrets hid anything in words.

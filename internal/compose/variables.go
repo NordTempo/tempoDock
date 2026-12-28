@@ -25,14 +25,25 @@ type variable struct {
 	ref bool
 	// secret is a value known to be a secret whatever its name says.
 	secret bool
-	// parts are the secret values of other variables the value is made of.
-	parts []string
+	// masked is value with a placeholder for each secret of another
+	// variable in it, and parts are what those stand for (secretParts).
+	masked string
+	parts  map[string]secretPart
 }
 
 // holdsSecret reports whether the value is a secret or still has one in
 // it, after references took the place of what they could.
 func (v *variable) holdsSecret() bool {
-	return v.secret || isSecretValue(v.value) || slices.ContainsFunc(v.parts, func(p string) bool { return strings.Contains(v.value, p) })
+	return v.secret || isSecretValue(v.value) || v.madeOfSecrets()
+}
+
+func (v *variable) madeOfSecrets() bool {
+	for _, p := range v.parts {
+		if strings.Contains(v.value, p.value) {
+			return true
+		}
+	}
+	return false
 }
 
 // unresolved reports whether the variable needs a value from the user.
@@ -72,7 +83,12 @@ func (c *converter) environment(s *svc) {
 			if l.bare {
 				s.vars[l.key] = c.fromShell(l.key)
 			} else {
-				s.vars[l.key] = &variable{value: l.value, raw: l.raw, missing: l.missing, parts: c.secretParts(l.raw), secret: c.dotenv[l.key] == l.value && c.isSecret(l.key, l.value)}
+				v := &variable{value: l.value, raw: l.raw, missing: l.missing, secret: c.dotenv[l.key] == l.value && c.isSecret(l.key, l.value)}
+				v.masked, v.parts = c.secretParts(l.raw)
+				if as, _ := unmask(v.masked, v.parts); as != l.value { // quotes, or a variable of the same file
+					v.masked = l.value
+				}
+				s.vars[l.key] = v
 			}
 		}
 	}
@@ -83,7 +99,8 @@ func (c *converter) environment(s *svc) {
 			}
 			continue
 		}
-		v := &variable{raw: e.value.text, parts: c.secretParts(e.value.text)}
+		v := &variable{raw: e.value.text}
+		v.masked, v.parts = c.secretParts(e.value.text)
 		v.value, v.missing = interpolate(e.value.text, c.lookup)
 		s.vars[e.key] = v
 	}
@@ -129,7 +146,7 @@ func requiredNote(raw string) string {
 // else it has no value.
 func (c *converter) fromShell(key string) *variable {
 	if v, ok := c.dotenv[key]; ok {
-		return &variable{value: v, raw: v, secret: c.isSecret(key, v)}
+		return &variable{value: v, raw: v, masked: v, secret: c.isSecret(key, v)}
 	}
 	return &variable{bare: true}
 }
@@ -313,8 +330,11 @@ func (c *converter) rewrite(key string, v *variable) (string, string) {
 	if v.value == "" && v.raw == "" {
 		return "", ""
 	}
-	if u, ok := splitURL(v.value); ok {
-		return c.rewriteURL(v.value, u)
+	if u, ok := splitURL(v.masked); ok {
+		out, note := c.rewriteURL(v.masked, u)
+		out, _ = unmask(out, v.parts)
+		_, note = unmask(note, v.parts)
+		return out, passwordFieldRe.ReplaceAllStringFunc(note, func(m string) string { return m[:strings.Index(m, "=")] + "=..." })
 	}
 	mentions := func(words ...string) bool {
 		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(upper, w) })

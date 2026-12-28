@@ -705,8 +705,8 @@ func (c *converter) commandLine(s *svc, key string, cmd command) string {
 	if !cmd.set {
 		return ""
 	}
-	words, secret := c.commandWords(s, key, cmd)
-	if cmd.isList || secret {
+	words, _ := c.commandWords(s, key, cmd)
+	if all, _ := c.hideSecrets(cmd.texts()); cmd.isList || holdHidden(all) {
 		return c.secretLine(s, key, words)
 	}
 	line, _ := interpolate(cmd.text, c.lookup)
