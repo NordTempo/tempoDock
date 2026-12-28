@@ -108,16 +108,23 @@ const enter = (el: HTMLElement) =>
   el.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
   );
-const edit = async (row: string) => {
-  await find(row);
+const click = async (inside: string, text: string) => {
+  await find(inside);
   const button = [
-    ...document.querySelectorAll<HTMLElement>(`${row} button`),
-  ].find((b) => b.textContent === "Edit");
-  check(!!button, `${row} has an Edit button`);
+    ...document.querySelectorAll<HTMLElement>(`${inside} button`),
+  ].find((b) => b.textContent?.startsWith(text));
+  check(!!button, `${inside} has a button ${text}`);
   button?.click();
 };
+const sent = (...values: string[]) => {
+  const bodies = writes.map((w) => JSON.stringify(w.body));
+  return (
+    bodies.length === values.length &&
+    values.every((v, i) => bodies[i]?.includes(`"${v}"`))
+  );
+};
 
-await edit("tbody tr");
+await click("tbody tr", "Edit");
 const orgValue = await find<HTMLTextAreaElement>("dialog textarea");
 enter(orgValue);
 await settle();
@@ -127,22 +134,30 @@ check(
     false,
   "The dialog must say why it didn't save",
 );
-type(orgValue, "new");
+type(orgValue, "typed");
 enter(orgValue);
 await settle();
-check(writes.length === 1, "A typed organization value must be sent");
+check(sent("typed"), "A typed organization value must be sent");
 
-await edit("fieldset");
+await click("#root", "Add variable");
+type(await find("dialog input"), "API_KEY");
+enter(await find("dialog textarea"));
+await settle();
+check(writes.length === 1, "A new variable must not replace one there is");
+await click("dialog", "Cancel");
+await settle();
+
+await click("fieldset", "Edit");
 enter(await find("fieldset input[aria-label='SHARED_KEY value']"));
 await settle();
 check(writes.length === 1, "A blank must not replace a project's value");
-await edit("fieldset");
+await click("fieldset", "Edit");
 const value = await find<HTMLInputElement>(
   "fieldset input[aria-label='SHARED_KEY value']",
 );
-type(value, "new");
+type(value, "typed too");
 enter(value);
 await settle();
-check(writes.length === 2, "A typed project value must be sent");
+check(sent("typed", "typed too"), "A typed project value must be sent");
 
 document.title = "PASS: hidden variables";

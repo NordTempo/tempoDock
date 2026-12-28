@@ -438,7 +438,7 @@ function Line({
 }) {
   const stage = useStageVariables();
   const discard = useDiscardChanges();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<{ shown?: string }>();
   const service = v.scope === "service" ? (v.service ?? null) : null;
   const current = values?.new ?? values?.live;
   const resolved =
@@ -448,14 +448,14 @@ function Line({
   const nothingHidden =
     v.pending === "add" && current !== undefined && !hasReference(current);
   const save = (value: string) => {
-    const blankOverHidden = value === "" && current === undefined;
+    const blankOverHidden = value === "" && editing?.shown === undefined;
     if (blankOverHidden) {
-      setEditing(false);
+      setEditing(undefined);
       return;
     }
     stage.mutate(
       { env, service, set: { [v.key]: value } },
-      { onSuccess: () => setEditing(false) },
+      { onSuccess: () => setEditing(undefined) },
     );
   };
 
@@ -480,13 +480,13 @@ function Line({
         <input
           // biome-ignore lint/a11y/noAutofocus: opened by clicking Edit
           autoFocus
-          defaultValue={current ?? ""}
-          placeholder={current === undefined ? "new value" : undefined}
+          defaultValue={editing.shown}
+          placeholder={editing.shown === undefined ? "new value" : undefined}
           aria-label={`${v.key} value`}
           autoComplete="off"
           onKeyDown={(e) => {
             if (e.key === "Enter") save(e.currentTarget.value);
-            if (e.key === "Escape") setEditing(false);
+            if (e.key === "Escape") setEditing(undefined);
           }}
           className={`${valueCell} min-w-0 rounded-tag bg-panel px-1 outline-none ring-1 ring-info`}
         />
@@ -516,7 +516,7 @@ function Line({
             type="button"
             className="lnk"
             title={`dock env set ${v.key}=… ${scopeFlags(env, service)}`}
-            onClick={() => setEditing(true)}
+            onClick={() => setEditing({ shown: current })}
           >
             Edit
           </button>

@@ -83,6 +83,7 @@ export function VariablesPage() {
         )}
         {admin && adding && (
           <VariableDialog
+            taken={vars.map((v) => v.key)}
             onSaved={(key) => {
               setAdding(false);
               setChanged(key);
@@ -313,6 +314,7 @@ function VariableRow({
 function VariableDialog({
   name: existing,
   value: current,
+  taken = [],
   onSaved,
   onClose,
 }: {
@@ -320,6 +322,8 @@ function VariableDialog({
   name?: string;
   /** Its value, when revealed. */
   value?: string;
+  /** The names a new one can't have. */
+  taken?: string[];
   onSaved: (name: string) => void;
   onClose: () => void;
 }) {
@@ -328,7 +332,10 @@ function VariableDialog({
   const [shown] = useState(current);
   const [value, setValue] = useState(shown ?? "");
   const v = useValidation();
-  const nameError = v.required(!name, "Enter a name, like API_KEY.");
+  const exists = taken.includes(name);
+  const nameError =
+    v.required(!name, "Enter a name, like API_KEY.") ||
+    v.required(exists, `${name} exists already. Edit it in the list.`);
   const blanksHidden = !!existing && shown === undefined && value === "";
   const valueError = v.required(
     blanksHidden,
@@ -344,7 +351,7 @@ function VariableDialog({
         className="flex flex-col"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!v.check(!!name && !blanksHidden)) return;
+          if (!v.check(!!name && !exists && !blanksHidden)) return;
           set.mutate(
             { key: name, value },
             { onSuccess: (r) => onSaved(r.key) },
