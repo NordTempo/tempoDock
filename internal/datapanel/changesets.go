@@ -86,6 +86,12 @@ func maskKeyChanges(changes []apitypes.DataKeyChange, conflicts []apitypes.DataC
 			}
 		}
 	}
+	for j, cf := range conflicts {
+		if touched && (cf.Reason == apitypes.ConflictFailed || cf.Reason == apitypes.ConflictPartly) {
+			code, _, _ := strings.Cut(cf.Message, " ")
+			conflicts[j].Message = "Redis answered " + code + "; the rest is masked for you"
+		}
+	}
 	return changes, conflicts, touched
 }
 
@@ -471,7 +477,11 @@ func (p *Panel[D]) Commit(ctx context.Context, a Actor, db *Database[D], id int6
 		what = summarizeKeyChanges(cs.KeyChanges)
 	}
 	summary := fmt.Sprintf("committed changeset %d: %s, %d rows", id, what, rows)
-	if outcome == apitypes.OutcomeConflict {
+	partly := apitypes.PartlyWritten(res.Conflicts)
+	switch {
+	case partly:
+		summary = fmt.Sprintf("changeset %d failed halfway: %s; part of it was written", id, what)
+	case outcome == apitypes.OutcomeConflict:
 		summary = fmt.Sprintf("changeset %d conflicted with current data; nothing was written", id)
 	}
 	if !own {
@@ -485,7 +495,10 @@ func (p *Panel[D]) Commit(ctx context.Context, a Actor, db *Database[D], id int6
 	}
 	if errors.Is(undecided, ErrNotFound) {
 		wrote := "nothing was written"
-		if outcome == apitypes.OutcomeOK {
+		switch {
+		case partly:
+			wrote = "part of it was written to " + db.Name
+		case outcome == apitypes.OutcomeOK:
 			wrote = "its changes were written to " + db.Name
 		}
 		return apitypes.DataChangeset{}, conflict("changeset %d ended while it was being committed; %s", id, wrote)

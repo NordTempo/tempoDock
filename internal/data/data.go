@@ -183,7 +183,7 @@ type QueryStats struct {
 }
 
 // CommitResult is the outcome of applying a changeset. With conflicts,
-// nothing was written.
+// nothing was written, unless apitypes.PartlyWritten.
 type CommitResult struct {
 	// SQL is the transaction as it ran (or would have), values inlined.
 	SQL          string

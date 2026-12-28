@@ -135,7 +135,14 @@ Key changes are `DataChangesetRequest.key_changes` (stored in
 all in one logical database. Each change's type is checked under `WATCH`
 before `MULTI`, because Redis runs the rest of an `EXEC` when one command
 fails: `EXEC` can then only fail whole (`EXECABORT`) or not run (a
-watched key changed, one conflict with change -1). `SET` keeps the TTL;
+watched key changed, one conflict with change -1). What would still fail
+inside it is refused before: a score that isn't a number, changes to one
+key that need different types, a TTL out of range. Should Redis fail a
+command there anyway, the changeset ends as a conflict with reason
+`partly`, because the rest was written. The editor's list indexes are the
+ones it saw, so `lset` runs first, then the rest in order. Refused in one
+changeset: removing a value it also sets an element from or to, or first
+adds at the head. `SET` keeps the TTL;
 `lrem` removes one element by value, so it compares the type only.
 Values are text up to 512 KB; the UI doesn't edit binary values or keys
 named in hex. Masked callers see a sensitive key's changes by pattern,
