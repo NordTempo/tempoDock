@@ -1430,10 +1430,10 @@ func (c *Core) bringBack(ctx context.Context, p *movePart) (err error) {
 	}
 
 	c.hold(svcs, false)
+	c.staleHolds(m.FromServerID, ids)
 	if err := c.applyRoutes(ctx, m.FromServerID); err != nil {
 		c.log.Warn("end a rolled back move's hold", "move", m.ID, "err", err)
 	}
-	c.endPortHolds(m.FromServerID, ids, func(int64, int64) bool { return true })
 	p.back = true
 	return nil
 }

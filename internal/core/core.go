@@ -230,6 +230,8 @@ type Core struct {
 	// replaces a newer one.
 	routeLocks serverLocks
 
+	routesFailed routesFailed
+
 	statusMu sync.Mutex
 	status   map[int64]storedStatus
 
@@ -457,6 +459,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		jobs:            newJobState(),
 		moves:           newMoveState(),
 		fwd:             newForwardState(),
+		routesFailed:    routesFailed{after: routesRetryAfter, servers: map[int64]*routesRetry{}},
 		drains:          newServerDrainState(),
 		drain:           DefaultCutoverDrain,
 		data:            o.DataEngines,

@@ -637,7 +637,8 @@ func (d *deployment) cutover(ctx context.Context) error {
 
 	if routeErr != nil {
 
-		d.event(ctx, "Warning: routes could not be updated: "+routeErr.Error())
+		c.routesWritten(serverID, routeErr)
+		d.event(ctx, "Warning: routes could not be updated, Dock keeps trying: "+routeErr.Error())
 	} else {
 		d.event(ctx, fmt.Sprintf("Traffic switched to release %d", d.rel.Number))
 	}

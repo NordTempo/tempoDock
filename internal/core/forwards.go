@@ -53,6 +53,10 @@ type forwardState struct {
 	holding map[forwardKey]int64
 
 	taken map[forwardKey]bool
+
+	// stale are the ports a move held that a server's routes may still
+	// point at: they pass requests on until its routes are written.
+	stale map[forwardKey]int64
 }
 
 type forwardKey struct {
@@ -60,7 +64,7 @@ type forwardKey struct {
 }
 
 func newForwardState() forwardState {
-	return forwardState{open: map[forwardKey]net.Listener{}, holding: map[forwardKey]int64{}, taken: map[forwardKey]bool{}}
+	return forwardState{open: map[forwardKey]net.Listener{}, holding: map[forwardKey]int64{}, taken: map[forwardKey]bool{}, stale: map[forwardKey]int64{}}
 }
 
 func (c *Core) ensureForwards(ctx context.Context, serverID int64) {
@@ -82,6 +86,11 @@ func (c *Core) ensureForwards(ctx context.Context, serverID int64) {
 	}
 	c.fwd.holdMu.Lock()
 	for k, id := range c.fwd.holding {
+		if k.server == serverID {
+			want[k.port] = id
+		}
+	}
+	for k, id := range c.fwd.stale {
 		if k.server == serverID {
 			want[k.port] = id
 		}
@@ -321,6 +330,11 @@ func (c *Core) heldPortsOn(serverID int64) []int64 {
 			out = append(out, k.port)
 		}
 	}
+	for k := range c.fwd.stale {
+		if k.server == serverID {
+			out = append(out, k.port)
+		}
+	}
 	return out
 }
 
@@ -344,6 +358,39 @@ func (c *Core) endPortHolds(serverID int64, svcIDs []int64, closing func(svcID, 
 		}
 		delete(c.fwd.holding, k)
 		if ln, ok := c.fwd.open[k]; ok && closing != nil {
+			_ = ln.Close()
+			delete(c.fwd.open, k)
+		}
+	}
+}
+
+// staleHolds ends the holds of services' ports on a server. The routes
+// there may still point at them, so they pass requests on until the next
+// time its routes are written (closeStaleHolds).
+func (c *Core) staleHolds(serverID int64, svcIDs []int64) {
+	c.fwd.holdMu.Lock()
+	defer c.fwd.holdMu.Unlock()
+	for k, id := range c.fwd.holding {
+		if k.server == serverID && slices.Contains(svcIDs, id) {
+			delete(c.fwd.holding, k)
+			c.fwd.stale[k] = id
+		}
+	}
+}
+
+// closeStaleHolds closes the ports staleHolds left open on a server, once
+// its routes are written: they point elsewhere now.
+func (c *Core) closeStaleHolds(serverID int64) {
+	c.fwd.mu.Lock()
+	defer c.fwd.mu.Unlock()
+	c.fwd.holdMu.Lock()
+	defer c.fwd.holdMu.Unlock()
+	for k := range c.fwd.stale {
+		if k.server != serverID {
+			continue
+		}
+		delete(c.fwd.stale, k)
+		if ln, ok := c.fwd.open[k]; ok {
 			_ = ln.Close()
 			delete(c.fwd.open, k)
 		}
