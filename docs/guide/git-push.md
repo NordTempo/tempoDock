@@ -163,7 +163,7 @@ to go on without.
 | A push while a deploy of the service runs | Waits for it; a newer push replaces it. A push never cancels a running deploy; you can ([Cancel a deploy](releases.md#cancel-a-deploy)) |
 | Other branches, tags, deleted branches | Ignored |
 | A push changing nothing the service watches (its `--dir`, or its `--watch` paths) | Skipped, listed on Releases and `dock git status` |
-| The commit already live | Ignored (`dock git deploy` deploys it anyway) |
+| The commit already live | Ignored (`dock git deploy` deploys it anyway), unless a push of another commit is on its way: then this one replaces it |
 | A bad or missing signature, an unknown webhook | Refused (401, 404) |
 | A delivery ID seen in the last 7 days (a replay or a GitHub redelivery) | Answered, nothing deployed; use `dock git deploy` instead |
 

@@ -352,15 +352,24 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 		return ignored, nil
 	}
 	c.gitPushed(ctx, conn, now())
-	if r, err := c.store.GetInFlightRelease(ctx, conn.ServiceID); err == nil && r.CommitSha == commit.SHA {
-		msg := fmt.Sprintf("push %s: ignored, release %d is deploying it", repohost.ShortSHA(commit.SHA), r.Number)
-		c.gitEventIn(ss, conn.ID, msg)
-		return msg, nil
+	conn, err := c.store.GetGitConnectionByService(ctx, conn.ServiceID)
+	if err != nil {
+		return "", err
 	}
-	if r, err := c.store.GetActiveRelease(ctx, conn.ServiceID); err == nil && r.CommitSha == commit.SHA {
-		msg := fmt.Sprintf("push %s: ignored, already live in release %d", repohost.ShortSHA(commit.SHA), r.Number)
-		c.gitEventIn(ss, conn.ID, msg)
-		return msg, nil
+	// A push of the commit that is live or deploying changes nothing, unless
+	// one of another commit is on its way.
+	if conn.PendingSha == "" {
+		r, err := c.store.GetInFlightRelease(ctx, conn.ServiceID)
+		is := "release %d is deploying it"
+		if store.IsNotFound(err) {
+			r, err = c.store.GetActiveRelease(ctx, conn.ServiceID)
+			is = "already live in release %d"
+		}
+		if err == nil && r.CommitSha == commit.SHA {
+			msg := fmt.Sprintf("push %s: ignored, "+is, repohost.ShortSHA(commit.SHA), r.Number)
+			c.gitEventIn(ss, conn.ID, msg)
+			return msg, nil
+		}
 	}
 	if why := skipReason(p.Commits, watchOf(conn)); why != "" {
 		return c.skipPush(ctx, ss, conn, commit, why)

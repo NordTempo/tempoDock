@@ -551,6 +551,72 @@ func TestGitNewestPushWins(t *testing.T) {
 	}
 }
 
+// A push back to the commit that is live, or deploying, is the newest push
+// like any other: one of another commit on its way doesn't stay live.
+func TestGitPushBackToTheLiveCommit(t *testing.T) {
+	t.Parallel()
+	for name, live := range map[string]bool{"live": true, "deploying": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := gitHarness(t)
+			web := h.service("web", apitypes.CreateServiceRequest{})
+			k := h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"})
+			hold := func() {}
+			if !live {
+				hold = h.rt.HoldHealthChecks()
+			}
+			pushes := 0
+			push := func(sha, want string) {
+				t.Helper()
+				pushes++
+				body := append(pushBody("refs/heads/main", sha), strings.Repeat("\n", pushes)...) // no two deliveries are the same
+				if msg, err := h.push(k, body); err != nil || msg != want {
+					t.Fatalf("push: %q, %v, want %q", msg, err, want)
+				}
+			}
+			push(shaA, "push aaaaaaa: queued")
+			h.waitReleases(web, 1)
+			back := "push aaaaaaa: queued, replacing bbbbbbb"
+			if live {
+				h.wait(web, 1)
+				h.gitSettled(web)
+				hold = h.rt.HoldHealthChecks()
+				back = "push aaaaaaa: queued"
+			} else {
+				h.waitStatus(web, 1, apitypes.ReleaseHealthChecking)
+			}
+			push(shaB, "push bbbbbbb: queued")
+			if live {
+				h.waitReleases(web, 2)
+				h.waitStatus(web, 2, apitypes.ReleaseHealthChecking)
+				h.waitPending(web, "")
+			}
+			push(shaA, back)
+			hold()
+			h.gitSettled(web)
+			rels, err := h.c.ListReleases(h.ctx, testSystem, web, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			last := h.wait(web, rels[0].Number)
+			if last.Status != apitypes.ReleaseActive || last.Commit.SHA != shaA {
+				t.Errorf("live: release %d of %s, %s; want the pushed %s", last.Number, last.Commit.SHA, last.Status, shaA)
+			}
+			if want := map[bool]int{true: 3, false: 1}[live]; len(rels) != want {
+				t.Errorf("%d releases, want %d", len(rels), want)
+			}
+		})
+	}
+}
+
+func (h *harness) waitPending(ref ServiceRef, sha string) {
+	h.t.Helper()
+	eventually(h.t, "the queued push to be "+sha, func() bool {
+		src, err := h.c.GitStatus(h.ctx, testSystem, ref)
+		return err == nil && (src.Connection.Pending == nil && sha == "" || src.Connection.Pending != nil && src.Connection.Pending.SHA == sha)
+	})
+}
+
 // gitSettled waits until no push is queued for the service and no git
 // worker runs. Only a worker deploys a queued push, and a deploy's end
 // starts one only while a push is queued, so after this no release can
