@@ -1280,7 +1280,8 @@ func (r *Runtime) Jobs() []node.JobSpec {
 // Inspect; an unknown ID, or one of another control plane, is
 // node.ErrNotFound before anything is paused. A Stream's Stdin is echoed
 // to its Stdout. A move's size job and a snapshot answer with their
-// volumes' size, and a Sync job plays dock-sync (syncJob). A job without
+// volumes' size, one asking for snapshots' files finds them all, and a
+// Sync job plays dock-sync (syncJob). A job without
 // a network has none, as on a real server, so one that runs restic (it
 // has a repository in its environment) without one is refused: it could
 // never reach its storage.
@@ -1331,6 +1332,14 @@ func (r *Runtime) RunJob(ctx context.Context, spec node.JobSpec) (node.JobResult
 		}
 		r.mu.Unlock()
 		return node.JobResult{Output: fmt.Sprintf("dock-snapshot: size %d\n", kib)}, nil
+	}
+	if strings.Contains(spec.Script, "dock-snapshot: there") {
+		// A move asking for snapshots' files (ADR 0053): none are lost here.
+		var out strings.Builder
+		for id := range strings.FieldsSeq(spec.Env["SNAPSHOTS"]) {
+			fmt.Fprintf(&out, "dock-snapshot: there %s\n", id)
+		}
+		return node.JobResult{Output: out.String()}, nil
 	}
 	if st := spec.Stream; st != nil {
 		if vol, ok := tarVolume(spec, "tar -cf"); ok && st.Stdout != nil {
