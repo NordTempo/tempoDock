@@ -688,6 +688,9 @@ func (c *Core) restoreInPlace(ctx context.Context, a Actor, ss svcScope, snap st
 		c.volumes.Unlock(ss.svc.ID)
 		c.claims.Release(ss.svc.ID)
 		c.finishSnapshotRestore(c.ctx, ss, row, ss.svc.Name, err)
+		if err == nil {
+			c.pitr.Active(c.ctx, ss.public(), false, true)
+		}
 	})
 	return apitypes.SnapshotRestoreResult{Restore: toSnapshotRestore(row, map[int64]string{ss.svc.ID: ss.svc.Name})}, nil
 }
@@ -695,11 +698,11 @@ func (c *Core) restoreInPlace(ctx context.Context, a Actor, ss svcScope, snap st
 func (c *Core) runRestoreInPlace(ctx context.Context, ss svcScope, snap, safety store.VolumeSnapshot, safetyVols []store.Volume, mounts []node.Mount) error {
 	return c.restoreInPlaceWith(ctx, ss, safety, safetyVols, mounts, "copy the snapshot in", func(ctx context.Context) error {
 		return c.copySnapshot(ctx, ss, snap, mounts)
-	}, nil)
+	})
 }
 
 func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store.VolumeSnapshot, safetyVols []store.Volume, mounts []node.Mount,
-	what string, fill func(context.Context) error, beforeStart func(context.Context)) error {
+	what string, fill func(context.Context) error) error {
 	active, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
 	if err != nil && !store.IsNotFound(err) {
 		c.failSafety(ctx, safety, "the service's release couldn't be read")
@@ -751,9 +754,7 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 		}
 		return errors.Join(fmt.Errorf("%s: %w; the data was put back from snapshot %d", what, err, safety.ID), start())
 	}
-	if beforeStart != nil {
-		beforeStart(ctx)
-	}
+	c.pitr.Renew(ctx, ss.public())
 	return start()
 }
 

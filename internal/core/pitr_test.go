@@ -756,6 +756,9 @@ type baseWatch struct {
 func (h *harness) watchBases(ss svcScope) *baseWatch {
 	w := &baseWatch{h: h, ss: ss}
 	h.rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
+		if spec.Script == snapshotScript {
+			return node.JobResult{Output: "dock-snapshot: size 2048\n"}, nil
+		}
 		if !strings.Contains(spec.Name, "_base") {
 			return node.JobResult{}, nil
 		}
@@ -805,6 +808,45 @@ func (h *harness) untilNoFirstBase(ss svcScope) {
 		}
 		h.c.pitr.ReleaseFirstBase(ss.svc.ID)
 		return true
+	})
+}
+
+// TestSnapshotRestoreStartsANewArchive: a snapshot restored in place takes
+// the database back, so what it archives next goes into a new archive with
+// its own base backup.
+func TestSnapshotRestoreStartsANewArchive(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	h.offBoxBackups()
+	ss, err := h.c.loadService(h.ctx, 1, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bases := h.watchBases(ss)
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(true, 7)); err != nil {
+		t.Fatal(err)
+	}
+	if rel := h.wait(db, 2); rel.Status != apitypes.ReleaseActive {
+		t.Fatalf("release 2: %s (%s)", rel.Status, rel.Error)
+	}
+	h.until("the first base backup", func() bool { return bases.taken() == 1 })
+	before, err := h.c.store.GetPITR(h.ctx, ss.svc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := h.snapshot(db)
+	res := h.restoreSnapshot(db, snap.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
+	if r := h.waitRestore(db, res.Restore.ID); r.Status != apitypes.BackupSucceeded {
+		t.Fatalf("restore: %+v", r)
+	}
+	after, err := h.c.store.GetPITR(h.ctx, ss.svc.ID)
+	if err != nil || after.Generation == before.Generation {
+		t.Fatalf("the archive after the restore is still %s (%v)", after.Generation, err)
+	}
+	h.until("the new archive's base backup", func() bool {
+		rows, err := h.c.store.ListPITRBases(h.ctx, ss.svc.ID)
+		return err == nil && slices.ContainsFunc(rows, func(b store.Backup) bool { return b.WalGeneration == after.Generation && b.WalStart != "" })
 	})
 }
 
