@@ -59,7 +59,7 @@ func TestReleaseWaitQueued(t *testing.T) {
 
 	// queue queues the commit and waits for its release while it downloads,
 	// which then goes well or not.
-	queue := func(goesWell bool) (code int, stdout, stderr string) {
+	queue := func(goesWell bool, meanwhile ...string) (code int, stdout, stderr string) {
 		t.Helper()
 		if code, stdout, stderr := exec(t, at("git", "deploy")...); code != 0 || !strings.Contains(stdout, "`dock release wait -p shop -e production -s web`") {
 			t.Fatalf("git deploy: exit %d\n%s%s", code, stdout, stderr)
@@ -72,6 +72,9 @@ func TestReleaseWaitQueued(t *testing.T) {
 		waitUntil(t, "the wait for the queued deploy", func() bool {
 			return strings.Contains(errOut.String(), "Waiting for the queued deploy of ccccccc ship it") || len(done) > 0
 		})
+		if len(meanwhile) > 0 {
+			ok[apitypes.Release](t, at(meanwhile...)...)
+		}
 		download <- goesWell
 		return <-done, out.String(), errOut.String()
 	}
@@ -94,6 +97,11 @@ func TestReleaseWaitQueued(t *testing.T) {
 	ok[apitypes.Release](t, at("deploy")...)
 	if code, stdout, stderr := exec(t, at("release", "wait")...); code != 0 || !strings.Contains(stdout, "Release 3 of web is live") {
 		t.Errorf("after a later deploy: exit %d\n%s%s", code, stdout, stderr)
+	}
+
+	// Another deploy that starts meanwhile isn't the queued one's.
+	if code, stdout, stderr := queue(false, "restart"); code != int(output.ExitDeployFailed) {
+		t.Errorf("a deploy that can't start beside another: exit %d\n%s%s", code, stdout, stderr)
 	}
 
 	exec(t, at("git", "deploy")...)

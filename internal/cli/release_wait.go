@@ -33,14 +33,20 @@ func (w *watcher) releaseToWait(ctx context.Context, t target, n int64) (apitype
 		}
 	}
 	newest, err := newestRelease(ctx, w.s, t)
-	if err != nil || newest.Number > before.Number {
-		return newest, err
+	if err != nil {
+		return apitypes.Release{}, err
 	}
 	// A release's times have whole seconds.
-	refused := conn != nil && conn.NotDeployed() && conn.LastEventAt.Truncate(time.Second).After(newest.CreatedAt)
-	gone := queued != nil && (newest.Commit == nil || newest.Commit.SHA != queued.SHA)
+	refused := conn != nil && conn.NotDeployed() && (queued != nil || conn.LastEventAt.Truncate(time.Second).After(newest.CreatedAt))
+	if !refused && queued != nil && newest.Number == before.Number && !runs(newest, *queued) {
+		live, err := liveRelease(ctx, w.s, t)
+		if err != nil || runs(live, *queued) {
+			return live, err
+		}
+		refused = true
+	}
 	switch {
-	case refused || gone:
+	case refused:
 		why := "its repository was disconnected"
 		if conn != nil {
 			why = conn.LastEvent
@@ -64,6 +70,19 @@ func newestRelease(ctx context.Context, s *session, t target) (apitypes.Release,
 		return apitypes.Release{}, err
 	}
 	return rels[0], nil
+}
+
+// liveRelease is t's active release, the zero one when it has none.
+func liveRelease(ctx context.Context, s *session, t target) (apitypes.Release, error) {
+	svc, err := get[apitypes.Service](ctx, s, t.servicePath())
+	if err != nil || svc.ActiveRelease == nil {
+		return apitypes.Release{}, err
+	}
+	return get[apitypes.Release](ctx, s, t.servicePath()+"/releases/"+itoa(*svc.ActiveRelease))
+}
+
+func runs(r apitypes.Release, c apitypes.Commit) bool {
+	return r.Commit != nil && r.Commit.SHA == c.SHA
 }
 
 func noReleases(t target) error {
