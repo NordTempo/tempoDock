@@ -109,3 +109,16 @@ func TestCompactSchema(t *testing.T) {
 		t.Errorf("compactSchema = %s, %v\nwant %s", got, err, want)
 	}
 }
+
+func TestCommitSummary(t *testing.T) {
+	for want, cs := range map[string]apitypes.DataChangeset{
+		"Changeset 5 committed: [1] rows affected.":                                                          {Status: apitypes.ChangesetCommitted, RowsAffected: []int64{1}},
+		"Changeset 5 conflicts with the current data; nothing was written.":                                  {Status: apitypes.ChangesetConflict, Conflicts: []apitypes.DataConflict{{Reason: apitypes.ConflictChanged}}},
+		"Changeset 5 failed halfway: part of it was written. Read the keys again before proposing the rest.": {Status: apitypes.ChangesetConflict, Conflicts: []apitypes.DataConflict{{Reason: apitypes.ConflictPartly}}},
+	} {
+		cs.ID = 5
+		if got := commitSummary(cs); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}

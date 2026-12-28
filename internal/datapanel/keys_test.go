@@ -127,7 +127,7 @@ func (keysEngine) RenderKeys(context.Context, data.Target, []apitypes.DataKeyCha
 
 func (keysEngine) CommitKeys(_ context.Context, _ data.Target, _ data.Call, changes []apitypes.DataKeyChange) (data.CommitResult, error) {
 	if changes[0].Key == "breaks" {
-		return data.CommitResult{Conflicts: []apitypes.DataConflict{{Change: 1, Reason: apitypes.ConflictPartly, Message: "ERR"}}}, nil
+		return data.CommitResult{Conflicts: []apitypes.DataConflict{{Change: 1, Reason: apitypes.ConflictPartly, Message: "ERR unknown command 'SET', with args beginning with: 'topsecret'"}}}, nil
 	}
 	return data.CommitResult{SQL: "MULTI\nEXEC", RowsAffected: make([]int64, len(changes))}, nil
 }
@@ -195,5 +195,24 @@ func TestKeyChangesets(t *testing.T) {
 	seen, err := p.Changeset(ctx, agent, redisDB(writer), theirs.ID)
 	if err != nil || seen.KeyChanges[0].Key != "session:*" || seen.KeyChanges[0].Value != nil || seen.SQL != redactedText {
 		t.Fatalf("masked view: %+v %v", seen, err)
+	}
+
+	// Nor does Redis's error text quote its value to them.
+	theirs, err = p.CreateChangeset(ctx, admin, redisDB(adminPerm), apitypes.DataChangesetRequest{KeyChanges: []apitypes.DataKeyChange{broken, secret}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Commit(ctx, admin, redisDB(adminPerm), theirs.ID, apitypes.DataCommitRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, view := range []struct {
+		who  Actor
+		perm apitypes.DataPermission
+		want string
+	}{{agent, writer, "Redis answered ERR; the rest is masked for you"}, {admin, adminPerm, "ERR unknown command 'SET', with args beginning with: 'topsecret'"}} {
+		seen, err := p.Changeset(ctx, view.who, redisDB(view.perm), theirs.ID)
+		if err != nil || len(seen.Conflicts) != 1 || seen.Conflicts[0].Message != view.want {
+			t.Errorf("the conflict: %+v %v, want %q", seen.Conflicts, err, view.want)
+		}
 	}
 }

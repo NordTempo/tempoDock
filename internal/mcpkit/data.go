@@ -266,7 +266,7 @@ func DataTools[A, R, L any](s *Server[A], ops datapanel.Ops[A, R], locate func(*
 			}
 			done, err := ops.CommitDataChangeset(ctx, c.Actor, ref, cs.ID, apitypes.DataCommitRequest{})
 			if err == nil {
-				return Reply{Summary: fmt.Sprintf("Changeset %d committed: %v rows affected.", done.ID, done.RowsAffected), Data: done}, nil
+				return Reply{Summary: commitSummary(done), Data: done}, nil
 			}
 
 			if cur, gerr := ops.GetDataChangeset(ctx, c.Actor, ref, cs.ID); gerr == nil {
@@ -280,6 +280,16 @@ func DataTools[A, R, L any](s *Server[A], ops datapanel.Ops[A, R], locate func(*
 				"changeset": cs, "commit_error": map[string]any{"code": code, "message": err.Error()},
 			}}, nil
 		})
+}
+
+func commitSummary(cs apitypes.DataChangeset) string {
+	switch {
+	case apitypes.PartlyWritten(cs.Conflicts):
+		return fmt.Sprintf("Changeset %d failed halfway: part of it was written. Read the keys again before proposing the rest.", cs.ID)
+	case cs.Status == apitypes.ChangesetConflict:
+		return fmt.Sprintf("Changeset %d conflicts with the current data; nothing was written.", cs.ID)
+	}
+	return fmt.Sprintf("Changeset %d committed: %v rows affected.", cs.ID, cs.RowsAffected)
 }
 
 func queryError(e *apitypes.DataQueryError) string {

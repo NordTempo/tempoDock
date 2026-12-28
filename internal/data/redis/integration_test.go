@@ -452,15 +452,29 @@ func TestCommitKeys(t *testing.T) {
 		}
 		list := &apitypes.DataKeyOld{Type: "list"}
 		res, err = e.CommitKeys(ctx, tg, data.Call{}, []apitypes.DataKeyChange{
-			{Op: apitypes.KeyListPushLeft, Key: "ch:l", Value: str("a")},
+			{Op: apitypes.KeyListPush, Key: "ch:l", Value: str("a")},
 			{Op: apitypes.KeyListRemove, Key: "ch:l", Field: str("a"), Old: list},
 			{Op: apitypes.KeyListSet, Key: "ch:l", Field: str("1"), Value: str("x"), Old: &apitypes.DataKeyOld{Type: "list", Value: str("b")}},
 		})
-		if err != nil || len(res.Conflicts) != 0 || fmt.Sprint(res.RowsAffected) != "[3 1 1]" {
+		if err != nil || len(res.Conflicts) != 0 || fmt.Sprint(res.RowsAffected) != "[4 1 1]" {
 			t.Fatalf("list changes: %+v %v", res, err)
 		}
-		if v, _ := ownerDo(s, []string{"LRANGE", "ch:l", "0", "-1"}); fmt.Sprint(plain(v[1])) != "[a x c]" {
-			t.Errorf("the list is %v, want [a x c]", plain(v[1]))
+		if v, _ := ownerDo(s, []string{"LRANGE", "ch:l", "0", "-1"}); fmt.Sprint(plain(v[1])) != "[x c a]" {
+			t.Errorf("the list is %v, want [x c a]", plain(v[1]))
+		}
+
+		// Emptying a list first would lose the key's TTL.
+		if _, err := ownerDo(s, []string{"RPUSH", "ch:ttl", "a"}, []string{"PEXPIRE", "ch:ttl", "600000"}); err != nil {
+			t.Fatal(err)
+		}
+		if res, err = e.CommitKeys(ctx, tg, data.Call{}, []apitypes.DataKeyChange{
+			{Op: apitypes.KeyListPush, Key: "ch:ttl", Value: str("b")},
+			{Op: apitypes.KeyListRemove, Key: "ch:ttl", Field: str("a"), Old: list},
+		}); err != nil || len(res.Conflicts) != 0 {
+			t.Fatalf("push then remove: %+v %v", res, err)
+		}
+		if v, _ := ownerDo(s, []string{"PTTL", "ch:ttl"}); v[1].Int <= 0 {
+			t.Errorf("the list's TTL is %d after replacing its only element", v[1].Int)
 		}
 
 		// An element that isn't there is found before anything is written.
@@ -480,6 +494,8 @@ func TestCommitKeys(t *testing.T) {
 			{{Op: apitypes.KeyZAdd, Key: "ch:z", Field: str("m"), Value: str("nan"), Old: &apitypes.DataKeyOld{Type: "zset"}}},
 			{{Op: apitypes.KeySet, Key: "a", Value: str("1"), Old: none}, {Op: apitypes.KeyHashSet, Key: "a", Field: str("f"), Value: str("1"), Old: none}},
 			{{Op: apitypes.KeyListRemove, Key: "ch:l", Field: str("x"), Old: list}, {Op: apitypes.KeyListSet, Key: "ch:l", Field: str("0"), Value: str("x"), Old: list}},
+			{{Op: apitypes.KeyListSet, Key: "ch:l", Field: str("0"), Value: str("y"), Old: &apitypes.DataKeyOld{Type: "list", Value: str("x")}}, {Op: apitypes.KeyListRemove, Key: "ch:l", Field: str("x"), Old: list}},
+			{{Op: apitypes.KeyListPushLeft, Key: "ch:l", Value: str("x")}, {Op: apitypes.KeyListRemove, Key: "ch:l", Field: str("x"), Old: list}},
 			{{Op: apitypes.KeyExpire, Key: "ch:s", TTLMs: ms(math.MaxInt64), Old: &apitypes.DataKeyOld{Type: "string"}}},
 			{{Op: apitypes.KeyZAdd, Key: "ch:z", Field: str("m"), Value: str("high"), Old: &apitypes.DataKeyOld{Type: "zset"}}},
 			{{Op: apitypes.KeySet, Key: "a", Value: str("1"), Old: &apitypes.DataKeyOld{Type: "none"}}, {Op: apitypes.KeySet, DB: 1, Key: "b", Value: str("1"), Old: &apitypes.DataKeyOld{Type: "none"}}},

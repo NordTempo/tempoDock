@@ -69,31 +69,30 @@ func clash(a, b keyPlan) string {
 	if creates(a) && creates(b) && a.want[0] != b.want[0] {
 		return fmt.Sprintf("a key can't be a %s and a %s", a.want[0], b.want[0])
 	}
+	if a.ch.Op == apitypes.KeyListPushLeft && b.ch.Op == apitypes.KeyListRemove && *a.ch.Value == *b.ch.Field {
+		return "one adds the value the other removes at the head of the list; commit them separately"
+	}
 	if a.ch.Op == apitypes.KeyListRemove {
 		a, b = b, a
 	}
-	if a.ch.Op == apitypes.KeyListSet && b.ch.Op == apitypes.KeyListRemove && *a.ch.Value == *b.ch.Field {
-		return "one sets a list element to the value the other removes; commit them separately"
+	if a.ch.Op == apitypes.KeyListSet && b.ch.Op == apitypes.KeyListRemove && (*a.ch.Value == *b.ch.Field || a.ch.Old.Value != nil && *a.ch.Old.Value == *b.ch.Field) {
+		return "one sets a list element from or to the value the other removes; commit them separately"
 	}
 	return ""
 }
 
 func runOrder(plans []keyPlan) []int {
-	rank := func(i int) int {
-		switch plans[i].ch.Op {
-		case apitypes.KeyListSet:
-			return 0
-		case apitypes.KeyListRemove:
-			return 1
-		default:
-			return 2
-		}
-	}
 	order := make([]int, len(plans))
 	for i := range order {
 		order[i] = i
 	}
-	sorted.StableBy(order, func(a, b int) int { return rank(a) - rank(b) })
+	moved := func(i int) int {
+		if plans[i].ch.Op == apitypes.KeyListSet {
+			return 0
+		}
+		return 1
+	}
+	sorted.StableBy(order, func(a, b int) int { return moved(a) - moved(b) })
 	return order
 }
 

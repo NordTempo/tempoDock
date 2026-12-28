@@ -140,8 +140,9 @@ inside it is refused before: a score that isn't a number, changes to one
 key that need different types, a TTL out of range. Should Redis fail a
 command there anyway, the changeset ends as a conflict with reason
 `partly`, because the rest was written. The editor's list indexes are the
-ones it saw, so `lset` runs first, then `lrem`, then the rest in order;
-setting an element to a value the same changeset removes is refused. `SET` keeps the TTL;
+ones it saw, so `lset` runs first, then the rest in order. Refused in one
+changeset: removing a value it also sets an element from or to, or first
+adds at the head. `SET` keeps the TTL;
 `lrem` removes one element by value, so it compares the type only.
 Values are text up to 512 KB; the UI doesn't edit binary values or keys
 named in hex. Masked callers see a sensitive key's changes by pattern,

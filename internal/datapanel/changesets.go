@@ -86,6 +86,12 @@ func maskKeyChanges(changes []apitypes.DataKeyChange, conflicts []apitypes.DataC
 			}
 		}
 	}
+	for j, cf := range conflicts {
+		if touched && (cf.Reason == apitypes.ConflictFailed || cf.Reason == apitypes.ConflictPartly) {
+			code, _, _ := strings.Cut(cf.Message, " ")
+			conflicts[j].Message = "Redis answered " + code + "; the rest is masked for you"
+		}
+	}
 	return changes, conflicts, touched
 }
 
