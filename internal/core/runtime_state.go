@@ -258,11 +258,11 @@ func (c *Core) onContainerEvent(ctx context.Context, serverID int64, ev node.Con
 		})
 		return
 	}
-	var restarts, limitMB int
+	var limitMB int
 	switch ev.Action {
 	case "start", "restart", "die", "destroy":
 	case "health_status":
-		restarts = c.onHealth(ss, ev.ContainerID, ev.Health, now)
+		c.onHealth(ss, ev.ContainerID, ev.Health, now)
 	case "oom":
 		limitMB = c.memoryLimitMB(rel)
 	default:
@@ -279,7 +279,7 @@ func (c *Core) onContainerEvent(ctx context.Context, serverID int64, ev node.Con
 				s.Health = apitypes.HealthStarting
 			}
 		case "health_status":
-			s.Health, s.HealthRestarts = apitypes.HealthState(ev.Health), restarts
+			s.Health, s.HealthRestarts = apitypes.HealthState(ev.Health), c.health.restarts(ss.svc.ID, ev.ContainerID)
 		case "die":
 			s.State, s.ExitCode, s.StartedAt = apitypes.ServiceCrashed, ev.ExitCode, nil
 		case "oom":

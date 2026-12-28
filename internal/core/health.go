@@ -106,11 +106,10 @@ func (w *healthWatch) ownEvent(ev node.ContainerEvent, now time.Time) bool {
 	return true
 }
 
-func (c *Core) onHealth(ss svcScope, containerID string, health string, now time.Time) int {
+func (c *Core) onHealth(ss svcScope, containerID string, health string, now time.Time) {
 	w := &c.health
 	w.mu.Lock()
 	h := w.state(ss.svc.ID, containerID)
-	restarts := h.restarts
 	switch health {
 	case node.HealthHealthy:
 		h.unhealthy, h.healthyAt, h.since = false, now, time.Time{}
@@ -136,7 +135,6 @@ func (c *Core) onHealth(ss svcScope, containerID string, health string, now time
 	default:
 		w.mu.Unlock()
 	}
-	return restarts
 }
 
 // catchUpHealth handles the health of ct, an active release's container, as
@@ -210,9 +208,9 @@ func (c *Core) handleUnhealthy(ss svcScope, containerID string, now time.Time) {
 		return
 	case ct.Health == node.HealthHealthy:
 
-		restarts := c.onHealth(ss, containerID, ct.Health, now)
+		c.onHealth(ss, containerID, ct.Health, now)
 		c.changeStatus(ss, func(s *apitypes.ServiceStatus) {
-			s.Health, s.HealthRestarts = apitypes.HealthHealthy, restarts
+			s.Health, s.HealthRestarts = apitypes.HealthHealthy, c.health.restarts(ss.svc.ID, containerID)
 		})
 		return
 	case ct.Health != node.HealthUnhealthy:
