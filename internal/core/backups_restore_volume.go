@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -79,7 +81,7 @@ func (c *Core) restoreVolumeBackup(ctx context.Context, a Actor, ss svcScope, re
 	}
 	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(),
 		fmt.Sprintf("restoring backup %s in place; %s stops, and snapshot %d keeps the data it holds now", short(from.SnapshotID), ss.svc.Name, safety.ID))
-	run.InPlace(safety.ID, func(ctx context.Context, fill func(context.Context) error) error {
+	run.InPlace(safety.ID, func(ctx context.Context, fill func(context.Context) ([]string, error)) error {
 		defer func() {
 			if ctx.Err() == nil {
 				c.pruneSnapshots(ctx, ss, 0)
@@ -135,4 +137,90 @@ func (c *Core) safetySnapshots(ctx context.Context, ss svcScope, rows []store.Ba
 		}
 	}
 	return out, nil
+}
+
+// keepToRestore makes retention leave safety, the snapshot of data that was
+// replaced and couldn't be put back, until releaseKept, and settles the
+// replacement. waits says that the service stays stopped until a restore.
+// It returns the snapshot to restore and a sentence on what is kept: that
+// is safety, or the one awaited, as safety then holds half-replaced data.
+func (c *Core) keepToRestore(ctx context.Context, ss svcScope, safety int64, waits bool) (whole int64, kept string) {
+	var snaps []store.ListKeptSnapshotsRow
+	err := c.store.Tx(ctx, func(q *store.Queries) (err error) {
+		whole = safety
+		if snaps, err = q.ListKeptSnapshots(ctx, ss.svc.ID); err != nil {
+			return err
+		}
+		if id := awaitedOf(snaps); waits && id != 0 {
+			whole = id
+		} else {
+			snaps = append(snaps, store.ListKeptSnapshotsRow{ID: safety})
+			if err := q.KeepSnapshot(ctx, store.KeepSnapshotParams{Awaited: waits, ID: safety}); err != nil {
+				return err
+			}
+		}
+		return q.EndVolumeReplacement(ctx, ss.svc.ID)
+	})
+	if err != nil {
+		return whole, fmt.Sprintf("Dock couldn't record that it must be kept (%v), so do it before snapshots are cleaned up", err)
+	}
+	return whole, keptUntil(snaps)
+}
+
+// awaited is the snapshot that holds what ss had before a failed restore
+// left its volumes half replaced, when nothing wrote them since, and a
+// sentence on what is kept. 0 is none.
+func (c *Core) awaited(ctx context.Context, ss svcScope) (whole int64, kept string) {
+	snaps, err := c.store.ListKeptSnapshots(ctx, ss.svc.ID)
+	if err != nil {
+		c.log.Error("read a service's kept snapshots", "service", ss.String(), "err", err)
+	}
+	return awaitedOf(snaps), keptUntil(snaps)
+}
+
+func awaitedOf(snaps []store.ListKeptSnapshotsRow) int64 {
+	for _, s := range snaps {
+		if s.Awaited {
+			return s.ID
+		}
+	}
+	return 0
+}
+
+func keptUntil(snaps []store.ListKeptSnapshotsRow) string {
+	if len(snaps) == 1 {
+		return "it is kept until a restore in place succeeds or you delete it"
+	}
+	ids := make([]string, len(snaps))
+	for i, s := range snaps {
+		ids[i] = strconv.FormatInt(s.ID, 10)
+	}
+	return "snapshots " + strings.Join(ids, ", ") + " are kept until a restore in place succeeds or you delete them"
+}
+
+// releaseKept gives the snapshots keepToRestore kept back to retention, once
+// volumes hold restored data and the service is as it was. One that holds
+// another volume too stays: that volume may still be half replaced.
+func (c *Core) releaseKept(ctx context.Context, ss svcScope, volumes []string) {
+	err := c.store.Tx(ctx, func(q *store.Queries) error {
+		if _, err := q.UseVolumes(ctx, ss.svc.ID); err != nil {
+			return err
+		}
+		snaps, err := q.ListKeptSnapshots(ctx, ss.svc.ID)
+		if err != nil {
+			return err
+		}
+		for _, s := range snaps {
+			if slices.ContainsFunc(strings.Fields(s.Volumes), func(v string) bool { return !slices.Contains(volumes, v) }) {
+				continue
+			}
+			if err := q.ReleaseKeptSnapshot(ctx, s.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		c.log.Warn("give kept snapshots back to retention", "service", ss.String(), "err", err)
+	}
 }

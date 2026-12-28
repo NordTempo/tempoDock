@@ -1134,7 +1134,7 @@ func (c *Core) startOnTarget(ctx context.Context, es envScope, m store.Environme
 	}
 	rel := *s.rel
 	rel.HostPort = s.row.HostPort
-	ctr, err := dst.Start(ctx, c.containerSpec(s.ss, rel, cfg))
+	ctr, err := c.startContainer(ctx, dst, s.ss, c.containerSpec(s.ss, rel, cfg))
 	if err != nil {
 		if rel.HostPort != 0 && portInUse(err) {
 			// The next move gets another one.

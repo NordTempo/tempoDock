@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -126,6 +127,9 @@ func TestIntegrationVolumeRestoreScript(t *testing.T) {
 	res = run(restic.VolumeRestoreScript, env, at(files, "files"), at(data, "data"), at(extra, "extra"))
 	if res.ExitCode != 0 || !strings.Contains(res.Output, "the volume extra isn't in the backup") {
 		t.Fatalf("restore: %+v", res)
+	}
+	if got := restic.RestoredVolumes(res.Output); !slices.Equal(got, []string{"data", "files"}) {
+		t.Fatalf("RestoredVolumes = %v of %q", got, res.Output)
 	}
 	if got := run(list, nil, at(files, "files"), at(data, "data")).Output; got != want {
 		t.Fatalf("restored:\n%s\nwant:\n%s", got, want)

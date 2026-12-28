@@ -1151,6 +1151,14 @@ $R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target ` + VolumesP
 echo "dock: restored $names"
 `
 
+// RestoredVolumes are the volumes that VolumeRestoreScript says it
+// restored, from its output.
+func RestoredVolumes(output string) []string {
+	_, names, _ := strings.Cut(output, "\ndock: restored ")
+	names, _, _ = strings.Cut(names, "\n")
+	return strings.Fields(names)
+}
+
 // RestoreEnv is the job environment for restoring snapshot from repo into
 // target (the new service; redis writes its volume instead).
 func RestoreEnv(snapshot string, target Source, repo Repo) map[string]string {

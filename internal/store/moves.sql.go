@@ -428,7 +428,7 @@ func (q *Queries) ListEnvironmentMoveServices(ctx context.Context, moveID int64)
 }
 
 const listEnvironmentSnapshotsOn = `-- name: ListEnvironmentSnapshotsOn :many
-SELECT volume_snapshots.id, volume_snapshots.service_id, volume_snapshots.server_id, volume_snapshots."trigger", volume_snapshots.status, volume_snapshots.volumes, volume_snapshots.size_bytes, volume_snapshots.paused_ms, volume_snapshots.note, volume_snapshots.error, volume_snapshots.created_by, volume_snapshots.started_at, volume_snapshots.finished_at, volume_snapshots.log FROM volume_snapshots
+SELECT volume_snapshots.id, volume_snapshots.service_id, volume_snapshots.server_id, volume_snapshots."trigger", volume_snapshots.status, volume_snapshots.volumes, volume_snapshots.size_bytes, volume_snapshots.paused_ms, volume_snapshots.note, volume_snapshots.error, volume_snapshots.created_by, volume_snapshots.started_at, volume_snapshots.finished_at, volume_snapshots.log, volume_snapshots.kept, volume_snapshots.awaited FROM volume_snapshots
 JOIN services ON services.id = volume_snapshots.service_id
 WHERE services.environment_id = +?1 AND volume_snapshots.server_id = +?2
   AND volume_snapshots.status = 'ready'
@@ -466,6 +466,8 @@ func (q *Queries) ListEnvironmentSnapshotsOn(ctx context.Context, arg ListEnviro
 			&i.StartedAt,
 			&i.FinishedAt,
 			&i.Log,
+			&i.Kept,
+			&i.Awaited,
 		); err != nil {
 			return nil, err
 		}

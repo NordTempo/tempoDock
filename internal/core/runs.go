@@ -410,6 +410,11 @@ func (r *Run) runJob(ctx context.Context, stream *node.JobStream) (node.JobResul
 		for _, m := range r.cfg.Mounts {
 			spec.Mounts = append(spec.Mounts, node.Mount{Volume: m.DockerName, Path: m.Path, ReadOnly: v == apitypes.VolumesRead})
 		}
+		if v == apitypes.VolumesWrite {
+			if _, err := c.store.UseVolumes(ctx, ss.svc.ID); err != nil {
+				return node.JobResult{}, err
+			}
+		}
 	}
 	return rt.RunJob(ctx, spec)
 }
