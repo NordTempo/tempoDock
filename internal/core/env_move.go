@@ -928,7 +928,7 @@ func (c *Core) syncPart(ctx context.Context, p *movePart, predicted *time.Durati
 	if err != nil {
 		return err
 	}
-	if err := c.syncSnapshots(ctx, es, m, src, dst); err != nil {
+	if err := c.syncSnapshots(ctx, p, src, dst); err != nil {
 		return err
 	}
 	for i := range svcs {
@@ -1283,8 +1283,10 @@ func switchPart(ctx context.Context, q *store.Queries, p movePart, holdPorts map
 			return nil, err
 		}
 	}
-	if err := q.MoveEnvironmentSnapshots(ctx, store.MoveEnvironmentSnapshotsParams{ToServerID: m.ToServerID, FromServerID: m.FromServerID, EnvironmentID: es.env.ID}); err != nil {
-		return nil, err
+	if len(p.snapshots) > 0 {
+		if err := q.MoveSnapshots(ctx, store.MoveSnapshotsParams{ToServerID: m.ToServerID, Ids: p.snapshots}); err != nil {
+			return nil, err
+		}
 	}
 	if err := q.EndProjectEnvironmentServer(ctx, store.EndProjectEnvironmentServerParams{ProjectID: es.project.ID, Name: newEnv{name: es.env.Name, preview: es.env.Preview}.definedName(), ServerID: m.FromServerID}); err != nil {
 		return nil, err
@@ -1345,17 +1347,18 @@ func (c *Core) cleanupMove(ctx context.Context, es envScope, m store.Environment
 	if snaps, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: to.ID}); err != nil {
 		return err
 	} else if len(snaps) > 0 {
-		ids := make([]string, len(snaps))
-		for i, sn := range snaps {
-			ids[i] = strconv.FormatInt(sn.ID, 10)
-		}
 		if _, err := c.runSnapshotJob(ctx, from.ID, src, node.JobSpec{
 			Name:   fmt.Sprintf("dock_snapshot_delete_%d", now().UnixNano()),
 			Labels: node.Labels{ControlPlane: c.install}, Script: snapshotDeleteScript,
-			Env: map[string]string{"SNAPSHOTS": strings.Join(ids, " ")},
+			Env: map[string]string{"SNAPSHOTS": snapshotIDs(snaps)},
 		}); err != nil {
 			notes = append(notes, fmt.Sprintf("the old copies of %d snapshots on %s couldn't be removed (%v); they take disk there until the server goes", len(snaps), from.Name, err))
 		}
+	}
+	if left, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: from.ID}); err != nil {
+		return err
+	} else if len(left) > 0 {
+		notes = append(notes, fmt.Sprintf("snapshots %s stay on %s: their files were gone, or they were taken during the move", snapshotIDs(left), from.Name))
 	}
 	c.releaseMoving(m.ID)
 	if err := c.store.FinishEnvironmentMove(ctx, store.FinishEnvironmentMoveParams{

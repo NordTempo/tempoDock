@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -592,26 +593,6 @@ func (q *Queries) ListWhoOnlySees(ctx context.Context, arg ListWhoOnlySeesParams
 	return items, nil
 }
 
-const moveEnvironmentSnapshots = `-- name: MoveEnvironmentSnapshots :exec
-UPDATE volume_snapshots SET server_id = +?1
-WHERE server_id = +?2 AND status = 'ready' AND service_id IN (
-    SELECT id FROM services WHERE environment_id = +?3
-)
-`
-
-type MoveEnvironmentSnapshotsParams struct {
-	ToServerID    int64
-	FromServerID  int64
-	EnvironmentID int64
-}
-
-// Points an environment's snapshots on one server at the server the move
-// copied them to.
-func (q *Queries) MoveEnvironmentSnapshots(ctx context.Context, arg MoveEnvironmentSnapshotsParams) error {
-	_, err := q.db.ExecContext(ctx, moveEnvironmentSnapshots, arg.ToServerID, arg.FromServerID, arg.EnvironmentID)
-	return err
-}
-
 const moveReleaseServing = `-- name: MoveReleaseServing :exec
 UPDATE releases SET host_port = ?, container_id = ? WHERE id = +?
 `
@@ -745,6 +726,32 @@ func (q *Queries) MoveServiceVulnIgnores(ctx context.Context, arg MoveServiceVul
 		arg.ProjectID,
 		arg.ServiceID,
 	)
+	return err
+}
+
+const moveSnapshots = `-- name: MoveSnapshots :exec
+UPDATE volume_snapshots SET server_id = +?1 WHERE id IN (/*SLICE:ids*/?)
+`
+
+type MoveSnapshotsParams struct {
+	ToServerID int64
+	Ids        []int64
+}
+
+// Points the snapshots a move copied at the server it copied them to.
+func (q *Queries) MoveSnapshots(ctx context.Context, arg MoveSnapshotsParams) error {
+	query := moveSnapshots
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.ToServerID)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
 	return err
 }
 

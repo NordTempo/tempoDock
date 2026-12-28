@@ -1327,6 +1327,8 @@ type movePart struct {
 	// routed are the services with domains, and fresh those of them whose
 	// requests wait on a port of the hold's own.
 	routed, fresh map[int64]bool
+	// snapshots are those copied to the new server.
+	snapshots []int64
 	// back is set once a move that failed runs on its old server again.
 	back bool
 }

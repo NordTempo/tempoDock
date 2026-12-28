@@ -406,29 +406,71 @@ func (c *Core) runSnapshotJob(ctx context.Context, serverID int64, rt node.Runti
 	return c.runToolJob(ctx, serverID, rt, spec)
 }
 
+// snapshotGoneScript names the snapshots in $SNAPSHOTS without files.
+const snapshotGoneScript = `set -eu
+for s in $SNAPSHOTS; do [ -d "` + snapshotsPath + `/$s" ] || echo "dock-snapshot: gone $s"; done
+`
+
+var snapshotGoneLine = regexp.MustCompile(`(?m)^dock-snapshot: gone (\d+)$`)
+
 // syncSnapshots copies an environment's snapshots to the server it moves
-// to, those of its archived services too: the move points all of them
-// there and then deletes the source's files.
-func (c *Core) syncSnapshots(ctx context.Context, es envScope, m store.EnvironmentMove, src, dst node.Runtime) error {
+// to, those of its archived services too, and notes them in p.snapshots:
+// the move points only those there and deletes only their files here. One
+// without files stays behind instead of failing the move.
+func (c *Core) syncSnapshots(ctx context.Context, p *movePart, src, dst node.Runtime) error {
+	es, m := p.es, p.m
+	p.snapshots = nil
 	snaps, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: m.FromServerID})
 	if err != nil || len(snaps) == 0 {
 		return err
 	}
+	out, err := c.runSnapshotJob(ctx, m.FromServerID, src, node.JobSpec{
+		Name:   fmt.Sprintf("dock_snapshot_gone_%d", now().UnixNano()),
+		Labels: node.Labels{ControlPlane: c.install}, Script: snapshotGoneScript,
+		Env: map[string]string{"SNAPSHOTS": snapshotIDs(snaps)},
+	})
+	if err != nil {
+		return fmt.Errorf("look at the snapshots: %w", err)
+	}
+	gone := map[string]bool{}
+	for _, line := range snapshotGoneLine.FindAllStringSubmatch(out, -1) {
+		gone[line[1]] = true
+	}
 	vol := c.snapshotVolume()
+	if err := c.jobrun.EnsureImage(ctx, m.ToServerID, dst, c.cfg.Backup.ResticImage); err != nil {
+		return err
+	}
 	if err := dst.EnsureVolume(ctx, vol, node.Labels{ControlPlane: c.install}); err != nil {
 		return fmt.Errorf("create the snapshot volume on the target: %w", c.nodeErr(m.ToServerID, err))
 	}
 	for _, sn := range snaps {
+		if gone[strconv.FormatInt(sn.ID, 10)] {
+			c.log.Warn("a snapshot has no files, so it stays behind", "snapshot", sn.ID, "environment", es)
+			continue
+		}
 		svc, err := c.store.GetService(ctx, sn.ServiceID)
 		if err != nil {
 			return err
 		}
 		root := fmt.Sprintf("%s/%d", syncVolRoot, sn.ID)
 		if _, err := c.syncVolume(ctx, svcScope{es, svc}, m, src, dst, vol, root, syncFinal); err != nil {
+			if _, gone := c.store.GetSnapshot(ctx, sn.ID); store.IsNotFound(gone) {
+				continue
+			}
 			return fmt.Errorf("copy snapshot %d of %s: %w", sn.ID, svc.Name, err)
 		}
+		p.snapshots = append(p.snapshots, sn.ID)
 	}
 	return nil
+}
+
+// snapshotIDs is snaps' IDs, as the scripts' $SNAPSHOTS takes them.
+func snapshotIDs(snaps []store.VolumeSnapshot) string {
+	ids := make([]string, len(snaps))
+	for i, sn := range snaps {
+		ids[i] = strconv.FormatInt(sn.ID, 10)
+	}
+	return strings.Join(ids, " ")
 }
 
 // runSyncJob runs spec in the restic image with the job memory limit,
