@@ -4967,7 +4967,7 @@ export interface paths {
         get?: never;
         /**
          * Set sensitive columns
-         * @description Replaces the database's sensitive columns. Admin.
+         * @description Replaces the database's sensitive columns with `columns`, or changes single marks with `add` and `remove`. Admin.
          */
         put: operations["set-sensitive-columns"];
         post?: never;
@@ -14658,7 +14658,12 @@ export interface components {
             username: string;
         };
         SetSensitiveColumnsRequest: {
-            columns: components["schemas"]["DataColumnRef"][] | null;
+            /** @description Marks these and keeps the others */
+            add?: components["schemas"]["DataColumnRef"][] | null;
+            /** @description Replaces the whole list; empty clears it */
+            columns?: components["schemas"]["DataColumnRef"][] | null;
+            /** @description Unmarks these and keeps the others */
+            remove?: components["schemas"]["DataColumnRef"][] | null;
         };
         SetSensitiveKeysRequest: {
             patterns: string[] | null;

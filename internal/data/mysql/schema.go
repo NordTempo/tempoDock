@@ -51,31 +51,30 @@ func (tm *tableMeta) typeName(col string) string { return tm.Columns[tm.col[col]
 // Schema returns the cached introspection (reading it again after
 // SchemaTTL) with sensitive columns marked.
 func (e *Engine) Schema(ctx context.Context, t data.Target, c data.Call, sensitive []apitypes.DataColumnRef) (apitypes.DataSchema, error) {
-	e.mu.Lock()
-	cat := e.schemas[t.ServiceID]
-	e.mu.Unlock()
-	if cat != nil && time.Since(cat.readAt) < e.schemaTTL {
-		return markSensitive(cat, sensitive), nil
-	}
-	cn, err := e.acquire(ctx, t, data.RoleReader)
+	cat, err := e.catalog(ctx, t)
 	if err != nil {
-		return apitypes.DataSchema{}, err
-	}
-	defer e.release(cn)
-	if cat, err = e.catalog(ctx, t, cn.Conn); err != nil {
 		return apitypes.DataSchema{}, err
 	}
 	return markSensitive(cat, sensitive), nil
 }
 
-func (e *Engine) catalog(ctx context.Context, t data.Target, c *conn) (*catalog, error) {
+// catalog is the cached introspection, read again after SchemaTTL, always
+// as the reader: information_schema shows a login only the columns it has
+// a privilege on, and the masked reader has none on the sensitive ones.
+// Call it before acquiring a connection of your own.
+func (e *Engine) catalog(ctx context.Context, t data.Target) (*catalog, error) {
 	e.mu.Lock()
 	cat := e.schemas[t.ServiceID]
 	e.mu.Unlock()
 	if cat != nil && time.Since(cat.readAt) < e.schemaTTL {
 		return cat, nil
 	}
-	cat, err := readCatalog(ctx, c, t.Database)
+	cn, err := e.acquire(ctx, t, data.RoleReader)
+	if err != nil {
+		return nil, err
+	}
+	defer e.release(cn)
+	cat, err = readCatalog(ctx, cn.Conn, t.Database)
 	if err != nil {
 		return nil, err
 	}

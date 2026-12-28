@@ -276,7 +276,7 @@ func (c *Core) DeleteSavedQuery(ctx context.Context, a Actor, ref ServiceRef, id
 	return c.panel.DeleteSavedQuery(ctx, panelActor(a), db, id)
 }
 
-// SetSensitiveColumns replaces the database's sensitive columns and syncs
+// SetSensitiveColumns changes the database's sensitive columns and syncs
 // the roles' grants when it can. Admin only.
 func (c *Core) SetSensitiveColumns(ctx context.Context, a Actor, ref ServiceRef, req apitypes.SetSensitiveColumnsRequest) ([]apitypes.DataColumnRef, error) {
 	db, err := c.dataDB(ctx, a, ref)

@@ -134,7 +134,7 @@ func Describe(id string, w datapanel.Words) (summary, description string) {
 	case "reject-changeset":
 		return "Reject a changeset", "Admins, or the author withdrawing it."
 	case "set-sensitive-columns":
-		return "Set sensitive columns", "Replaces the database's sensitive columns. Admin."
+		return "Set sensitive columns", "Replaces the database's sensitive columns with `columns`, or changes single marks with `add` and `remove`. Admin."
 	case "set-sensitive-keys":
 		return "Set sensitive keys", "Replaces a key-value database's sensitive key patterns (Redis globs, e.g. session:*): matching keys are listed by pattern and read only with an audited reveal. Admin."
 	case "get-data-insights":

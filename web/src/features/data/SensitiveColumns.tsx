@@ -34,10 +34,8 @@ export function useSensitiveMarks(tables: readonly DataTable[]) {
     pending: set.isPending,
     error: set.error,
     toggle: (ref: DataColumnRef, on: boolean) =>
-      set.mutate(
-        on ? [...marked, ref] : marked.filter((m) => refKey(m) !== refKey(ref)),
-      ),
-    mark: (refs: DataColumnRef[]) => set.mutate([...marked, ...refs]),
+      set.mutate(on ? { add: [ref] } : { remove: [ref] }),
+    mark: (refs: DataColumnRef[]) => set.mutate({ add: refs }),
   };
 }
 

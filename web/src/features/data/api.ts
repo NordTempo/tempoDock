@@ -47,6 +47,7 @@ import type {
   DataSchema,
   DataStatementOrder,
   SaveDataQueryRequest,
+  SensitiveChange,
 } from "./types";
 import { dataLimits } from "./types";
 
@@ -103,8 +104,8 @@ export type DataEndpoints = {
   commitChangeset(id: number, req: DataCommitRequest): Promise<DataChangeset>;
   /** POST /data/changesets/{id}/reject (admin, or the author withdrawing). */
   rejectChangeset(id: number, req: DataRejectRequest): Promise<DataChangeset>;
-  /** PUT /data/sensitive-columns (admin): replaces the list. */
-  setSensitive(columns: DataColumnRef[]): Promise<DataColumnRef[] | null>;
+  /** PUT /data/sensitive-columns (admin): marks and unmarks columns. */
+  setSensitive(change: SensitiveChange): Promise<DataColumnRef[] | null>;
   /**
    * Key-value databases (Redis): GET /data/keys, one page of keys; GET
    * /data/keys/value, one key with a page of its value; PUT
@@ -457,13 +458,13 @@ export function useRejectChangeset() {
 }
 
 /**
- * PUT /data/sensitive-columns (admin): replaces the list. The schema shows
- * the marks and pages mask by them, so both refetch.
+ * PUT /data/sensitive-columns (admin): marks and unmarks columns. The schema
+ * shows the marks and pages mask by them, so both refetch.
  */
 export function useSetSensitive() {
   const source = useDataSource();
   return useAction(
-    (columns: DataColumnRef[]) => source.setSensitive(columns),
+    (change: SensitiveChange) => source.setSensitive(change),
     () => parts(source, "schema", "rows", "references"),
   );
 }

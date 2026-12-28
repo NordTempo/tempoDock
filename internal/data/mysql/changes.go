@@ -27,12 +27,7 @@ type changePlan struct {
 // Render validates changes against the schema and returns the transaction
 // a commit would run.
 func (e *Engine) Render(ctx context.Context, t data.Target, changes []apitypes.DataChange) (string, error) {
-	cn, err := e.acquire(ctx, t, data.RoleReader)
-	if err != nil {
-		return "", err
-	}
-	defer e.release(cn)
-	cat, err := e.catalog(ctx, t, cn.Conn)
+	cat, err := e.catalog(ctx, t)
 	if err != nil {
 		return "", err
 	}
@@ -55,16 +50,16 @@ func (e *Engine) Commit(ctx context.Context, t data.Target, c data.Call, changes
 	var res data.CommitResult
 	ctx, cancel := context.WithTimeout(ctx, data.WriteStatementTimeout)
 	defer cancel()
+	cat, err := e.catalog(ctx, t)
+	if err != nil {
+		return res, err
+	}
 	cn, err := e.acquire(ctx, t, data.RoleWriter)
 	if err != nil {
 		return res, err
 	}
 	defer e.release(cn)
 	w := cn.Conn
-	cat, err := e.catalog(ctx, t, w)
-	if err != nil {
-		return res, err
-	}
 	plans, err := planChanges(cat, changes)
 	if err != nil {
 		return res, err

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -185,6 +186,8 @@ type fakeEngine struct {
 	rereads int
 	// onCommit runs during a Commit.
 	onCommit func()
+	// onSync runs during a SyncGrants, for the columns it is given.
+	onSync func([]apitypes.DataColumnRef)
 }
 
 func (e *fakeEngine) Setup(_ context.Context, _ data.Target, _, reader, _ data.Credentials) (data.ServerInfo, error) {
@@ -196,7 +199,10 @@ func (e *fakeEngine) Status(context.Context, data.Target) (data.ServerInfo, erro
 	return data.ServerInfo{Version: "17.2"}, nil
 }
 
-func (e *fakeEngine) SyncGrants(context.Context, data.Target, data.Credentials, []apitypes.DataColumnRef) (string, error) {
+func (e *fakeEngine) SyncGrants(_ context.Context, _ data.Target, _ data.Credentials, cols []apitypes.DataColumnRef) (string, error) {
+	if e.onSync != nil {
+		e.onSync(cols)
+	}
 	return "synced", nil
 }
 
@@ -497,4 +503,90 @@ func TestQualifyTable(t *testing.T) {
 	if _, err := QualifyTable(tables, "items"); err == nil || !strings.Contains(err.Error(), "a.items, b.items") {
 		t.Errorf("an ambiguous name: %v", err)
 	}
+}
+
+// Marking or unmarking one column keeps marks the caller doesn't know of.
+func TestChangeSensitiveMarks(t *testing.T) {
+	p, h, _ := newTestPanel(t)
+	db := testDB(apitypes.DataPermission{Level: apitypes.LevelWrite, Manage: true, Sensitive: visible})
+	a := Actor{Kind: "user", Name: "ada", UserID: 1}
+	col := func(name string) apitypes.DataColumnRef {
+		return apitypes.DataColumnRef{Schema: "public", Table: "customers", Column: name}
+	}
+	h.sensitive = []apitypes.DataColumnRef{col("email")}
+	for _, step := range []struct {
+		req  apitypes.SetSensitiveColumnsRequest
+		want []apitypes.DataColumnRef
+	}{
+		{apitypes.SetSensitiveColumnsRequest{Add: []apitypes.DataColumnRef{col("phone"), col("email")}}, []apitypes.DataColumnRef{col("phone"), col("email")}},
+		{apitypes.SetSensitiveColumnsRequest{Remove: []apitypes.DataColumnRef{col("phone")}}, []apitypes.DataColumnRef{col("email")}},
+		{apitypes.SetSensitiveColumnsRequest{Columns: []apitypes.DataColumnRef{col("name")}}, []apitypes.DataColumnRef{col("name")}},
+		{apitypes.SetSensitiveColumnsRequest{Columns: []apitypes.DataColumnRef{}}, []apitypes.DataColumnRef{}},
+	} {
+		if got, err := p.SetSensitiveColumns(t.Context(), a, db, step.req); err != nil || !slices.Equal(got, step.want) {
+			t.Fatalf("%+v: %v %v", step.req, got, err)
+		}
+	}
+	for _, req := range []apitypes.SetSensitiveColumnsRequest{{}, {Columns: []apitypes.DataColumnRef{}, Add: []apitypes.DataColumnRef{col("email")}}} {
+		if _, err := p.SetSensitiveColumns(t.Context(), a, db, req); err == nil {
+			t.Errorf("%+v went through", req)
+		}
+	}
+}
+
+// pathEngine marks paths inside a document, as MongoDB does.
+type pathEngine struct{ *fakeEngine }
+
+func (pathEngine) MasksItself() {}
+
+// The schema shows a field with a marked path under it as sensitive, so
+// unmarking the field unmarks the path.
+func TestUnmarkAFieldWithAMarkedPath(t *testing.T) {
+	p, h, eng := newTestPanel(t)
+	col := func(name string) apitypes.DataColumnRef {
+		return apitypes.DataColumnRef{Schema: "app", Table: "users", Column: name}
+	}
+	h.sensitive = []apitypes.DataColumnRef{col("profile.email"), col("profiles")}
+	tg := &target[string]{eng: pathEngine{eng}, db: testDB(adminPerm)}
+	if err := p.replaceSensitive(t.Context(), tg, apitypes.SetSensitiveColumnsRequest{Remove: []apitypes.DataColumnRef{col("profile")}}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(tg.sensitive, []apitypes.DataColumnRef{col("profiles")}) {
+		t.Errorf("left marked: %v", tg.sensitive)
+	}
+}
+
+// Two columns marked at the same moment are both kept from masked callers,
+// also when the first one's grants take longer to sync than the second's.
+func TestMarksAtOnceAreBothGranted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, _, eng := newTestPanel(t)
+		eng.tables = []apitypes.DataTable{{Schema: "public", Name: "customers", Columns: []apitypes.DataColumn{{Name: "email"}, {Name: "phone"}}}}
+		db := testDB(adminPerm)
+		if _, err := p.Setup(t.Context(), admin, db); err != nil {
+			t.Fatal(err)
+		}
+		var hidden []apitypes.DataColumnRef
+		took := 10 * time.Second
+		eng.onSync = func(cols []apitypes.DataColumnRef) {
+			d := took
+			took = time.Second
+			time.Sleep(d)
+			hidden = cols
+		}
+		var marks sync.WaitGroup
+		for _, name := range []string{"email", "phone"} {
+			marks.Go(func() {
+				req := apitypes.SetSensitiveColumnsRequest{Add: []apitypes.DataColumnRef{{Schema: "public", Table: "customers", Column: name}}}
+				if _, err := p.SetSensitiveColumns(t.Context(), admin, db, req); err != nil {
+					t.Error(err)
+				}
+			})
+			synctest.Wait()
+		}
+		marks.Wait()
+		if len(hidden) != 2 {
+			t.Errorf("the last grants hide %v, not both", hidden)
+		}
+	})
 }
