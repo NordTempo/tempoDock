@@ -300,6 +300,7 @@ type Core struct {
 	pitr        *pitr.Service
 
 	volumes *volumelocks.Locks
+	cut     map[int64]cutRestore
 
 	runs runState
 
@@ -721,6 +722,9 @@ func (c *Core) Start(ctx context.Context) error {
 	if err := c.alerting.Load(ctx); err != nil {
 		return err
 	}
+	if err := c.findCutRestores(ctx); err != nil {
+		return fmt.Errorf("find restores that were cut off: %w", err)
+	}
 	// Before recover, which starts databases again.
 	if err := c.pitr.Load(ctx); err != nil {
 		return fmt.Errorf("point-in-time restore: %w", err)
@@ -822,6 +826,7 @@ func (c *Core) Start(ctx context.Context) error {
 		c.endOldPasswords(c.ctx)
 		c.shared.Run(c.ctx)
 	})
+	c.putBackCut()
 	if moves, err := c.store.ListDatabaseMoves(ctx); err != nil {
 		return fmt.Errorf("databases that were moving: %w", err)
 	} else if len(moves) > 0 {

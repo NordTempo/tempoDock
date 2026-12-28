@@ -23,12 +23,15 @@ type fakeNodes struct {
 	// updated lists UpdateNode calls by server; updateErr fails one.
 	updated   map[int64][]remote.NodeUpdate
 	updateErr map[int64]error
+	// changed is closed when a server goes offline or comes back.
+	changed chan struct{}
 }
 
 func newFakeNodes() *fakeNodes {
 	return &fakeNodes{
 		rts: map[int64]*fake.Runtime{}, off: map[int64]bool{}, hello: map[int64]remote.Hello{},
 		disconnects: map[int64]int{}, updated: map[int64][]remote.NodeUpdate{}, updateErr: map[int64]error{},
+		changed: make(chan struct{}),
 	}
 }
 
@@ -43,6 +46,8 @@ func (n *fakeNodes) setOffline(id int64, off bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.off[id] = off
+	close(n.changed)
+	n.changed = make(chan struct{})
 }
 
 func (n *fakeNodes) Runtime(id int64) (node.Runtime, bool) {
@@ -95,12 +100,21 @@ func (n *fakeNodes) MintJoinToken() (remote.JoinToken, error) {
 	return remote.JoinToken{Addrs: []string{"100.64.0.1:7443"}, ControlPlane: "sha256:" + strings.Repeat("cd", 32), Secret: [32]byte{byte(n.minted), 2, 3}}, nil
 }
 
-// WaitOnline fails at once for an offline server: tests don't wait.
-func (n *fakeNodes) WaitOnline(_ context.Context, id int64) error {
-	if n.State(id).Status != remote.StatusOnline {
-		return remote.ErrOffline
+// WaitOnline waits until a test brings the server back, or ctx ends.
+func (n *fakeNodes) WaitOnline(ctx context.Context, id int64) error {
+	for {
+		n.mu.Lock()
+		changed := n.changed
+		n.mu.Unlock()
+		if n.State(id).Status == remote.StatusOnline {
+			return nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	return nil
 }
 
 // UpdateNode records the update and, unless updateErr fails it, has the

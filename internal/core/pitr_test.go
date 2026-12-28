@@ -854,9 +854,8 @@ func (h *harness) archive(ss svcScope) (generation string, based bool) {
 
 // TestSnapshotRestoreStartsANewArchive: a snapshot restored in place takes
 // the database back, so what it archives next goes into a new archive with
-// its own base backup. So does a restore a crash cuts short, whatever it
-// left in the volume. One that fails puts the data back, and the archive
-// goes on without a gap.
+// its own base backup. One that fails or that a crash cuts short puts the
+// data back, and the archive goes on without a gap.
 func TestSnapshotRestoreStartsANewArchive(t *testing.T) {
 	t.Parallel()
 	for _, how := range []string{"works", "fails", "crashes"} {
@@ -885,19 +884,15 @@ func TestSnapshotRestoreStartsANewArchive(t *testing.T) {
 			res := h.restoreSnapshot(db, snap.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
 			if how == "crashes" {
 				<-copying
+				h.rt.OnJob(bases.job)
 				h.crash()
 				t.Cleanup(func() { close(stuck) })
-				h.rt.OnJob(bases.job)
 				h.waitRestore(db, res.Restore.ID)
-				rel, err := h.c.Restart(h.ctx, testSystem, db)
-				if err != nil {
-					t.Fatal(err)
-				}
-				h.wait(db, rel.Number)
+				h.until("db to run again", func() bool { return len(h.ctrsOf(ss)) == 1 })
 			} else if r := h.waitRestore(db, res.Restore.ID); (r.Status == apitypes.BackupSucceeded) != (how == "works") {
 				t.Fatalf("restore: %+v", r)
 			}
-			if after, _ := h.archive(ss); (after == before) != (how == "fails") {
+			if after, _ := h.archive(ss); (after != before) != (how == "works") {
 				t.Fatalf("archive %s, was %s", after, before)
 			}
 			if _, ended := h.c.pitr.Ended(ss.svc.ID)[before]; how == "fails" && ended {

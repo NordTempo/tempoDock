@@ -2,15 +2,18 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -439,48 +442,325 @@ func TestSnapshotRestoreInPlacePutsTheDataBackOnFailure(t *testing.T) {
 	}
 }
 
+// Dock killed during an in-place restore: the next one starts the service
+// again as it was. After a kill during the copy it puts the data back from
+// the safety snapshot first, and nothing starts the service before that.
 func TestSnapshotRestoreInterruptedByCrash(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		script string
+		puts   bool // the data back
+		says   string
+	}{
+		"during the safety snapshot": {script: snapshotScript, says: "before the restore replaced anything"},
+		"during the copy":            {script: snapshotRestoreScript, puts: true, says: "is put back"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.snapshotJobs(nil)
+			app := h.volumeService("app")
+			s := h.snapshot(app)
+			ss, err := h.c.loadService(h.ctx, 1, app)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cutOff, stuck := make(chan struct{}), make(chan struct{})
+			h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {
+				if spec.Script == tc.script {
+					close(cutOff)
+					<-stuck // the daemon dies first
+				}
+				return nil
+			})
+			res := h.restoreSnapshot(app, s.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
+			<-cutOff
+			putting, put := make(chan string, 1), make(chan struct{})
+			h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {
+				if spec.Script == snapshotRestoreScript {
+					putting <- spec.Env["SNAPSHOT"]
+					<-put
+				}
+				return nil
+			})
+			h.crash()
+			// Before the dead daemon's Close (cleanups run last first), which
+			// waits for its job.
+			t.Cleanup(func() { close(stuck) })
+			if r := h.waitRestore(app, res.Restore.ID); r.Status != apitypes.BackupFailed || !strings.Contains(r.Error, tc.says) {
+				t.Errorf("restore = %+v, want it to say %q", r, tc.says)
+			}
+			if tc.puts {
+				if got, want := <-putting, strconv.FormatInt(res.Restore.Safety, 10); got != want {
+					t.Errorf("put back snapshot %s, want %s, the data it replaced", got, want)
+				}
+				if _, err := h.c.Restart(h.ctx, testSystem, app); CodeOf(err) != apitypes.CodeConflict {
+					t.Errorf("a restart on half-replaced data: %v", err)
+				}
+				if ctrs := h.ctrsOf(ss); len(ctrs) != 0 {
+					t.Fatalf("app runs on half-replaced data: %+v", ctrs)
+				}
+			}
+			close(put)
+			h.until("app to run again", func() bool { return len(h.ctrsOf(ss)) == 1 })
+			// Another restart finds nothing left to put back.
+			h.untilFree(func() error {
+				if h.c.claims.Busy(ss.svc.ID) {
+					return conflict("busy")
+				}
+				return nil
+			})
+			h.crash()
+			if left, err := h.c.store.ListVolumeReplacements(h.ctx); err != nil || len(left) != 0 || len(putting) != 0 {
+				t.Errorf("left after it settled: %+v %v, and %d more copies", left, err, len(putting))
+			}
+		})
+	}
+}
+
+// A restore whose server drops off half-way puts the data back once the
+// server is there again, and starts the service unless it was archived.
+func TestSnapshotRestoreWaitsForItsServer(t *testing.T) {
+	t.Parallel()
+	for _, archived := range []bool{false, true} {
+		t.Run(fmt.Sprintf("archived=%v", archived), func(t *testing.T) {
+			t.Parallel()
+			p := newPool(t, poolServer{name: "local", nonProd: true, memGiB: 8}, poolServer{name: "homelab", prod: true, memGiB: 8})
+			rt := p.rts[p.ids["homelab"]]
+			var copied []string
+			rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
+				switch spec.Script {
+				case snapshotScript:
+					return node.JobResult{Output: "dock-snapshot: size 2048\n"}, nil
+				case snapshotRestoreScript:
+					copied = append(copied, spec.Env["SNAPSHOT"])
+					if len(copied) == 1 {
+						p.setOffline("homelab", true)
+						return node.JobResult{}, remote.ErrOffline
+					}
+				}
+				return node.JobResult{}, nil
+			})
+			app := p.volumeService("app")
+			s := p.snapshot(app)
+			res := p.restoreSnapshot(app, s.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
+			p.until("the server to drop off", func() bool { return p.nodes.State(p.ids["homelab"]).Status == remote.StatusOffline })
+			ctr := p.ctr(app, 1)
+			ss, err := p.c.loadService(p.ctx, 1, app)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if archived {
+				if _, err := p.c.ArchiveService(p.ctx, testSystem, app); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p.setOffline("homelab", false)
+			p.until("the restore to end", func() bool {
+				rs, err := p.c.store.ListServiceSnapshotRestores(p.ctx, store.ListServiceSnapshotRestoresParams{ServiceID: ss.svc.ID, Limit: 1})
+				return err == nil && len(rs) == 1 && rs[0].Status == string(apitypes.BackupFailed) && strings.Contains(rs[0].Error, "was put back")
+			})
+			if want := []string{strconv.FormatInt(s.ID, 10), strconv.FormatInt(res.Restore.Safety, 10)}; !slices.Equal(copied, want) {
+				t.Errorf("copied %v, want %v", copied, want)
+			}
+			if runs := slices.Contains(rt.Running(), ctr); runs == archived {
+				t.Errorf("app runs: %v", runs)
+			}
+		})
+	}
+}
+
+// After a restore that half replaced the data and couldn't put it back, one
+// that fails early or is cut off leaves the service stopped.
+func TestSnapshotRestoreNeverStartsHalfReplacedData(t *testing.T) {
+	t.Parallel()
+	for _, crash := range []bool{false, true} {
+		t.Run(fmt.Sprintf("crash=%v", crash), func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.snapshotJobs(nil)
+			app := h.volumeService("app")
+			s := h.snapshot(app)
+			ss, err := h.c.loadService(h.ctx, 1, app)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {
+				if spec.Script == snapshotRestoreScript {
+					return &node.JobResult{ExitCode: 1, Output: "cp: No space left on device"}
+				}
+				return nil
+			})
+			res := h.restoreSnapshot(app, s.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
+			if r := h.waitRestore(app, res.Restore.ID); !strings.Contains(r.Error, "stays stopped") {
+				t.Fatalf("restore = %+v", r)
+			}
+			first := res.Restore.Safety
+			cutOff, stuck := make(chan struct{}), make(chan struct{})
+			h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {
+				if spec.Script == snapshotScript && crash {
+					close(cutOff)
+					<-stuck // the daemon dies first
+				}
+				if spec.Script == snapshotScript {
+					return &node.JobResult{ExitCode: 1, Output: "not enough disk"}
+				}
+				return nil
+			})
+			h.untilFree(func() (err error) {
+				res, err = h.c.RestoreSnapshot(h.ctx, testSystem, app, s.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
+				return err
+			})
+			if crash {
+				<-cutOff
+				h.snapshotJobs(nil)
+				h.crash()
+				t.Cleanup(func() { close(stuck) })
+			}
+			h.waitRestore(app, res.Restore.ID)
+			if ctrs := h.ctrsOf(ss); len(ctrs) != 0 {
+				t.Fatalf("app runs on half-replaced data: %+v", ctrs)
+			}
+			h.snapshotJobs(nil)
+			h.untilFree(func() (err error) {
+				res, err = h.c.RestoreSnapshot(h.ctx, testSystem, app, s.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
+				return err
+			})
+			if r := h.waitRestore(app, res.Restore.ID); r.Status != apitypes.BackupSucceeded || len(h.ctrsOf(ss)) != 1 {
+				t.Errorf("restore = %+v, containers %+v", r, h.ctrsOf(ss))
+			}
+			// The first restore's safety snapshot loses its mark too, so it is
+			// never put over what the service writes from now on.
+			jobs := h.rt.Jobs()
+			i := slices.IndexFunc(jobs, func(j node.JobSpec) bool { return j.Script == snapshotReplacedScript })
+			if i < 0 || !slices.Contains(strings.Fields(jobs[i].Env["SNAPSHOTS"]), strconv.FormatInt(first, 10)) {
+				t.Errorf("snapshot %d still says its data is being replaced", first)
+			}
+		})
+	}
+}
+
+// Dock's database can be older than the volumes, such as after an update
+// that was rolled back. A restore it still has as running had ended when
+// the service has a container, is being deployed, or when the snapshot on
+// the server says so, and its data stays.
+func TestCutRestoreOfAnOlderDatabaseKeepsTheData(t *testing.T) {
+	t.Parallel()
+	for _, since := range []string{"running", "stopped", "deploying"} {
+		t.Run(since, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.snapshotJobs(nil)
+			app := h.volumeService("app")
+			s := h.snapshot(app)
+			ss, err := h.c.loadService(h.ctx, 1, app)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch since {
+			case "stopped":
+				if err := h.c.retire(h.ctx, ss, h.releaseID(app, 1)); err != nil {
+					t.Fatal(err)
+				}
+			case "deploying":
+				release := h.rt.HoldHealthChecks()
+				t.Cleanup(release)
+				if _, err := h.c.Restart(h.ctx, testSystem, app); err != nil {
+					t.Fatal(err)
+				}
+				h.until("the deploy to be under way", func() bool { return slices.Contains(h.rt.Running(), h.ctr(app, 2)) })
+			}
+			var copied atomic.Bool
+			h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {
+				if spec.Script != snapshotRestoreScript {
+					return nil
+				}
+				if since == "stopped" && spec.Env["REPLACING"] != "" {
+					return &node.JobResult{Output: replacedLine}
+				}
+				copied.Store(true)
+				return nil
+			})
+			if err := h.c.store.StartVolumeReplacement(h.ctx, store.StartVolumeReplacementParams{ServiceID: ss.svc.ID, SafetyID: s.ID, Ran: true}); err != nil {
+				t.Fatal(err)
+			}
+			h.crash()
+			h.until("app to run", func() bool { return !h.c.claims.Busy(ss.svc.ID) && len(h.ctrsOf(ss)) == 1 })
+			if copied.Load() {
+				t.Error("newer data was replaced")
+			}
+			if evs, err := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: "snapshot.restored"}); err != nil || len(evs) != 0 {
+				t.Errorf("said to be put back: %+v %v", evs, err)
+			}
+		})
+	}
+}
+
+// Nothing is replaced while Dock couldn't save that the safety snapshot is
+// there: after a crash it would take half-replaced data for whole.
+func TestSnapshotRestoreNeedsItsSafetySnapshotSaved(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	app := h.volumeService("app")
 	s := h.snapshot(app)
-	copying, stuck := make(chan struct{}), make(chan struct{})
-	h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {
-		if spec.Script == snapshotRestoreScript {
-			close(copying)
-			<-stuck // the daemon dies first
-		}
-		return nil
-	})
+	if _, err := h.store.DB.ExecContext(h.ctx, "CREATE TRIGGER full BEFORE UPDATE ON volume_snapshots WHEN NEW.status = 'ready' BEGIN SELECT RAISE(FAIL, 'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	res := h.restoreSnapshot(app, s.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
+	if r := h.waitRestore(app, res.Restore.ID); r.Status != apitypes.BackupFailed || !strings.Contains(r.Error, "nothing was restored") {
+		t.Errorf("restore = %+v", r)
+	}
+	if slices.ContainsFunc(h.rt.Jobs(), func(j node.JobSpec) bool { return j.Script == snapshotRestoreScript }) {
+		t.Error("the data was replaced")
+	}
+}
+
+// Dock doesn't start while it can't lock a service whose data may be half
+// replaced: unlocked, the service could be started on it.
+func TestCutRestoreThatCannotBeLockedStopsTheStart(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.snapshotJobs(nil)
+	app := h.volumeService("app")
+	s := h.snapshot(app)
+	if err := h.c.store.StartVolumeReplacement(h.ctx, store.StartVolumeReplacementParams{ServiceID: h.serviceID(app), SafetyID: s.ID, Ran: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.DB.ExecContext(h.ctx, "ALTER TABLE environment_moves RENAME TO unreadable"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.c.findCutRestores(h.ctx); err == nil {
+		t.Error("started with the service unlocked")
+	}
+}
+
+// A service whose start was still due when a restore began starts again
+// when that restore fails before it replaced anything.
+func TestSnapshotRestoreKeepsAStartThatWasDue(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.snapshotJobs(nil)
+	app := h.volumeService("app")
+	s := h.snapshot(app)
 	ss, err := h.c.loadService(h.ctx, 1, app)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := h.c.retire(h.ctx, ss, h.releaseID(app, 1)); err != nil {
+		t.Fatal(err)
+	}
 	h.c.ensureLater(h.ctx, ss.svc.ID)
-	res := h.restoreSnapshot(app, s.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
-	<-copying
-	h.snapshotJobs(nil)
-	h.crash()
-	// Before the dead daemon's Close (cleanups run last first), which
-	// waits for its job.
-	t.Cleanup(func() { close(stuck) })
-	r := h.waitRestore(app, res.Restore.ID)
-	if r.Status != apitypes.BackupFailed || !strings.Contains(r.Error, "in place again") {
-		t.Fatalf("restore = %+v", r)
-	}
-	if ctrs := h.ctrsOf(ss); len(ctrs) != 0 {
-		t.Fatalf("app was started on half-restored data: %+v", ctrs)
-	}
-	// The new daemon restores again (once its overdue backup of app is
-	// out of the way).
-	eventually(t, "restore again", func() bool {
-		_, err := h.c.RestoreSnapshot(h.ctx, testSystem, app, s.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
-		if err != nil && CodeOf(err) != apitypes.CodeConflict {
-			t.Fatal(err)
+	h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {
+		if spec.Script == snapshotScript {
+			return &node.JobResult{ExitCode: 1, Output: "not enough disk"}
 		}
-		return err == nil
+		return nil
 	})
+	res := h.restoreSnapshot(app, s.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
+	if r := h.waitRestore(app, res.Restore.ID); r.Status != apitypes.BackupFailed || len(h.ctrsOf(ss)) != 1 {
+		t.Errorf("restore = %+v, containers %+v", r, h.ctrsOf(ss))
+	}
 }
 
 // SnapshotBefore waits for a backup, snapshot or restore holding the
