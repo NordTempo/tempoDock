@@ -26,7 +26,8 @@ import (
 // A day is rolled up once it is over. Events that arrive later for it (a
 // spool's backlog) mark it stale, in the same transaction that writes
 // them, and it is rolled up again. Queries treat stale and unbuilt days
-// as raw.
+// as raw. A day whose raw events were pruned is never rolled up again: its
+// totals are all that is left of it, so a later event doesn't count.
 const rollupSchema = `
 CREATE TABLE IF NOT EXISTS rollups (
     day      DATE NOT NULL,
@@ -54,6 +55,43 @@ CREATE TABLE IF NOT EXISTS rollup_days (
     PRIMARY KEY (site_id, day)
 );
 `
+
+// prunedSchema is the days rolled up whose raw events, or some of them,
+// are gone. A table of its own, so an older version can still open the
+// store. A store from before it finds the days it pruned by their totals
+// counting more events than it has.
+const prunedSchema = `
+CREATE TABLE pruned_days (
+    site_id UINTEGER NOT NULL,
+    day     DATE NOT NULL,
+    PRIMARY KEY (site_id, day)
+);
+INSERT INTO pruned_days
+SELECT t.site_id, t.day FROM (
+    SELECT site_id, day, sum(pageviews + events) AS n FROM rollup_totals GROUP BY site_id, day
+) AS t LEFT JOIN (
+    SELECT site_id, ts::DATE AS day, count(*) AS n FROM events GROUP BY site_id, ts::DATE
+) AS e ON e.site_id = t.site_id AND e.day = t.day
+WHERE t.n > coalesce(e.n, 0);
+UPDATE rollup_days SET stale = false
+WHERE stale AND EXISTS (SELECT 1 FROM pruned_days AS p WHERE p.site_id = rollup_days.site_id AND p.day = rollup_days.day);
+`
+
+func (s *Store) migratePruned(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var there bool
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) > 0 FROM duckdb_tables() WHERE table_name = 'pruned_days'").Scan(&there); err != nil || there {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, prunedSchema); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
 type span struct {
 	from, to time.Time
@@ -117,14 +155,23 @@ func (s *Store) markStale(ctx context.Context, ex driver.ExecerContext, events [
 			days[siteDay{events[i].Site, time.UnixMilli(t).UTC().Truncate(day)}] = true
 		}
 	}
+	marked := false
 	for d := range days {
 		args := []driver.NamedValue{{Ordinal: 1, Value: uint32(d.site)}, {Ordinal: 2, Value: d.day}}
-		if _, err := ex.ExecContext(ctx, "INSERT OR REPLACE INTO rollup_days VALUES ($1, $2, true)", args); err != nil {
+		res, err := ex.ExecContext(ctx, `INSERT OR REPLACE INTO rollup_days SELECT $1::UINTEGER, $2::DATE, true
+WHERE NOT EXISTS (SELECT 1 FROM pruned_days WHERE site_id = $1::UINTEGER AND day = $2::DATE)`, args)
+		if err != nil {
 			return false, err
 		}
+		if n, err := res.RowsAffected(); err != nil {
+			return false, err
+		} else if n == 0 {
+			continue
+		}
 		s.staleGen[d]++
+		marked = true
 	}
-	return len(days) > 0, nil
+	return marked, nil
 }
 
 func (s *Store) kickRollups(now time.Time, stale bool) {
@@ -441,12 +488,9 @@ func (s *Store) Prune(ctx context.Context, q analytics.PruneQuery) (analytics.Pr
 	if b := s.builtThrough(); b.Before(before) {
 		before = b
 	}
-	var stale sql.NullTime
-	if err := s.db.QueryRowContext(ctx, "SELECT min(day)::TIMESTAMP FROM rollup_days WHERE site_id = $1 AND stale", uint32(q.Site)).Scan(&stale); err != nil {
+	before, err := s.closeDays(ctx, q.Site, before)
+	if err != nil {
 		return analytics.PruneResult{}, err
-	}
-	if stale.Valid && stale.Time.Before(before) {
-		before = stale.Time
 	}
 	var out analytics.PruneResult
 	n, err := s.pruneTable(ctx, "events", q.Site, before)
@@ -465,4 +509,21 @@ func (s *Store) Prune(ctx context.Context, q analytics.PruneQuery) (analytics.Pr
 	}
 	out.ErrorsDeleted, err = s.pruneErrors(ctx, q.Site, errorsBefore, time.UnixMilli(q.Before).UTC())
 	return out, err
+}
+
+// closeDays records that a site's days up to before are about to lose raw
+// events, so no later event has them rolled up again. It stops at the
+// first day that waits to be, and answers with where that is.
+func (s *Store) closeDays(ctx context.Context, site int64, before time.Time) (time.Time, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	var stale sql.NullTime
+	if err := s.db.QueryRowContext(ctx, "SELECT min(day)::TIMESTAMP FROM rollup_days WHERE site_id = $1 AND stale", uint32(site)).Scan(&stale); err != nil {
+		return before, err
+	}
+	if stale.Valid && stale.Time.Before(before) {
+		before = stale.Time
+	}
+	_, err := s.db.ExecContext(ctx, "INSERT OR IGNORE INTO pruned_days SELECT site_id, day FROM rollup_days WHERE site_id = $1 AND day::TIMESTAMP < $2", uint32(site), before)
+	return before, err
 }

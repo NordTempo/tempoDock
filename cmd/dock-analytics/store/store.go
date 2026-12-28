@@ -232,6 +232,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, schema+columnsSince+rollupSchema+errorsSchema+replaySchema+botsSchema+placesSchema); err != nil {
 		return fmt.Errorf("create analytics tables: %w", err)
 	}
+	if err := s.migratePruned(ctx); err != nil {
+		return fmt.Errorf("find the days whose events were pruned: %w", err)
+	}
 	return nil
 }
 

@@ -339,6 +339,61 @@ func TestSessionsThatBeganBeforeTheRange(t *testing.T) {
 	}
 }
 
+// A day whose raw events are gone keeps its totals when an event for it
+// arrives late: they can't be counted again. One with its events is.
+func TestLateEventKeepsAPrunedDaysTotals(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.duckdb")
+	reopen := func() *Store {
+		s, err := Open(t.Context(), path, Options{MemoryLimit: 128 << 20})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := reopen()
+	defer func() { _ = s.Close() }()
+	build := func() {
+		t.Helper()
+		if err := s.BuildRollups(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	visitors := func(what string, want ...int64) {
+		t.Helper()
+		for d, want := range want {
+			from := day0.Add(time.Duration(d) * day)
+			o, err := s.Overview(t.Context(), analytics.Query{Site: 1, From: from.UnixMilli(), To: from.Add(day).UnixMilli()})
+			if err != nil || o.Visitors != want {
+				t.Errorf("%s: day %d has %d visitors, %v, want %d", what, d, o.Visitors, err, want)
+			}
+		}
+	}
+	write(t, s, "a", 1, at(1, time.Hour, "/"), at(2, 2*time.Hour, "/"), at(3, 3*time.Hour, "/"),
+		at(4, day, "/"), at(10, day, "/"), at(5, day+13*time.Hour, "/"), at(6, 2*day, "/"), at(7, 2*day, "/"))
+	build()
+	// The second day loses only its morning.
+	if _, err := s.Prune(t.Context(), analytics.PruneQuery{Site: 1, Before: day0.Add(day + 12*time.Hour).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, s, "b", 1, at(8, time.Hour, "/"), at(8, day, "/"), at(8, 2*day, "/"))
+	build()
+	visitors("after late events", 3, 3, 3)
+
+	// A store from before Dock recorded pruned days, with an event for one
+	// of them waiting to be counted.
+	if _, err := s.db.ExecContext(t.Context(), "DROP TABLE pruned_days; UPDATE rollup_days SET stale = true"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = reopen()
+	build()
+	write(t, s, "b", 2, at(9, time.Hour, "/"), at(9, day, "/"), at(9, 2*day, "/"))
+	build()
+	visitors("after an upgrade", 3, 3, 4)
+}
+
 func TestPruneKeepsDailyTotals(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()
