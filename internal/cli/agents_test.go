@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/cli/output"
 	"github.com/NordTempo/tempoDock/internal/clientconfig"
 )
 
@@ -59,6 +60,12 @@ func TestAgentRuleCommands(t *testing.T) {
 	}
 	if cur := ok[apitypes.AgentSettings](t, "agent", "rules"); len(cur.Settings) != len(next.Settings) {
 		t.Fatalf("rules = %+v", cur)
+	}
+	// A mistyped area or kind is refused, not dropped.
+	for _, args := range [][]string{{"dploy=off"}, {"deploy=off", "dploy=off"}, {"deploy=off", "--kinds", "prod"}} {
+		if code, _, stderr := exec(t, append([]string{"agent", "rule"}, args...)...); code != int(output.ExitUsage) {
+			t.Errorf("agent rule %v: exit %d %s", args, code, stderr)
+		}
 	}
 	// Asking first is for changes inside an environment.
 	if code, _, stderr := exec(t, "agent", "rule", "data=propose", "--kinds", "production", "--ask"); code == 0 || !strings.Contains(stderr, "can't ask first") {
