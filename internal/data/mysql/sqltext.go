@@ -57,6 +57,13 @@ func literal(typeName, v string) (string, error) {
 	return quoteString(v), nil
 }
 
+// shownFloat is the value of a FLOAT column as pages show it, to compare
+// with one they showed: the server rounds it to 6 digits, so 1.1 isn't the
+// value it holds.
+func shownFloat(name string) string {
+	return "(CAST(" + quoteIdent(name) + " AS CHAR) + 0e0)"
+}
+
 // numericType reports whether values of a DATA_TYPE are numbers.
 func numericType(t string) bool {
 	switch t {

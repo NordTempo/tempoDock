@@ -281,11 +281,13 @@ func matchClause(tm *tableMeta, key map[string]string, old map[string]*string, o
 			return "", fmt.Errorf("old %s: %w", col, err)
 		}
 		expr := quoteIdent(col)
-		if tm.typeName(col) == "json" {
-
+		switch tm.typeName(col) {
+		case "json":
 			if v != "NULL" {
 				v = "CAST(" + v + " AS JSON)"
 			}
+		case "float":
+			expr = shownFloat(col)
 		}
 		b.WriteString(" AND " + expr + " <=> " + v)
 	}
