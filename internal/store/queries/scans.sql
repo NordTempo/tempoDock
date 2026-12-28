@@ -118,7 +118,7 @@ JOIN services s ON s.id = r.service_id
 JOIN environments e ON e.id = s.environment_id
 JOIN projects p ON p.id = e.project_id
 WHERE r.image_scan_id = +sqlc.arg(scan_id) AND p.org_id = +sqlc.arg(org_id)
-ORDER BY r.status = 'active' DESC, r.id DESC LIMIT 200;
+ORDER BY r.status = 'active' DESC, r.id DESC;
 
 -- name: ListProjectImageScans :many
 -- The scans of a project's live releases, for the service overview.

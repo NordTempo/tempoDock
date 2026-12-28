@@ -1,10 +1,12 @@
 package core
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -273,5 +275,76 @@ func (h *harness) grantGroup(group string, req apitypes.GrantRequest) {
 	h.t.Helper()
 	if _, err := h.c.GrantGroup(h.ctx, testSystem, group, req); err != nil {
 		h.t.Fatal(err)
+	}
+}
+
+// Someone who reads one project gets its newest errors and events, however
+// many newer ones the rest of the org has.
+func TestListsReachPastWhatAPersonCantSee(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.enforce()
+	admin := h.user("ada@example.com", apitypes.ScopeAdmin)
+	shop := h.scope(h.service("web", apitypes.CreateServiceRequest{}))
+	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateService(h.ctx, testSystem, EnvRef{"blog", "production"}, apitypes.CreateServiceRequest{Name: "api"}); err != nil {
+		t.Fatal(err)
+	}
+	blog := h.scope(ServiceRef{"blog", "production", "api"})
+	reader := grantedPerson(h, admin, "bo@example.com",
+		apitypes.GrantRequest{Role: "deploy:view", Project: "blog"}, apitypes.GrantRequest{Role: "logs:view", Project: "blog"},
+		apitypes.GrantRequest{Role: "activity:view", Project: "blog"})
+
+	issue := func(ss svcScope, title string, seen time.Time) {
+		t.Helper()
+		if _, err := h.store.CreateErrorIssue(h.ctx, store.CreateErrorIssueParams{OrgID: 1, ProjectID: ss.project.ID, EnvironmentID: ss.env.ID, ServiceID: ss.svc.ID,
+			Fingerprint: title, Title: title, FirstSeen: seen, LastSeen: seen}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t0 := now()
+	issue(blog, "theirs", t0.Add(-time.Hour))
+	h.c.audit(h.ctx, testSystem, "test.theirs", &blog.project, &blog.env, "blog", "theirs")
+	for i := range 5 {
+		issue(shop, fmt.Sprint("other ", i), t0)
+	}
+	h.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200)
+		INSERT INTO audit_events (org_id, project_id, environment_id, actor, actor_kind, action, target, summary, created_at)
+		SELECT 1, ?, ?, 'ada', 'user', 'test.other', 'shop', 'other', ? FROM n`, shop.project.ID, shop.env.ID, t0)
+
+	for _, state := range []string{"", "all"} {
+		list, err := h.c.ListErrors(h.ctx, reader, ErrorFilter{State: state, Limit: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list.Issues) != 1 || list.Issues[0].Title != "theirs" || list.Truncated {
+			t.Errorf("state %q: %d issues, truncated %t; want theirs", state, len(list.Issues), list.Truncated)
+		}
+	}
+	for _, action := range []string{"", "test."} {
+		evs, err := h.c.ListAudit(h.ctx, reader, AuditFilter{Action: action, Limit: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(evs) != 1 || evs[0].Action != "test.theirs" {
+			t.Errorf("action %q: events = %+v, want theirs", action, evs)
+		}
+	}
+
+	// Also within one project, for someone who reads one environment of it.
+	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "staging"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateService(h.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.CreateServiceRequest{Name: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	issue(h.scope(ServiceRef{"shop", "staging", "web"}), "staging's", t0.Add(-time.Hour))
+	tester := grantedPerson(h, admin, "cy@example.com",
+		apitypes.GrantRequest{Role: "deploy:view", Project: "shop", Environment: "staging"}, apitypes.GrantRequest{Role: "logs:view", Project: "shop", Environment: "staging"})
+	list, err := h.c.ListErrors(h.ctx, tester, ErrorFilter{Project: "shop", Limit: 3})
+	if err != nil || len(list.Issues) != 1 || list.Issues[0].Title != "staging's" || list.Truncated {
+		t.Errorf("staging's reader: %+v, %v", list.Issues, err)
 	}
 }

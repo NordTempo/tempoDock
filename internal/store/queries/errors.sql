@@ -67,6 +67,7 @@ WHERE i.org_id = +sqlc.arg(org_id)
   AND (CAST(sqlc.arg(environment) AS TEXT) = '' OR e.name = CAST(sqlc.arg(environment) AS TEXT))
   AND (CAST(sqlc.arg(state) AS INTEGER) = 0 OR (i.resolved_at IS NULL) = (CAST(sqlc.arg(state) AS INTEGER) = 1))
   AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
+  AND i.environment_id NOT IN (SELECT value FROM json_each(CAST(sqlc.arg(hidden_environments) AS TEXT)))
 ORDER BY i.last_seen DESC
 LIMIT +sqlc.arg(max_rows);
 
@@ -84,6 +85,7 @@ JOIN projects p ON p.id = i.project_id
 WHERE i.org_id = +sqlc.arg(org_id) AND i.resolved_at IS NULL
   AND (CAST(sqlc.arg(environment) AS TEXT) = '' OR e.name = CAST(sqlc.arg(environment) AS TEXT))
   AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
+  AND i.environment_id NOT IN (SELECT value FROM json_each(CAST(sqlc.arg(hidden_environments) AS TEXT)))
 ORDER BY i.last_seen DESC
 LIMIT +sqlc.arg(max_rows);
 
@@ -101,6 +103,7 @@ WHERE i.project_id = +sqlc.arg(project_id)
   AND (CAST(sqlc.arg(environment) AS TEXT) = '' OR e.name = CAST(sqlc.arg(environment) AS TEXT))
   AND (CAST(sqlc.arg(state) AS INTEGER) = 0 OR (i.resolved_at IS NULL) = (CAST(sqlc.arg(state) AS INTEGER) = 1))
   AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
+  AND i.environment_id NOT IN (SELECT value FROM json_each(CAST(sqlc.arg(hidden_environments) AS TEXT)))
 ORDER BY i.last_seen DESC
 LIMIT +sqlc.arg(max_rows);
 

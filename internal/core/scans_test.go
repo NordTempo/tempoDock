@@ -102,7 +102,7 @@ func TestScanAfterDeploy(t *testing.T) {
 	if s := ov.Environments[0].Services[0].Scan; s == nil || s.Critical != 1 {
 		t.Fatalf("overview scan = %+v", s)
 	}
-	org, err := h.c.OrgFindings(h.ctx, testSystem, true, apitypes.VulnHigh)
+	org, err := h.c.OrgFindings(h.ctx, testSystem, FindingsFilter{Production: true, MinSeverity: apitypes.VulnHigh})
 	if err != nil || len(org.Findings) != 2 || org.Findings[0].Service != "web" {
 		t.Fatalf("org findings = %+v, %v", org, err)
 	}
@@ -394,7 +394,7 @@ func TestOrgFindingsCap(t *testing.T) {
 
 	check := func(name string, a Actor, production bool, minimum apitypes.VulnSeverity, want int, truncated bool) {
 		t.Helper()
-		got, err := h.c.OrgFindings(h.ctx, a, production, minimum)
+		got, err := h.c.OrgFindings(h.ctx, a, FindingsFilter{Production: production, MinSeverity: minimum})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -409,6 +409,20 @@ func TestOrgFindingsCap(t *testing.T) {
 	}
 	check("limited to shop", limited, false, apitypes.VulnHigh, 2, false)
 	check("production", testSystem, true, apitypes.VulnHigh, 2, false)
+	in := func(project, environment string) int {
+		t.Helper()
+		got, err := h.c.OrgFindings(h.ctx, testSystem, FindingsFilter{Project: project, Environment: environment, MinSeverity: apitypes.VulnHigh})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(got.Findings)
+	}
+	if shop, production, staging := in("shop", ""), in("shop", "production"), in("blog", "production"); shop != 2 || production != 2 || staging != 0 {
+		t.Errorf("findings in shop %d, in shop/production %d, in blog/production %d; want 2, 2, 0", shop, production, staging)
+	}
+	if _, err := h.c.OrgFindings(h.ctx, testSystem, FindingsFilter{Project: "nope"}); CodeOf(err) != apitypes.CodeNotFound {
+		t.Errorf("a project that doesn't exist: %v", err)
+	}
 	check("at the cap", testSystem, false, apitypes.VulnCritical, maxOrgFindings, false)
 	check("over the cap", testSystem, false, apitypes.VulnHigh, maxOrgFindings, true)
 
@@ -418,4 +432,34 @@ func TestOrgFindingsCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("one ignored", limited, false, apitypes.VulnHigh, 1, false)
+}
+
+// An image hundreds of releases elsewhere run too is still found by someone
+// who sees one of its releases.
+func TestImageManyHiddenReleasesRun(t *testing.T) {
+	t.Parallel()
+	h := scanHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateService(h.ctx, testSystem, EnvRef{"blog", "production"}, apitypes.CreateServiceRequest{Name: "api"}); err != nil {
+		t.Fatal(err)
+	}
+	h.deploy(web, "app:1")
+	scan := h.waitScan(web, apitypes.ScanScanned)
+	h.deploy(web, "other:1")
+	h.deploy(ServiceRef{"blog", "production", "api"}, "app:1")
+	h.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)
+		INSERT INTO releases (service_id, number, status, source, image_ref, config, created_by, image_scan_id)
+		SELECT s.id, 1000 + i, 'superseded', 'image', 'app:1', x'7b7d', 'ada', ? FROM n, services s WHERE s.name = 'api'`, scan.ID)
+
+	limited := Actor{Kind: "token", OrgID: 1, Name: "ro", TokenID: 1, Scope: apitypes.ScopeRead, ProjectID: h.scope(web).project.ID, ProjectName: "shop"}
+	got, err := h.c.GetImage(h.ctx, limited, scan.ID)
+	if err != nil || len(got.UsedBy) != 1 || got.UsedBy[0].Service != "web" {
+		t.Errorf("the image as web's reader sees it: %+v %v", got.UsedBy, err)
+	}
+	if got, err = h.c.GetImage(h.ctx, testSystem, scan.ID); err != nil || len(got.UsedBy) != maxImageUses {
+		t.Errorf("an admin sees %d uses %v, want %d", len(got.UsedBy), err, maxImageUses)
+	}
 }

@@ -17,10 +17,10 @@ import (
 
 func (h *handler) addVulnTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "list_vulnerabilities", "List vulnerabilities in live images",
-		"Vulnerabilities in live images and the version that fixes each: across the organization, or one service's image grouped by fix.",
+		"Vulnerabilities in live images and the version that fixes each: across the organization, a project or an environment, or one service's image grouped by fix.",
 		mcpkit.ReadOnly, func(ctx context.Context, c *call, in struct {
 			EnvInput
-			Service        string `json:"service,omitempty" doc:"Default: the whole organization."`
+			Service        string `json:"service,omitempty" doc:"Default: every service there."`
 			ProductionOnly bool   `json:"production_only,omitempty"`
 			MinSeverity    string `json:"min_severity,omitempty" enum:"critical,high,medium,low,negligible,unknown" doc:"Default high."`
 			FixableOnly    bool   `json:"fixable_only,omitempty"`
@@ -50,7 +50,15 @@ func (h *handler) addVulnTools(s *mcpkit.Server[core.Actor]) {
 				sum += filterVulns(&d, minSeverity, in.FixableOnly)
 				return mcpkit.Reply{Summary: sum, Data: d}, nil
 			}
-			r, err := h.core.OrgFindings(ctx, c.Actor, in.ProductionOnly, minSeverity)
+			filter := core.FindingsFilter{Project: in.Project, Environment: in.Environment, Production: in.ProductionOnly, MinSeverity: minSeverity}
+			if in.Environment != "" {
+				e, err := envOf(c, in.EnvInput)
+				if err != nil {
+					return mcpkit.Reply{}, err
+				}
+				filter.Project = e.Project
+			}
+			r, err := h.core.OrgFindings(ctx, c.Actor, filter)
 			if err != nil {
 				return mcpkit.Reply{}, err
 			}
@@ -63,7 +71,7 @@ func (h *handler) addVulnTools(s *mcpkit.Server[core.Actor]) {
 				}
 				r.Findings = kept
 			}
-			return mcpkit.Reply{Summary: orgVulnSummary(r, in.ProductionOnly), Data: r}, nil
+			return mcpkit.Reply{Summary: orgVulnSummary(r, filter), Data: r}, nil
 		})
 }
 
@@ -150,10 +158,16 @@ func fixCounts(n apitypes.VulnCounts) string {
 	return strings.Join(parts, " and ")
 }
 
-func orgVulnSummary(r apitypes.OrgFindings, production bool) string {
+func orgVulnSummary(r apitypes.OrgFindings, f core.FindingsFilter) string {
 	where := "live releases"
-	if production {
+	if f.Production {
 		where = "production"
+	}
+	switch {
+	case f.Environment != "":
+		where += " of " + f.Project + "/" + f.Environment
+	case f.Project != "":
+		where += " of " + f.Project
 	}
 	more := ""
 	if r.Truncated {

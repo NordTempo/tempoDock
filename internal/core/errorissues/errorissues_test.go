@@ -404,7 +404,7 @@ func TestMarksMatchList(t *testing.T) {
 		"since a day":    {Since: ago(24)},
 		"since you look": {Since: seen.Since, Seen: seen},
 	} {
-		rows, err := f.st.ListOrgErrorIssues(f.ctx, store.ListOrgErrorIssuesParams{OrgID: 1, MaxRows: 60})
+		rows, err := f.st.ListOrgErrorIssues(f.ctx, store.ListOrgErrorIssuesParams{OrgID: 1, HiddenEnvironments: "[]", MaxRows: 60})
 		if err != nil {
 			t.Fatal(err)
 		}
