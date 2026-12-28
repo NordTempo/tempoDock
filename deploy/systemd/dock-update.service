@@ -12,8 +12,10 @@ ExecStart=/usr/local/bin/dock admin update --config /etc/dock/config.toml
 # install.sh may pull images and download Caddy, for 15 minutes at most.
 TimeoutStartSec=20min
 # Stopped, at that limit or by hand, the updater rolls back first, for 4
-# minutes at most.
+# minutes at most. Only the updater is told to stop, not the systemctl it
+# runs to do that.
 TimeoutStopSec=270
+KillMode=mixed
 # The verified release, what it replaced and the backup: root only.
 StateDirectory=dock-update
 StateDirectoryMode=0700

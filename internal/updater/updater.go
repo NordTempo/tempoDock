@@ -101,6 +101,10 @@ const rollbackTimeout = 4 * time.Minute
 
 var errNoRequest = errors.New("no update request")
 
+// errNotStarted is a rollback that put everything back but couldn't start
+// dock: a server that is shutting down starts nothing.
+var errNotStarted = errors.New("it couldn't be started")
+
 // Run applies the pending request, if any, and writes its result. It
 // returns the result; ok is false when there was no request.
 func Run(ctx context.Context, o Options) (res update.Result, ok bool, err error) {
@@ -233,7 +237,11 @@ func (r *run) apply(ctx context.Context) update.Result {
 	r.say("%v; rolling back to %s", err, r.o.Current)
 	back, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
 	defer cancel()
-	if rerr := r.rollback(back, unit); rerr != nil {
+	rerr := r.rollback(back, unit)
+	if errors.Is(rerr, errNotStarted) {
+		return finish(update.Failed, fmt.Errorf("%w; dock %s is back with its data, but %w. It starts with the server, or with `systemctl start %s`", err, r.o.Current, rerr, unit))
+	}
+	if rerr != nil {
 		return finish(update.Failed, fmt.Errorf("%w; the rollback failed too: %w. Restore by hand: the previous binary and units are in %s, the backup is %s", err, rerr, r.prev, r.backup))
 	}
 	return finish(update.RolledBack, err)
@@ -395,7 +403,7 @@ func (r *run) rollback(ctx context.Context, unit string) error {
 	}
 	since := r.o.Now()
 	if err := r.o.System.Start(ctx, unit); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errNotStarted, err)
 	}
 	return r.o.System.Healthy(ctx, r.o.Current, since)
 }

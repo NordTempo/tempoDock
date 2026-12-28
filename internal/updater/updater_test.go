@@ -33,6 +33,8 @@ type fakeSystem struct {
 	unhealthy string
 	// caddy is the DOCK_CADDY install.sh got.
 	caddy string
+	// start is what starting dock fails with.
+	start error
 	// stopUpdater stops the updater during the step stopAt: "stop" or
 	// "install".
 	stopUpdater context.CancelFunc
@@ -56,8 +58,10 @@ func (f *fakeSystem) Stop(ctx context.Context, unit string) error {
 	}
 	return f.did(ctx, "stop "+unit)
 }
-func (f *fakeSystem) Start(ctx context.Context, unit string) error { return f.did(ctx, "start "+unit) }
-func (f *fakeSystem) DaemonReload(ctx context.Context) error       { return f.did(ctx, "daemon-reload") }
+func (f *fakeSystem) Start(ctx context.Context, unit string) error {
+	return errors.Join(f.start, f.did(ctx, "start "+unit))
+}
+func (f *fakeSystem) DaemonReload(ctx context.Context) error { return f.did(ctx, "daemon-reload") }
 
 // BinaryVersion reads the fake binary: "dock <version>".
 func (f *fakeSystem) BinaryVersion(_ context.Context, bin string) (string, error) {
@@ -345,6 +349,20 @@ func TestRunStoppedPutsDockBack(t *testing.T) {
 				t.Errorf("calls %s, want them to end %s", calls, want.calls)
 			}
 		})
+	}
+}
+
+// A rollback that can't start dock, as during a reboot, put everything back
+// and doesn't ask for a restore by hand.
+func TestRunRollsBackWithoutAStart(t *testing.T) {
+	o, f := setup(t)
+	f.install, f.start = errors.New("no space"), errors.New("transaction is destructive")
+	res, _, err := Run(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != update.Failed || !strings.Contains(res.Error, "dock v1.0.0 is back with its data, but it couldn't be started: transaction is destructive") || strings.Contains(res.Error, "by hand") {
+		t.Errorf("result %+v", res)
 	}
 }
 
