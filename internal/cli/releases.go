@@ -47,9 +47,12 @@ is switching: roll back instead.`,
 					return err
 				}
 			} else {
-				r, err := releaseToWait(ctx, s, t, 0)
+				r, err := newestRelease(ctx, s, t)
 				if err != nil {
 					return err
+				}
+				if r.Number == 0 {
+					return noReleases(t)
 				}
 				if r.Status.Done() {
 					return &output.Error{
@@ -267,11 +270,13 @@ func newReleaseWaitCmd(g *globals) *cobra.Command {
 		Short: "Follow a release until it is live or failed (default: the newest)",
 		Long: `Follow a release's progress until it is live or failed, like ` + "`dock deploy`" + `
 does, and exit the same way: 0 once it is live, 6 (deploy_failed) when it
-failed. Without a number, the service's newest release. A release that is
-already done is printed right away, with the same exit code.
+failed. Without a number, the service's newest release, or the one a queued
+push or ` + "`dock git deploy`" + ` is about to start. A release that is already done
+is printed right away, with the same exit code.
 
 Ctrl-C (or --timeout) stops following; the deploy continues on the server.`,
 		Example: `  dock deploy --detach && dock release wait
+  dock git deploy && dock release wait
   dock release wait 12 -p shop -e production -s web --timeout 10m`,
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeReleaseArg,
@@ -297,18 +302,29 @@ Ctrl-C (or --timeout) stops following; the deploy continues on the server.`,
 				return err
 			}
 			defer w.close()
-			r, err := releaseToWait(ctx, s, t, n)
+			following := ctx
+			if timeout > 0 {
+				var cancel context.CancelFunc
+				following, cancel = context.WithTimeout(ctx, timeout)
+				defer cancel()
+			}
+			r, err := w.releaseToWait(following, t, n)
+			if err != nil && following.Err() != nil {
+				stopped := "stopped waiting"
+				if ctx.Err() == nil {
+					stopped = fmt.Sprintf("%s has no release to follow after %s", t, timeout)
+				}
+				return &output.Error{
+					Exit:    output.ExitError,
+					Message: stopped + "; a queued deploy stays queued on the server",
+					Hint:    fmt.Sprintf("Wait again with `dock release wait %s`.", t.flags()),
+				}
+			}
 			if err != nil {
 				return err
 			}
 			if !r.Status.Done() {
 				g.io.Progressf("Following release %d of %s (%s)", r.Number, t, r.Status)
-				following := ctx
-				if timeout > 0 {
-					var cancel context.CancelFunc
-					following, cancel = context.WithTimeout(ctx, timeout)
-					defer cancel()
-				}
 				rels, err := w.follow(following, []apitypes.Release{r})
 				if errors.Is(err, context.DeadlineExceeded) {
 					return &output.Error{
@@ -328,24 +344,6 @@ Ctrl-C (or --timeout) stops following; the deploy continues on the server.`,
 	f.add(cmd, needService)
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "stop following after this long, like 10m (default: no limit)")
 	return cmd
-}
-
-func releaseToWait(ctx context.Context, s *session, t target, n int64) (apitypes.Release, error) {
-	if n != 0 {
-		return get[apitypes.Release](ctx, s, t.servicePath()+"/releases/"+itoa(n))
-	}
-	rels, err := get[[]apitypes.Release](ctx, s, t.servicePath()+"/releases?limit=1")
-	if err != nil {
-		return apitypes.Release{}, err
-	}
-	if len(rels) == 0 {
-		return apitypes.Release{}, &output.Error{
-			Exit:    output.ExitNotFound,
-			Message: t.String() + " has no releases yet",
-			Hint:    fmt.Sprintf("Deploy with `dock deploy %s`.", t.flags()),
-		}
-	}
-	return rels[0], nil
 }
 
 func newRollbackCmd(g *globals) *cobra.Command {

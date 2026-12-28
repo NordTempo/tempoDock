@@ -1,6 +1,9 @@
 package apitypes
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Commit is the git commit a release was built from (ADR 0018).
 type Commit struct {
@@ -108,6 +111,16 @@ type GitConnection struct {
 	LastPushAt *time.Time `json:"last_push_at,omitempty" doc:"When a push to the branch last arrived; absent while none has, and always for a tag"`
 	CreatedBy  string     `json:"created_by"`
 	CreatedAt  time.Time  `json:"created_at"`
+}
+
+// GitNotDeployed is in the LastEvent of a push or manual deploy that ended
+// before it started a release.
+const GitNotDeployed = "not deployed"
+
+// NotDeployed says whether the latest push or manual deploy ended before it
+// started a release; LastEvent says why.
+func (c GitConnection) NotDeployed() bool {
+	return c.LastEventAt != nil && strings.Contains(c.LastEvent, ": "+GitNotDeployed)
 }
 
 // GitConnectRequest connects a service to a repository on GitHub,

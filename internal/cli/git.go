@@ -240,7 +240,8 @@ func newGitDeployCmd(g *globals) *cobra.Command {
 		Long: `Queue a commit of the connected repository as if it had been pushed: the
 branch's head, or --ref (a commit SHA, branch or tag). It deploys even if
 it is already live, so it also retries a failed push. Its release starts as
-soon as no other deploy of the service runs; follow it with ` + "`dock status`" + `.`,
+soon as no other deploy of the service runs; follow it with
+` + "`dock release wait`" + `.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, t, err := g.open(f, needService)
@@ -252,7 +253,7 @@ soon as no other deploy of the service runs; follow it with ` + "`dock status`" 
 				return err
 			}
 			return g.io.Print(res, func() error {
-				g.io.Successf("Queued %s for %s; follow it with `dock status %s` or `dock releases %s`", commitText(res.Commit), t, t.flags(), t.flags())
+				g.io.Successf("Queued %s for %s; follow it with `dock release wait %s`", commitText(res.Commit), t, t.flags())
 				return nil
 			})
 		},
