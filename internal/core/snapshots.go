@@ -709,60 +709,238 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 	// A service stopped on purpose (ADR 0050) has no container to stop and
 	// stays stopped afterwards: its restored data waits for its start.
 	running := err == nil && ss.svc.StoppedAt == nil
+	// One that had no container already, such as after a restore that failed,
+	// starts only on data that was restored.
+	ran, err := c.hasContainer(ctx, ss)
+	if err != nil {
+		c.failSafety(ctx, safety, "the service's containers couldn't be read")
+		return c.nodeErr(ss.env.ServerID, err)
+	}
+	ran = ran && running
+	archive, err := c.store.GetPITR(ctx, ss.svc.ID)
+	if err == nil || store.IsNotFound(err) {
+		err = c.store.StartVolumeReplacement(ctx, store.StartVolumeReplacementParams{
+			ServiceID: ss.svc.ID, SafetyID: safety.ID, Archive: archive.Generation, Ran: ran,
+		})
+	}
+	if err != nil {
+		c.failSafety(ctx, safety, "the restore couldn't be recorded")
+		return err
+	}
 	if running {
 		// Half-restored data mustn't be started on: the restore starts it.
 		if err := c.store.DeleteEnsureRunning(ctx, ss.svc.ID); err != nil {
 			c.failSafety(ctx, safety, "the service couldn't be stopped")
-			return fmt.Errorf("stop %s: %w", ss.svc.Name, err)
+			return errors.Join(fmt.Errorf("stop %s: %w", ss.svc.Name, err), c.volumesWhole(ctx, ss.svc.ID, ran))
 		}
 		if err := c.removeReleaseContainers(ctx, ss, active.ID, keepData); err != nil {
 			c.failSafety(ctx, safety, "the service couldn't be stopped")
-			return fmt.Errorf("stop %s: %w", ss.svc.Name, c.nodeErr(ss.env.ServerID, err))
+			return errors.Join(fmt.Errorf("stop %s: %w", ss.svc.Name, c.nodeErr(ss.env.ServerID, err)), c.volumesWhole(ctx, ss.svc.ID, ran))
 		}
 		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceStopped})
 	}
 
-	if err := c.removeLeftovers(ctx, ss, c.runtime(ss.env.ServerID), active.ID); err != nil {
-		c.failSafety(ctx, safety, "a leftover container of the service couldn't be removed")
-		err = fmt.Errorf("remove the leftover containers of %s, so nothing was restored: %w", ss, c.nodeErr(ss.env.ServerID, err))
-		if running {
-			err = errors.Join(err, c.restartRelease(ctx, ss, active))
-		}
-		return err
-	}
-	start := func() error {
-		if !running {
-			return nil
+	settle := func(start bool) error {
+		if err := c.volumesWhole(ctx, ss.svc.ID, start); err != nil || !start {
+			return err
 		}
 		if err := c.restartRelease(ctx, ss, active); err != nil {
 			return fmt.Errorf("start release %d again: %w", active.Number, c.nodeErr(ss.env.ServerID, err))
 		}
-		return nil
+		return c.store.DeleteEnsureRunning(ctx, ss.svc.ID)
+	}
+	if err := c.removeLeftovers(ctx, ss, c.runtime(ss.env.ServerID), active.ID); err != nil {
+		c.failSafety(ctx, safety, "a leftover container of the service couldn't be removed")
+		return errors.Join(fmt.Errorf("remove the leftover containers of %s, so nothing was restored: %w", ss, c.nodeErr(ss.env.ServerID, err)), settle(ran))
 	}
 
 	if _, err := c.takeClaimed(ctx, ss, safety, safetyVols, nil); err != nil {
-		return errors.Join(fmt.Errorf("snapshot the data it replaces, so nothing was restored: %w", err), start())
+		return errors.Join(fmt.Errorf("snapshot the data it replaces, so nothing was restored: %w", err), settle(ran))
 	}
 	if err := c.expireProposals(ctx, ss.svc.ID); err != nil {
-		return errors.Join(fmt.Errorf("expire the changes proposed against the data it replaces, so nothing was restored: %w", err), start())
+		return errors.Join(fmt.Errorf("expire the changes proposed against the data it replaces, so nothing was restored: %w", err), settle(ran))
 	}
-	archive, err := c.store.GetPITR(ctx, ss.svc.ID)
-	if err == nil || store.IsNotFound(err) {
-		err = c.pitr.Renew(ctx, ss.public())
-	}
-	if err != nil {
-		return errors.Join(fmt.Errorf("nothing was restored: %w", err), start())
+	if err := c.pitr.Renew(ctx, ss.public()); err != nil {
+		return errors.Join(fmt.Errorf("nothing was restored: %w", err), settle(ran))
 	}
 	if err := fill(ctx); err != nil {
-		if back := c.copySnapshot(ctx, ss, safety, mounts); back != nil {
+		back := c.onceThere(ss.env.ServerID, func() error { return c.copySnapshot(ctx, ss, safety, mounts) })
+		if back != nil {
+			// When Dock stops, the next start puts the data back.
+			if c.ctx.Err() == nil {
+				back = errors.Join(back, c.store.EndVolumeReplacement(ctx, ss.svc.ID))
+			}
 			return fmt.Errorf("%s: %w; and putting the data back from snapshot %d failed too (%w), so %s stays stopped: restore snapshot %d in place again", what, err, safety.ID, back, ss.svc.Name, safety.ID)
 		}
-		if err := c.pitr.ArchiveInto(ctx, ss.public(), archive.Generation); err != nil {
-			c.log.Warn("go on with the archive of the data that was put back", "service", ss.String(), "err", err)
-		}
-		return errors.Join(fmt.Errorf("%s: %w; the data was put back from snapshot %d", what, err, safety.ID), start())
+		c.archiveAsBefore(ctx, ss, archive.Generation)
+		return errors.Join(fmt.Errorf("%s: %w; the data was put back from snapshot %d", what, err, safety.ID), settle(ran))
 	}
-	return start()
+	return settle(running)
+}
+
+// hasContainer reports whether a release of ss has a container, running or
+// not.
+func (c *Core) hasContainer(ctx context.Context, ss svcScope) (bool, error) {
+	ctrs, err := c.runtime(ss.env.ServerID).ServiceContainers(ctx, c.labels(ss, 0))
+	return slices.ContainsFunc(ctrs, func(ct node.Container) bool { return ct.Labels.Release != "" }), err
+}
+
+// onceThere runs fn, and again when the server it needs is back after
+// being offline. It gives up when Dock stops or the server is removed.
+func (c *Core) onceThere(serverID int64, fn func() error) error {
+	err := fn()
+	for isOffline(err) && c.waitForServer(serverID) {
+		err = fn()
+	}
+	return err
+}
+
+func (c *Core) waitForServer(serverID int64) bool {
+	for c.ctx.Err() == nil {
+		ctx, cancel := context.WithTimeout(c.ctx, time.Minute)
+		err := c.nodes.WaitOnline(ctx, serverID)
+		cancel()
+		if err == nil {
+			return true
+		}
+		if _, err := c.store.GetServer(c.ctx, serverID); store.IsNotFound(err) {
+			return false
+		}
+	}
+	return false
+}
+
+// cutRestore is a restore in place that Dock was killed during, maybe with
+// the data half replaced. Nothing else writes the service's volumes or
+// starts it until putBackCut put its data back.
+type cutRestore struct {
+	ss svcScope
+	// safety is the snapshot of the data that was being replaced, archive
+	// the point-in-time archive it goes on with, and ran whether the
+	// service ran on it.
+	safety  store.VolumeSnapshot
+	archive string
+	ran     bool
+}
+
+// volumesWhole records that a service's volumes hold one state again, and
+// with start that its release must run on them.
+func (c *Core) volumesWhole(ctx context.Context, serviceID int64, start bool) error {
+	return c.store.Tx(ctx, func(q *store.Queries) error {
+		if err := q.EndVolumeReplacement(ctx, serviceID); err != nil || !start {
+			return err
+		}
+		return q.AddEnsureRunning(ctx, serviceID)
+	})
+}
+
+// findCutRestores settles the in-place restores that a restart of Dock cut
+// off. One that hadn't finished its snapshot replaced nothing, so the
+// service just starts again. Any other keeps its service locked for
+// putBackCut. Call it once, before anything starts a service.
+func (c *Core) findCutRestores(ctx context.Context) error {
+	rows, err := c.store.ListVolumeReplacements(ctx)
+	if err != nil {
+		return err
+	}
+	c.cut = map[int64]cutRestore{}
+	for _, r := range rows {
+		safety := r.VolumeSnapshot
+		if safety.Status != string(apitypes.SnapshotReady) {
+			if err := c.volumesWhole(ctx, safety.ServiceID, r.Ran); err != nil {
+				return err
+			}
+			continue
+		}
+		ss, err := c.scopeOf(ctx, safety.ServiceID)
+		if err != nil {
+			return err
+		}
+		c.claims.Claim(ss.svc.ID)
+		if err := c.volumes.LockForRestore(ctx, ss.public(), volumelocks.Restore{
+			What: fmt.Sprintf("putting back snapshot %d after a restore that was cut off", safety.ID), Watch: "`dock status`",
+		}); err != nil {
+			return err
+		}
+		c.cut[ss.svc.ID] = cutRestore{ss, safety, r.Archive, r.Ran}
+	}
+	return nil
+}
+
+// putBackCut puts the data back that cut-off restores were replacing, and
+// starts the services that ran on it, each once its server is there.
+func (c *Core) putBackCut() {
+	for _, cut := range c.cut {
+		c.goCounted("putting data back after a cut-off restore", func() {
+			err := caughtErr(c.log, "putting data back after a cut-off restore", func() error {
+				return c.onceThere(cut.ss.env.ServerID, func() error { return c.putBack(c.ctx, cut) })
+			})
+			if c.ctx.Err() != nil {
+				return
+			}
+			ss, summary := cut.ss, fmt.Sprintf("put back the data that a cut-off restore was replacing (snapshot %d)", cut.safety.ID)
+			action := "snapshot.restored"
+			switch {
+			case errors.Is(err, errRestoreEnded):
+				action, summary, err = "", "", nil
+			case err != nil:
+				action = "snapshot.restore_failed"
+				summary = fmt.Sprintf("a cut-off restore may have replaced part of the data, and putting it back failed, so %s stays stopped: restore snapshot %d in place. %v", ss.svc.Name, cut.safety.ID, err)
+				c.log.Error("put data back after a cut-off restore", "service", ss.String(), "snapshot", cut.safety.ID, "err", err)
+				if err := c.store.EndVolumeReplacement(c.ctx, ss.svc.ID); err != nil {
+					c.log.Error("record a cut-off restore as settled", "service", ss.String(), "err", err)
+				}
+			}
+			c.volumes.Unlock(ss.svc.ID)
+			c.claims.Release(ss.svc.ID)
+			if action != "" {
+				c.audit(c.ctx, System, action, &ss.project, &ss.env, ss.String(), summary)
+			}
+			if err == nil && cut.ran {
+				if err := c.startInterruptedService(c.ctx, ss.svc.ID); err != nil {
+					c.log.Error("start a service after a cut-off restore", "service", ss.String(), "err", err)
+				}
+			}
+		})
+	}
+}
+
+// errRestoreEnded says a restore that looked cut off had ended.
+var errRestoreEnded = errors.New("the restore had ended")
+
+func (c *Core) putBack(ctx context.Context, cut cutRestore) error {
+	// The restore removed every container before it replaced data. One that
+	// is there was made after it ended: Dock's database is an older copy.
+	switch ended, err := c.hasContainer(ctx, cut.ss); {
+	case err != nil:
+		return err
+	case ended:
+		return errors.Join(errRestoreEnded, c.volumesWhole(ctx, cut.ss.svc.ID, cut.ran))
+	}
+	vols, err := c.appliedVolumes(ctx, cut.ss)
+	if err != nil {
+		return err
+	}
+	mounts, err := snapshotMounts(cut.safety, vols, cut.ss.String())
+	if err != nil {
+		return err
+	}
+	if err := c.copySnapshot(ctx, cut.ss, cut.safety, mounts); err != nil {
+		return err
+	}
+	c.archiveAsBefore(ctx, cut.ss, cut.archive)
+	return c.volumesWhole(ctx, cut.ss.svc.ID, cut.ran)
+}
+
+// archiveAsBefore makes a database whose data was put back go on with the
+// point-in-time archive it had. Empty is none.
+func (c *Core) archiveAsBefore(ctx context.Context, ss svcScope, archive string) {
+	if archive == "" {
+		return
+	}
+	if err := c.pitr.ArchiveInto(ctx, ss.public(), archive); err != nil {
+		c.log.Warn("go on with the archive of the data that was put back", "service", ss.String(), "err", err)
+	}
 }
 
 func (c *Core) failSafety(ctx context.Context, safety store.VolumeSnapshot, why string) {
@@ -1081,7 +1259,15 @@ func (c *Core) failInterruptedSnapshots(ctx context.Context) error {
 	for _, r := range restores {
 		msg := "the daemon restarted during the restore; restore the snapshot again"
 		if r.InPlace {
-			msg = fmt.Sprintf("the daemon restarted during the restore, which may have replaced part of the data and left the service stopped: restore snapshot %d in place again, or snapshot %d (the data it replaced) to undo", deref(r.SnapshotID), deref(r.SafetyID))
+			msg = fmt.Sprintf("the daemon restarted before the restore replaced anything, so the service starts again as it was: restore snapshot %d again", deref(r.SnapshotID))
+			if safety, err := c.store.GetSnapshot(ctx, deref(r.SafetyID)); err == nil && safety.Status == string(apitypes.SnapshotReady) {
+				msg = fmt.Sprintf("the daemon restarted as the restore ended: check the service's data, and restore snapshot %d again if it isn't what you expect", deref(r.SnapshotID))
+			}
+			if cut, ok := c.cut[r.ServiceID]; ok && cut.ran {
+				msg = fmt.Sprintf("the daemon restarted during the restore, so the data it was replacing is put back and the service starts again: then restore snapshot %d again. If the service stays stopped, restore snapshot %d in place", deref(r.SnapshotID), deref(r.SafetyID))
+			} else if ok {
+				msg = fmt.Sprintf("the daemon restarted during the restore, so the data it was replacing is put back and the service stays stopped, as it was: restore snapshot %d again", deref(r.SnapshotID))
+			}
 		}
 		if err := c.store.FinishSnapshotRestore(ctx, store.FinishSnapshotRestoreParams{Status: string(apitypes.BackupFailed), Error: msg, FinishedAt: new(now()), ID: r.ID}); err != nil {
 			return err

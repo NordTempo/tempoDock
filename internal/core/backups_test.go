@@ -854,9 +854,8 @@ func TestRestoreIntoAnArchivedServicesNameSaysSo(t *testing.T) {
 	}
 }
 
-// A restart during an in-place restore leaves the service stopped on
-// data that may be half replaced: the failed row says how to finish or
-// undo it.
+// A restart during an in-place restore puts the data it was replacing back
+// and starts the service again; the failed row says so.
 func TestVolumeBackupRestoreInterruptedByCrash(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -885,7 +884,14 @@ func TestVolumeBackupRestoreInterruptedByCrash(t *testing.T) {
 	// Before the dead daemon's Close (cleanups run last first), which
 	// waits for its job.
 	t.Cleanup(func() { close(stuck) })
-	if r := h.waitRun(app, res.Restore.ID); r.Status != apitypes.BackupFailed || !strings.Contains(r.Error, "in place again") || !strings.Contains(r.Error, "to undo") {
+	if r := h.waitRun(app, res.Restore.ID); r.Status != apitypes.BackupFailed || !strings.Contains(r.Error, "is put back") {
 		t.Fatalf("restore = %+v", r)
 	}
+	ss, err := h.c.loadService(h.ctx, 1, app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.until("app to run on the data it had", func() bool {
+		return len(h.ctrsOf(ss)) == 1 && slices.ContainsFunc(h.rt.Jobs(), func(s node.JobSpec) bool { return s.Script == snapshotRestoreScript })
+	})
 }

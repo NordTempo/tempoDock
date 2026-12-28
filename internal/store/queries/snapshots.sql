@@ -54,3 +54,17 @@ SELECT * FROM volume_snapshot_restores WHERE status = 'running';
 SELECT * FROM volume_snapshot_restores
 WHERE to_service_id = +? AND in_place = 0
 ORDER BY id DESC LIMIT 1;
+
+-- name: StartVolumeReplacement :exec
+-- Notes that a service's volumes are about to be replaced, and the
+-- snapshot and archive that keep what they hold.
+INSERT OR REPLACE INTO volume_replacements (service_id, safety_id, archive, ran) VALUES (?, ?, ?, ?);
+
+-- name: EndVolumeReplacement :exec
+DELETE FROM volume_replacements WHERE service_id = +?;
+
+-- name: ListVolumeReplacements :many
+-- The replacements that were running, with their snapshots: at start-up,
+-- the ones that were cut off.
+SELECT sqlc.embed(volume_snapshots), volume_replacements.archive, volume_replacements.ran FROM volume_replacements
+JOIN volume_snapshots ON volume_snapshots.id = volume_replacements.safety_id;

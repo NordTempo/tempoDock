@@ -108,6 +108,15 @@ func (q *Queries) DeleteSnapshot(ctx context.Context, id int64) error {
 	return err
 }
 
+const endVolumeReplacement = `-- name: EndVolumeReplacement :exec
+DELETE FROM volume_replacements WHERE service_id = +?
+`
+
+func (q *Queries) EndVolumeReplacement(ctx context.Context, serviceID int64) error {
+	_, err := q.db.ExecContext(ctx, endVolumeReplacement, serviceID)
+	return err
+}
+
 const failRunningSnapshots = `-- name: FailRunningSnapshots :execrows
 UPDATE volume_snapshots SET status = 'failed', error = ?, finished_at = ? WHERE status = 'running'
 `
@@ -449,4 +458,80 @@ func (q *Queries) ListServiceSnapshots(ctx context.Context, arg ListServiceSnaps
 		return nil, err
 	}
 	return items, nil
+}
+
+const listVolumeReplacements = `-- name: ListVolumeReplacements :many
+SELECT volume_snapshots.id, volume_snapshots.service_id, volume_snapshots.server_id, volume_snapshots."trigger", volume_snapshots.status, volume_snapshots.volumes, volume_snapshots.size_bytes, volume_snapshots.paused_ms, volume_snapshots.note, volume_snapshots.error, volume_snapshots.created_by, volume_snapshots.started_at, volume_snapshots.finished_at, volume_snapshots.log, volume_replacements.archive, volume_replacements.ran FROM volume_replacements
+JOIN volume_snapshots ON volume_snapshots.id = volume_replacements.safety_id
+`
+
+type ListVolumeReplacementsRow struct {
+	VolumeSnapshot VolumeSnapshot
+	Archive        string
+	Ran            bool
+}
+
+// The replacements that were running, with their snapshots: at start-up,
+// the ones that were cut off.
+func (q *Queries) ListVolumeReplacements(ctx context.Context) ([]ListVolumeReplacementsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listVolumeReplacements)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVolumeReplacementsRow
+	for rows.Next() {
+		var i ListVolumeReplacementsRow
+		if err := rows.Scan(
+			&i.VolumeSnapshot.ID,
+			&i.VolumeSnapshot.ServiceID,
+			&i.VolumeSnapshot.ServerID,
+			&i.VolumeSnapshot.Trigger,
+			&i.VolumeSnapshot.Status,
+			&i.VolumeSnapshot.Volumes,
+			&i.VolumeSnapshot.SizeBytes,
+			&i.VolumeSnapshot.PausedMs,
+			&i.VolumeSnapshot.Note,
+			&i.VolumeSnapshot.Error,
+			&i.VolumeSnapshot.CreatedBy,
+			&i.VolumeSnapshot.StartedAt,
+			&i.VolumeSnapshot.FinishedAt,
+			&i.VolumeSnapshot.Log,
+			&i.Archive,
+			&i.Ran,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const startVolumeReplacement = `-- name: StartVolumeReplacement :exec
+INSERT OR REPLACE INTO volume_replacements (service_id, safety_id, archive, ran) VALUES (?, ?, ?, ?)
+`
+
+type StartVolumeReplacementParams struct {
+	ServiceID int64
+	SafetyID  int64
+	Archive   string
+	Ran       bool
+}
+
+// Notes that a service's volumes are about to be replaced, and the
+// snapshot and archive that keep what they hold.
+func (q *Queries) StartVolumeReplacement(ctx context.Context, arg StartVolumeReplacementParams) error {
+	_, err := q.db.ExecContext(ctx, startVolumeReplacement,
+		arg.ServiceID,
+		arg.SafetyID,
+		arg.Archive,
+		arg.Ran,
+	)
+	return err
 }

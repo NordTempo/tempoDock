@@ -1806,6 +1806,13 @@ type Volume struct {
 	CreatedAt  time.Time
 }
 
+type VolumeReplacement struct {
+	ServiceID int64
+	SafetyID  int64
+	Archive   string
+	Ran       bool
+}
+
 type VolumeSnapshot struct {
 	ID         int64
 	ServiceID  int64

@@ -21,7 +21,7 @@ either:
   after a safety snapshot (see [Snapshots](databases.md#snapshots)): nothing refers
   to it by name. The service stops, the safety snapshot keeps what its
   volumes hold, the volumes in the backup are emptied and filled, and it
-  starts again. If that fails the safety snapshot is put back; restoring
+  starts again. If that fails, or Dock is killed meanwhile, the safety snapshot is put back; restoring
   it later undoes the restore. A volume added after the backup is left as
   it is; one removed since must be added back first. To look at old data
   without stopping anything, restore a backup into a copy instead
