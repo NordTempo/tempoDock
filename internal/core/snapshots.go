@@ -406,8 +406,10 @@ func (c *Core) runSnapshotJob(ctx context.Context, serverID int64, rt node.Runti
 	return c.runToolJob(ctx, serverID, rt, spec)
 }
 
-// syncSnapshots copies an environment's snapshots to the server it moves to.
-func (c *Core) syncSnapshots(ctx context.Context, es envScope, m store.EnvironmentMove, src, dst node.Runtime, svcs []movingService) error {
+// syncSnapshots copies an environment's snapshots to the server it moves
+// to, those of its archived services too: the move points all of them
+// there and then deletes the source's files.
+func (c *Core) syncSnapshots(ctx context.Context, es envScope, m store.EnvironmentMove, src, dst node.Runtime) error {
 	snaps, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: m.FromServerID})
 	if err != nil || len(snaps) == 0 {
 		return err
@@ -417,13 +419,13 @@ func (c *Core) syncSnapshots(ctx context.Context, es envScope, m store.Environme
 		return fmt.Errorf("create the snapshot volume on the target: %w", c.nodeErr(m.ToServerID, err))
 	}
 	for _, sn := range snaps {
-		i := slices.IndexFunc(svcs, func(s movingService) bool { return s.ss.svc.ID == sn.ServiceID })
-		if i < 0 {
-			continue
+		svc, err := c.store.GetService(ctx, sn.ServiceID)
+		if err != nil {
+			return err
 		}
 		root := fmt.Sprintf("%s/%d", syncVolRoot, sn.ID)
-		if _, err := c.syncVolume(ctx, svcs[i].ss, m, src, dst, vol, root, syncFinal); err != nil {
-			return fmt.Errorf("copy snapshot %d of %s: %w", sn.ID, svcs[i].ss.svc.Name, err)
+		if _, err := c.syncVolume(ctx, svcScope{es, svc}, m, src, dst, vol, root, syncFinal); err != nil {
+			return fmt.Errorf("copy snapshot %d of %s: %w", sn.ID, svc.Name, err)
 		}
 	}
 	return nil

@@ -928,7 +928,7 @@ func (c *Core) syncPart(ctx context.Context, p *movePart, predicted *time.Durati
 	if err != nil {
 		return err
 	}
-	if err := c.syncSnapshots(ctx, es, m, src, dst, svcs); err != nil {
+	if err := c.syncSnapshots(ctx, es, m, src, dst); err != nil {
 		return err
 	}
 	for i := range svcs {

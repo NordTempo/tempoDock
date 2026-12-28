@@ -252,6 +252,58 @@ func TestMoveEnvironment(t *testing.T) {
 	})
 }
 
+// An archived service doesn't move, but its snapshots do: they are what is
+// left to restore it from, and the move deletes the files it left.
+func TestMoveCopiesAnArchivedServicesSnapshots(t *testing.T) {
+	t.Parallel()
+	p, lab, _, _, _ := movePool(t)
+	staging := EnvRef{"shop", "staging"}
+	old := p.createService("staging", "old", apitypes.CreateServiceRequest{Port: 8080})
+	if _, err := p.c.AddVolume(p.ctx, testSystem, old, apitypes.AddVolumeRequest{Name: "files", MountPath: "/files"}); err != nil {
+		t.Fatal(err)
+	}
+	p.deploy(old, "app:1")
+	snap := p.snapshot(old)
+	if snap.Status != apitypes.SnapshotReady {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+	if _, err := p.c.ArchiveService(p.ctx, testSystem, old); err != nil {
+		t.Fatal(err)
+	}
+
+	id := strconv.FormatInt(snap.ID, 10)
+	var mu sync.Mutex
+	var done []string
+	record := func(what string, match func(node.JobSpec) bool) func(node.JobSpec) (node.JobResult, error) {
+		return func(spec node.JobSpec) (node.JobResult, error) {
+			if match(spec) {
+				mu.Lock()
+				done = append(done, what)
+				mu.Unlock()
+			}
+			if spec.Script == moveSizeScript {
+				return node.JobResult{Output: "dock-move: kib 4\n"}, nil
+			}
+			return node.JobResult{}, fake.ErrDefault
+		}
+	}
+	p.rt.OnJob(record("copied", func(s node.JobSpec) bool { return strings.HasSuffix(s.Script, " recv "+syncVolRoot+"/"+id) }))
+	lab.OnJob(record("deleted", func(s node.JobSpec) bool {
+		return s.Script == snapshotDeleteScript && slices.Contains(strings.Fields(s.Env["SNAPSHOTS"]), id)
+	}))
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
+		t.Fatal(err)
+	}
+	if m := p.waitMove(staging); m.Status != apitypes.MoveSucceeded {
+		t.Fatalf("move = %+v", m)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(done, []string{"copied", "deleted"}) {
+		t.Errorf("the snapshot's files were %v, want copied to the target, then deleted from the source", done)
+	}
+}
+
 func TestMoveEnvironmentRefused(t *testing.T) {
 	t.Parallel()
 	p, _, db, _, _ := movePool(t)
