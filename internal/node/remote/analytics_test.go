@@ -306,4 +306,5 @@ func TestAnalyticsBinaryLeftoversGoAtStart(t *testing.T) {
 		left, err := filepath.Glob(filepath.Join(dir, "*"))
 		return err == nil && len(left) == 1 && left[0] == kept
 	})
+	waitFor(t, "the node to connect, which it notes in its data directory", func() bool { return h.hub.State(h.id).Status != StatusOffline })
 }
