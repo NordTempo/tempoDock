@@ -94,7 +94,16 @@ const (
 
 const logTail = 16 << 10
 
+// rollbackTimeout bounds what puts dock back, which goes on when the
+// updater itself is stopped. dock-update.service's TimeoutStopSec leaves
+// time for it.
+const rollbackTimeout = 4 * time.Minute
+
 var errNoRequest = errors.New("no update request")
+
+// errNotStarted is a rollback that put everything back but couldn't start
+// dock: a server that is shutting down starts nothing.
+var errNotStarted = errors.New("it couldn't be started")
 
 // Run applies the pending request, if any, and writes its result. It
 // returns the result; ok is false when there was no request.
@@ -123,7 +132,7 @@ func Run(ctx context.Context, o Options) (res update.Result, ok bool, err error)
 	werr := update.WriteJSON(dir, update.ResultFile, res, func(f *os.File) error { return f.Chown(owner.uid, owner.gid) })
 	_ = update.RemoveIfExists(dir, update.ApplyingFile)
 	if werr == nil && !o.Node {
-		o.System.Notify(ctx)
+		o.System.Notify(context.WithoutCancel(ctx))
 	}
 	return res, true, werr
 }
@@ -199,7 +208,9 @@ func (r *run) apply(ctx context.Context) update.Result {
 		}
 		r.say("stop dock")
 		if err := r.o.System.Stop(ctx, unit); err != nil {
-			_ = r.o.System.Start(ctx, unit)
+			back, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+			defer cancel()
+			_ = r.o.System.Start(back, unit)
 			return finish(update.Failed, fmt.Errorf("stop dock: %w; nothing was changed", err))
 		}
 	}
@@ -224,7 +235,13 @@ func (r *run) apply(ctx context.Context) update.Result {
 		return finish(update.Succeeded, nil)
 	}
 	r.say("%v; rolling back to %s", err, r.o.Current)
-	if rerr := r.rollback(ctx, unit); rerr != nil {
+	back, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+	defer cancel()
+	rerr := r.rollback(back, unit)
+	if errors.Is(rerr, errNotStarted) {
+		return finish(update.Failed, fmt.Errorf("%w; dock %s is back with its data, but %w. It starts with the server, or with `systemctl start %s`", err, r.o.Current, rerr, unit))
+	}
+	if rerr != nil {
 		return finish(update.Failed, fmt.Errorf("%w; the rollback failed too: %w. Restore by hand: the previous binary and units are in %s, the backup is %s", err, rerr, r.prev, r.backup))
 	}
 	return finish(update.RolledBack, err)
@@ -386,7 +403,7 @@ func (r *run) rollback(ctx context.Context, unit string) error {
 	}
 	since := r.o.Now()
 	if err := r.o.System.Start(ctx, unit); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errNotStarted, err)
 	}
 	return r.o.System.Healthy(ctx, r.o.Current, since)
 }
