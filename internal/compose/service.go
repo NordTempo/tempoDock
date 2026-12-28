@@ -193,6 +193,10 @@ func (c *converter) build(s *svc) {
 	ctx := "."
 	if b.Context.set {
 		ctx = c.str(s, "build.context", b.Context)
+		if strings.Contains(ctx, "://") {
+			safe, _, _ := hideSecrets([]string{b.Context.text}, c.lookup)
+			ctx = showHidden(safe[0])
+		}
 	}
 	dockerfile := "Dockerfile"
 	if b.Dockerfile.set {
@@ -533,23 +537,29 @@ func (c *converter) healthcheck(s *svc) {
 			words = words[1:]
 		}
 	}
-	shell, _ = interpolate(shell, c.lookup)
-	for i, w := range words {
-		words[i], _ = interpolate(w, c.lookup)
+	parse := func(shell string, words []string) (string, []string) {
+		if shell != "" {
+			words = shellWords(shell)
+		}
+		if len(words) == 3 && slices.Contains([]string{"sh", "/bin/sh", "bash", "/bin/bash"}, words[0]) && words[1] == "-c" {
+			shell = words[2]
+			words = shellWords(shell)
+		}
+		return shell, words
 	}
-	if shell != "" {
-		words = shellWords(shell)
+	texts := append([]string{shell}, words...)
+	safe, _, _ := hideSecrets(texts, c.lookup)
+	for i, t := range texts {
+		texts[i], _ = interpolate(t, c.lookup)
 	}
-	if len(words) == 3 && slices.Contains([]string{"sh", "/bin/sh", "bash", "/bin/bash"}, words[0]) && words[1] == "-c" {
-		shell = words[2]
-		words = shellWords(shell)
-	}
-	desc := shell
+	_, words = parse(texts[0], texts[1:])
+	safeShell, safeWords := parse(safe[0], safe[1:])
+	desc := showHidden(safeShell)
 	if desc == "" {
-		desc = shellJoin(words)
+		desc = showHidden(shellJoinHidden(safeWords))
 	}
 	checkPath, port, ok := httpCheck(words)
-	if !ok {
+	if safePath, _, _ := httpCheck(safeWords); !ok || safePath != checkPath {
 		c.warn(s, "healthcheck", "The health check (%s) isn't used: Dock checks an HTTP path on the service's port. Set one with `dock service update --health-check-path` if the service has one.", desc)
 		return
 	}
@@ -652,10 +662,17 @@ func httpCheck(words []string) (checkPath string, port int, ok bool) {
 // is what a command alone becomes, so images whose entrypoint takes its
 // mode as arguments keep working. Dock keeps the image's entrypoint, so
 // with an entrypoint the two become one shell line, run with `sh -c`
-// after the image's own entrypoint.
+// after the image's own entrypoint. So does a command that uses a secret:
+// only a shell reads it from the service's variables.
 func (c *converter) command(s *svc) {
 	if !s.def.Entrypoint.set {
-		if words := c.commandWords(s, "command", s.def.Command); len(words) > 0 {
+		words, secrets := c.commandWords(s, "command", s.def.Command)
+		switch {
+		case len(words) == 0:
+		case len(secrets) > 0:
+			s.out.StartCommand = shellJoinHidden(words)
+			c.secretVariables(s, "command", secrets)
+		default:
 			var b strings.Builder
 			enc := json.NewEncoder(&b)
 			enc.SetEscapeHTML(false)
@@ -670,34 +687,35 @@ func (c *converter) command(s *svc) {
 	c.warn(s, "entrypoint", "Dock keeps the image's own entrypoint and runs the start command after it, so this entrypoint runs inside it instead of replacing it. Check that the image's entrypoint runs its arguments as a command.")
 }
 
-func (c *converter) commandWords(s *svc, key string, cmd command) []string {
+func (c *converter) commandWords(s *svc, key string, cmd command) ([]string, map[string]string) {
 	if !cmd.set {
-		return nil
+		return nil, nil
 	}
-	list := cmd.list
+	texts := cmd.list
 	if !cmd.isList {
-		list = shellWords(c.str(s, key, scalar{text: cmd.text, set: true}))
-		return list
+		texts = []string{cmd.text}
 	}
-	words := make([]string, len(list))
-	for i, w := range list {
-		words[i] = c.str(s, key, scalar{text: w, set: true})
+	words, secrets, missing := hideSecrets(texts, c.lookup)
+	c.warnMissing(s, key, strings.Join(texts, " "), missing)
+	if !cmd.isList {
+		words = shellWords(words[0])
 	}
-	return words
+	return words, secrets
 }
 
 func (c *converter) commandLine(s *svc, key string, cmd command) string {
 	if !cmd.set {
 		return ""
 	}
-	if !cmd.isList {
-		return c.str(s, key, scalar{text: cmd.text, set: true})
+	if cmd.isList {
+		words, secrets := c.commandWords(s, key, cmd)
+		c.secretVariables(s, key, secrets)
+		return shellJoinHidden(words)
 	}
-	words := make([]string, len(cmd.list))
-	for i, w := range cmd.list {
-		words[i] = c.str(s, key, scalar{text: w, set: true})
-	}
-	return shellJoin(words)
+	line, secrets, missing := hideSecrets([]string{cmd.text}, c.lookup)
+	c.warnMissing(s, key, cmd.text, missing)
+	c.secretVariables(s, key, secrets)
+	return showHidden(line[0])
 }
 
 func (c *converter) resources(s *svc) {

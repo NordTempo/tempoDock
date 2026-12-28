@@ -226,3 +226,85 @@ func readDir(t *testing.T, dir string) map[string]string {
 	}
 	return out
 }
+
+// TestCommandSecretsStayOutOfTheFile checks that a .env secret used by a
+// command, entrypoint, health check or build context is in neither the
+// project file, a warning nor a build, and that the command still reads
+// it: from a secret variable, through a shell.
+func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
+	const secret = "hunter2hunter2"
+	for name, tc := range map[string]struct {
+		service, want string
+		variables     []string
+	}{
+		"command list": {
+			service:   "command: [valkey-server, --requirepass, '${CACHE_PASSWORD}']",
+			want:      `valkey-server --requirepass "${CACHE_PASSWORD}"`,
+			variables: []string{"CACHE_PASSWORD"},
+		},
+		"command text": {
+			service:   "command: tunnel run --token ${TUNNEL_TOKEN}",
+			want:      `tunnel run --token "${TUNNEL_TOKEN}"`,
+			variables: []string{"TUNNEL_TOKEN"},
+		},
+		"a flag that names a secret": {
+			service:   "command: tunnel run --token=${CF}",
+			want:      `tunnel run --token="${CF}"`,
+			variables: []string{"CF"},
+		},
+		"a password inside a URL": {
+			service:   "command: ['--dsn', 'amqp://u:${QPW}@queue/']",
+			want:      `--dsn amqp://u:"${QPW}"@queue/`,
+			variables: []string{"QPW"},
+		},
+		"a default": {
+			service:   "command: [serve, '${UNSET_PASSWORD:-" + secret + "}']",
+			want:      `serve "${UNSET_PASSWORD}"`,
+			variables: []string{"UNSET_PASSWORD"},
+		},
+		"entrypoint": {
+			service:   "entrypoint: [run, --key, '${API_KEY}']\n    command: go",
+			want:      `run --key "${API_KEY}" go`,
+			variables: []string{"API_KEY"},
+		},
+		"health check": {
+			service: "healthcheck: {test: [CMD, valkey-cli, -a, '${CACHE_PASSWORD}', ping]}",
+		},
+		"health check path": {
+			service: "healthcheck: {test: 'curl http://localhost/up?token=${TUNNEL_TOKEN}'}",
+		},
+		"build context": {
+			service: "build: 'https://u:${TUNNEL_TOKEN}@example.com/app.git'",
+		},
+		"no secret": {
+			service: "command: [serve, --port, '${LISTEN}']",
+			want:    `["serve","--port","8080"]`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := Convert(Input{
+				Compose: []byte("services:\n  app:\n    image: acme/app\n    " + tc.service + "\n"),
+				EnvFiles: map[string]string{".env": "CACHE_PASSWORD=" + secret + "\nTUNNEL_TOKEN=" + secret +
+					"\nCF=" + secret + "\nQPW=" + secret + "\nAPI_KEY=" + secret + "\nLISTEN=8080\n"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out := string(render(t, res)); strings.Contains(out, secret) {
+				t.Errorf("the secret's value is in the output:\n%s", out)
+			}
+			app := res.File.Environments[0].Services[0]
+			if app.StartCommand != tc.want {
+				t.Errorf("start command %s, want %s", app.StartCommand, tc.want)
+			}
+			if !slices.Equal(app.Variables, tc.variables) {
+				t.Errorf("secret variables %v, want %v", app.Variables, tc.variables)
+			}
+			for _, s := range res.Secrets {
+				if s.Value != secret {
+					t.Errorf("secret %s has the value %q", s.Key, s.Value)
+				}
+			}
+		})
+	}
+}

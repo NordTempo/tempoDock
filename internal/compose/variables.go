@@ -23,6 +23,8 @@ type variable struct {
 	missing []string
 	// ref is a value rewritten to a pure reference: never a secret.
 	ref bool
+	// secret is a value known to be a secret whatever its name says.
+	secret bool
 }
 
 // unresolved reports whether the variable needs a value from the user.

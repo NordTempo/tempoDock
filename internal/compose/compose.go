@@ -161,10 +161,14 @@ func (c *converter) warn(s *svc, key, format string, args ...any) {
 
 func (c *converter) str(s *svc, key string, v scalar) string {
 	out, missing := interpolate(v.text, c.lookup)
-	for _, name := range missing {
-		c.warn(s, key, "%s uses ${%s}, which isn't set in .env, so it is empty here.%s Add it to the .env file next to the Compose file and import again.", key, name, requiredNote(v.text))
-	}
+	c.warnMissing(s, key, v.text, missing)
 	return out
+}
+
+func (c *converter) warnMissing(s *svc, key, text string, missing []string) {
+	for _, name := range missing {
+		c.warn(s, key, "%s uses ${%s}, which isn't set in .env, so it is empty here.%s Add it to the .env file next to the Compose file and import again.", key, name, requiredNote(text))
+	}
 }
 
 func (c *converter) topLevel(f *file) {
@@ -307,7 +311,7 @@ func (c *converter) result() Result {
 	for _, s := range c.services {
 		for _, key := range slices.Sorted(maps.Keys(s.vars)) {
 			v := s.vars[key]
-			secret := !v.ref && (isSecretKey(key) || isSecretValue(v.value) || v.unresolved())
+			secret := !v.ref && (v.secret || isSecretKey(key) || isSecretValue(v.value) || v.unresolved())
 			if !secret {
 				if s.out.Values == nil {
 					s.out.Values = map[string]string{}
