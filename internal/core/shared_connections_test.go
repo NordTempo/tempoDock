@@ -825,3 +825,40 @@ func TestProjectFileThatCantConnectMakesNothing(t *testing.T) {
 		t.Errorf("the first server has %+v", got)
 	}
 }
+
+// A release that used a shared database under a name a service has now
+// doesn't come back with that address.
+func TestRollBackAfterADisconnect(t *testing.T) {
+	t.Parallel()
+	h := newSharedHarness(t)
+	docs := h.app("docs")
+	helper := ServiceRef{docs.Project, docs.Environment, "helper"}
+	if _, err := h.c.CreateService(h.ctx, testSystem, docs.Env(), apitypes.CreateServiceRequest{Name: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	columns := []string{"services.created_at", "releases.created_at", "service_places.since", "service_places.left_at", "database_connections.created_at", "connection_places.since", "connection_places.left_at"}
+	h.rename(ServiceRef{docs.Project, docs.Environment, "main"}, "helper")
+	h.minutePasses(columns...)
+	h.connect(apitypes.ConnectDatabaseRequest{Project: "docs", Service: "web"})
+	h.waitStatus(docs, 2, apitypes.ReleaseActive)
+	h.minutePasses(columns...)
+	h.setVars(docs, map[string]string{"DB_HOST": "main"})
+	before := h.redeploy(docs)
+	h.minutePasses(columns...)
+	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", docs.Env(), "", ""); err != nil {
+		t.Fatal(err)
+	}
+	h.waitStatus(docs, before.Number+1, apitypes.ReleaseActive)
+	h.setVars(docs, map[string]string{"DB_HOST": "elsewhere"})
+	h.redeploy(docs)
+	h.minutePasses(columns...)
+	h.rename(helper, "main")
+	r, err := h.c.Rollback(h.ctx, testSystem, docs, before.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wait(docs, r.Number)
+	if s := h.spec(docs, r.Number); s.Env["DB_HOST"] != "elsewhere" {
+		t.Errorf("rolled back to an address that is another service's now: %v", s.Env)
+	}
+}
