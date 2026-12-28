@@ -406,12 +406,13 @@ func (c *Core) runSnapshotJob(ctx context.Context, serverID int64, rt node.Runti
 	return c.runToolJob(ctx, serverID, rt, spec)
 }
 
-// snapshotGoneScript names the snapshots in $SNAPSHOTS without files.
-const snapshotGoneScript = `set -eu
-for s in $SNAPSHOTS; do [ -d "` + snapshotsPath + `/$s" ] || echo "dock-snapshot: gone $s"; done
+// snapshotLookScript says of each snapshot in $SNAPSHOTS whether its files
+// are there or gone.
+const snapshotLookScript = `set -eu
+for s in $SNAPSHOTS; do if [ -d "` + snapshotsPath + `/$s" ]; then echo "dock-snapshot: there $s"; else echo "dock-snapshot: gone $s"; fi; done
 `
 
-var snapshotGoneLine = regexp.MustCompile(`(?m)^dock-snapshot: gone (\d+)$`)
+var snapshotLookLine = regexp.MustCompile(`(?m)^dock-snapshot: (there|gone) (\d+)$`)
 
 // syncSnapshots copies an environment's snapshots to the server it moves
 // to, those of its archived services too, and notes them in p.snapshots:
@@ -488,22 +489,28 @@ func (c *Core) dropMovedSnapshots(ctx context.Context, es envScope, m store.Envi
 }
 
 // snapshotFiles splits snaps into those with files on a server and those
-// without.
+// without. It fails unless the server answers for every one of them.
 func (c *Core) snapshotFiles(ctx context.Context, serverID int64, rt node.Runtime, snaps []store.VolumeSnapshot) (there, gone []store.VolumeSnapshot, err error) {
 	out, err := c.runSnapshotJob(ctx, serverID, rt, node.JobSpec{
-		Name:   fmt.Sprintf("dock_snapshot_gone_%d", now().UnixNano()),
-		Labels: node.Labels{ControlPlane: c.install}, Script: snapshotGoneScript,
+		Name:   fmt.Sprintf("dock_snapshot_look_%d", now().UnixNano()),
+		Labels: node.Labels{ControlPlane: c.install}, Script: snapshotLookScript,
 		Env: map[string]string{"SNAPSHOTS": snapshotIDs(snaps)},
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("look at the snapshots: %w", err)
 	}
-	lines := snapshotGoneLine.FindAllStringSubmatch(out, -1)
+	says := map[string]string{}
+	for _, l := range snapshotLookLine.FindAllStringSubmatch(out, -1) {
+		says[l[2]] = l[1]
+	}
 	for _, sn := range snaps {
-		if slices.ContainsFunc(lines, func(l []string) bool { return l[1] == strconv.FormatInt(sn.ID, 10) }) {
-			gone = append(gone, sn)
-		} else {
+		switch says[strconv.FormatInt(sn.ID, 10)] {
+		case "there":
 			there = append(there, sn)
+		case "gone":
+			gone = append(gone, sn)
+		default:
+			return nil, nil, fmt.Errorf("look at the snapshots: the server didn't say whether it has the files of snapshot %d", sn.ID)
 		}
 	}
 	return there, gone, nil
