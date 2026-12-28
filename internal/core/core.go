@@ -721,6 +721,10 @@ func (c *Core) Start(ctx context.Context) error {
 	if err := c.alerting.Load(ctx); err != nil {
 		return err
 	}
+	// Before recover, which starts databases again.
+	if err := c.pitr.Load(ctx); err != nil {
+		return fmt.Errorf("point-in-time restore: %w", err)
+	}
 	if err := c.recover(ctx); err != nil {
 		return fmt.Errorf("recover: %w", err)
 	}
@@ -750,9 +754,6 @@ func (c *Core) Start(ctx context.Context) error {
 	}
 	c.loadAccessModel(ctx)
 	c.applyRegistryStorage(ctx)
-	if err := c.pitr.Load(ctx); err != nil {
-		return fmt.Errorf("point-in-time restore: %w", err)
-	}
 	if err := c.convertBackupRepository(ctx); err != nil {
 
 		c.log.Error("turn the backup repository into a storage connection", "err", err)
