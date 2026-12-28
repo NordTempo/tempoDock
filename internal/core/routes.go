@@ -106,11 +106,13 @@ func (c *Core) routesWritten(serverID int64, err error) {
 	defer c.routesFailed.mu.Unlock()
 	r := c.routesFailed.servers[serverID]
 	if err == nil {
+		c.closeStaleHolds(serverID)
+	}
+	if err == nil || !c.online(serverID) {
 		if r != nil {
 			r.timer.Stop()
 			delete(c.routesFailed.servers, serverID)
 		}
-		c.closeStaleHolds(serverID)
 		return
 	}
 	if r == nil {

@@ -366,7 +366,8 @@ func (c *Core) endPortHolds(serverID int64, svcIDs []int64, closing func(svcID, 
 
 // staleHolds ends the holds of services' ports on a server. The routes
 // there may still point at them, so they pass requests on until the next
-// time its routes are written (closeStaleHolds).
+// time its routes are written (closeStaleHolds). Call it holding the
+// server's routeLocks, so that isn't a write that began before.
 func (c *Core) staleHolds(serverID int64, svcIDs []int64) {
 	c.fwd.holdMu.Lock()
 	defer c.fwd.holdMu.Unlock()

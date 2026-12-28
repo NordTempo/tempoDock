@@ -1429,9 +1429,12 @@ func (c *Core) bringBack(ctx context.Context, p *movePart) (err error) {
 		return err
 	}
 
+	unlockRoutes := c.routeLocks.hold(m.FromServerID)
 	c.hold(svcs, false)
 	c.staleHolds(m.FromServerID, ids)
-	if err := c.applyRoutes(ctx, m.FromServerID); err != nil {
+	err = c.applyRoutesLocked(ctx, m.FromServerID, nil)
+	unlockRoutes()
+	if err != nil {
 		c.log.Warn("end a rolled back move's hold", "move", m.ID, "err", err)
 	}
 	p.back = true

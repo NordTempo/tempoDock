@@ -600,8 +600,10 @@ func (d *deployment) cutover(ctx context.Context) error {
 	unlockRoutes := c.routeLocks.hold(serverID)
 	routeErr := c.applyRoutesLocked(ctx, serverID, map[int64]routeOverride{d.ss.svc.ID: {port: d.rel.HostPort, release: d.rel.ID, headers: d.rel.SecurityHeaders}})
 	if routeErr != nil && canFallBack {
+		if err := c.applyRoutesLocked(ctx, serverID, nil); err != nil {
+			c.log.Error("restore routes", "err", err)
+		}
 		unlockRoutes()
-
 		return step(apitypes.CodeDeployFailed, "routes could not be updated: %w", routeErr)
 	}
 
