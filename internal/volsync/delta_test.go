@@ -369,7 +369,7 @@ func joined(t *testing.T, src, dst string, mode Mode, fs fileSystem, ops func(io
 
 // flushing is a file system with exact times whose flush is fn.
 func flushing(fn func() error) fileSystem {
-	return fileSystem{syncfs: func(*os.File) error { return fn() }, exactTimes: func(*os.File) bool { return true }}
+	return fileSystem{syncfs: func(*os.File) error { return fn() }, keepsTimes: func(*os.File) timeKeeping { return exactTimes }}
 }
 
 func noFlush() error { return nil }
@@ -531,7 +531,7 @@ func TestWholeFilesWithoutExactTimes(t *testing.T) {
 	write(t, filepath.Join(dst, "f"), string(base), old)
 	copy(base, "changed")
 	fs := flushing(noFlush)
-	fs.exactTimes = func(*os.File) bool { return false }
+	fs.keepsTimes = func(*os.File) timeKeeping { return unknownTimes }
 	write(t, filepath.Join(src, "f"), string(base), old.Add(time.Minute))
 	sent, serr, rerr := joined(t, src, dst, Final, fs, func(w io.Writer) io.Writer { return w })
 	if serr != nil || rerr != nil || sent.Bytes != 1<<20 {
@@ -539,9 +539,36 @@ func TestWholeFilesWithoutExactTimes(t *testing.T) {
 	}
 }
 
-// TestExactTimes: only a file system that gives a time back to the
-// nanosecond, and has unnamed files to try it on, takes patches.
-func TestExactTimes(t *testing.T) {
+// TestRoundedTimes: a file system that rounds times takes files whose times
+// it can hold, and refuses others in the first pass, since every check would
+// find those changed.
+func TestRoundedTimes(t *testing.T) {
+	fs := flushing(noFlush)
+	fs.keepsTimes = func(*os.File) timeKeeping { return roundedTimes }
+	fs.timeOf = func(p string) (int64, error) {
+		mtime, err := timeOf(p)
+		return mtime / 1e9 * 1e9, err
+	}
+	whole := time.Unix(1_700_000_000, 0)
+	for _, tc := range []struct {
+		at   time.Time
+		want error
+	}{{whole, nil}, {whole.Add(time.Nanosecond), errRoundedTimes}} {
+		src, dst := t.TempDir(), t.TempDir()
+		write(t, filepath.Join(src, "f"), "data", tc.at)
+		if err := os.Chtimes(src, whole, whole); err != nil {
+			t.Fatal(err)
+		}
+		_, _, rerr := joined(t, src, dst, Live, fs, func(w io.Writer) io.Writer { return w })
+		if !errors.Is(rerr, tc.want) {
+			t.Errorf("a file of %v: %v, want %v", tc.at, rerr, tc.want)
+		}
+	}
+}
+
+// TestKeepsTimes: how a file system keeps times is what it gives back for
+// one, on an unnamed file; without those it can't say.
+func TestKeepsTimes(t *testing.T) {
 	open := func(p string) *os.File {
 		d, err := os.Open(p)
 		if err != nil {
@@ -550,8 +577,8 @@ func TestExactTimes(t *testing.T) {
 		t.Cleanup(func() { _ = d.Close() })
 		return d
 	}
-	if exactTimes(open("/proc/self"), unix.Fstat) {
-		t.Error("procfs has no unnamed files, yet takes patches")
+	if keepsTimes(open("/proc/self"), unix.Fstat) != unknownTimes {
+		t.Error("procfs has no unnamed files, yet says how it keeps times")
 	}
 	dir := open(t.TempDir())
 	fd, err := unix.Openat(int(dir.Fd()), ".", unix.O_TMPFILE|unix.O_WRONLY|unix.O_CLOEXEC, 0o600)
@@ -559,13 +586,13 @@ func TestExactTimes(t *testing.T) {
 		t.Skipf("the temporary directory has no unnamed files: %v", err)
 	}
 	_ = unix.Close(fd)
-	for round, want := range map[int64]bool{1: true, 100: false, 1e9: false} {
-		if got := exactTimes(dir, func(fd int, st *unix.Stat_t) error {
+	for round, want := range map[int64]timeKeeping{1: exactTimes, 100: roundedTimes, 1e9: roundedTimes} {
+		if got := keepsTimes(dir, func(fd int, st *unix.Stat_t) error {
 			err := unix.Fstat(fd, st)
 			st.Mtim = unix.NsecToTimespec(st.Mtim.Nano() / round * round)
 			return err
 		}); got != want {
-			t.Errorf("times in steps of %d ns: exactTimes = %v", round, got)
+			t.Errorf("times in steps of %d ns: %v", round, got)
 		}
 	}
 }

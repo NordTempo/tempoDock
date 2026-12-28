@@ -28,15 +28,19 @@ import (
 func Recv(root string, ops io.Reader, manifest io.Writer) (Report, error) {
 	return recv(root, ops, manifest, fileSystem{
 		syncfs:     func(dir *os.File) error { return unix.Syncfs(int(dir.Fd())) },
-		exactTimes: func(dir *os.File) bool { return exactTimes(dir, unix.Fstat) },
+		keepsTimes: func(dir *os.File) timeKeeping { return keepsTimes(dir, unix.Fstat) },
+		timeOf:     timeOf,
 	})
 }
 
-// fileSystem is what patches need of the target's: a flush, and whether it
-// keeps times to the nanosecond.
+var errRoundedTimes = errors.New("this server's file system rounds the times of files, which the other server's doesn't, so a copy on it can't be checked: put Docker's volumes on one that keeps nanoseconds, like ext4 with 256-byte inodes")
+
+// fileSystem is what applying needs of the target's: a flush, how it keeps
+// times, and the time a path has.
 type fileSystem struct {
 	syncfs     func(dir *os.File) error
-	exactTimes func(dir *os.File) bool
+	keepsTimes func(dir *os.File) timeKeeping
+	timeOf     func(p string) (int64, error)
 }
 
 func recv(root string, ops io.Reader, manifest io.Writer, fs fileSystem) (Report, error) {
@@ -45,11 +49,12 @@ func recv(root string, ops io.Reader, manifest io.Writer, fs fileSystem) (Report
 		return Report{}, err
 	}
 	defer func() { _ = dir.Close() }()
+	times := fs.keepsTimes(dir)
 	w := newWriter(manifest)
 	var n uint64
 	err = walk(root, func(e entry) error {
 		n++
-		if e.path == "" && fs.exactTimes(dir) {
+		if e.path == "" && times == exactTimes {
 			e.link = takesBlocks
 		}
 		w.entry(e)
@@ -64,6 +69,9 @@ func recv(root string, ops io.Reader, manifest io.Writer, fs fileSystem) (Report
 		return Report{}, fmt.Errorf("send the list: %w", err)
 	}
 	a := &applier{root: root, r: newReader(ops), w: w, flush: func() error { return fs.syncfs(dir) }, buf: make([]byte, chunkSize), dirTimes: map[string]int64{}}
+	if times == roundedTimes {
+		a.timeOf = fs.timeOf
+	}
 	err = a.run()
 	if err != nil && len(a.times) > 0 {
 		err = errors.Join(err, a.settle())
@@ -93,6 +101,9 @@ type applier struct {
 	flush func() error
 	times []fileTime
 	held  int
+
+	// timeOf reads a time back, where the file system rounds them.
+	timeOf func(p string) (int64, error)
 }
 
 // maxHeld is how much memory times may take: about 100,000 files' worth.
@@ -197,7 +208,7 @@ func (a *applier) finish() error {
 		if err != nil {
 			return err
 		}
-		if err := setTime(p, a.dirTimes[d]); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := a.setTime(p, a.dirTimes[d]); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
@@ -218,7 +229,7 @@ func (a *applier) settle() error {
 		return err
 	}
 	for _, t := range a.times {
-		if err := setTime(t.path, t.mtime); err != nil {
+		if err := a.setTime(t.path, t.mtime); err != nil {
 			return err
 		}
 	}
@@ -329,7 +340,7 @@ func (a *applier) dirOrMeta(op byte, rel string, mode uint32, uid, gid int, mtim
 		a.dirTimes[rel] = mtime
 		return nil
 	}
-	return setTime(p, mtime)
+	return a.setTime(p, mtime)
 }
 
 func (a *applier) file(rel string) error {
@@ -505,6 +516,26 @@ func (a *applier) node(rel string, mode uint32, rdev uint64, uid, gid int, mtime
 	}
 	a.rep.Changed++
 	return nil
+}
+
+// setTime gives p the source's time. The check compares times, so one the
+// file system can't hold ends the pass.
+func (a *applier) setTime(p string, mtime int64) error {
+	if err := setTime(p, mtime); err != nil || a.timeOf == nil {
+		return err
+	}
+	if got, err := a.timeOf(p); err != nil || got != mtime {
+		return errors.Join(err, errRoundedTimes)
+	}
+	return nil
+}
+
+func timeOf(p string) (int64, error) {
+	var st unix.Stat_t
+	if err := unix.Lstat(p, &st); err != nil {
+		return 0, &os.PathError{Op: "lstat", Path: p, Err: err}
+	}
+	return st.Mtim.Nano(), nil
 }
 
 func setTime(p string, mtime int64) error {
