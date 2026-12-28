@@ -385,10 +385,14 @@ func TestCommitOfAnExpiredChangesetIsAudited(t *testing.T) {
 	}
 }
 
+type masksItself struct{ data.Engine }
+
+func (masksItself) MasksItself() {}
+
 // TestChangesetMasked: a changeset touching a sensitive column shows
 // masked callers no value of it, in its changes, conflicts or SQL.
 func TestChangesetMasked(t *testing.T) {
-	p, _, _ := newTestPanel(t)
+	p, _, eng := newTestPanel(t)
 	old, cur, name := "old@x.io", "cur@x.io", "a"
 	newEmail, newName := "new@x.io", "b"
 	cs := Changeset{
@@ -418,6 +422,12 @@ func TestChangesetMasked(t *testing.T) {
 	only.Conflicts = []apitypes.DataConflict{{Change: 0, Reason: "changed", Current: map[string]*string{"email_lower": &cur, "name": &name}}}
 	if out := p.changesetFor(tg, only); len(out.Changes[0].Old) != 1 || len(out.Conflicts[0].Current) != 1 || strings.Contains(out.SQL, "@") {
 		t.Fatalf("a compared column: %+v %+v %s", out.Changes[0], out.Conflicts, out.SQL)
+	}
+	// So it is on an engine that masks its pages itself.
+	lite := &target[string]{db: testDB(apitypes.DataPermission{Sensitive: masked}), eng: masksItself{eng}, sensitive: tg.sensitive}
+	lite.db.Engine = apitypes.EngineLibSQL
+	if out := p.changesetFor(lite, only); len(out.Changes[0].Old) != 1 || len(out.Conflicts[0].Current) != 1 || out.SQL != redactedText {
+		t.Fatalf("a compared column on libSQL: %+v %+v %s", out.Changes[0], out.Conflicts, out.SQL)
 	}
 	tg.db.Perm.Sensitive = visible
 	if out := p.changesetFor(tg, cs); out.SQL != cs.SQL || *out.Changes[0].New["email"] != "new@x.io" {
@@ -534,25 +544,28 @@ func TestChangeSensitiveMarks(t *testing.T) {
 	}
 }
 
-// pathEngine marks paths inside a document, as MongoDB does.
-type pathEngine struct{ *fakeEngine }
-
-func (pathEngine) MasksItself() {}
-
-// The schema shows a field with a marked path under it as sensitive, so
-// unmarking the field unmarks the path.
+// MongoDB's schema shows a field with a marked path under it as sensitive,
+// so unmarking the field unmarks the path. Elsewhere a dot is part of a
+// column's own name.
 func TestUnmarkAFieldWithAMarkedPath(t *testing.T) {
-	p, h, eng := newTestPanel(t)
 	col := func(name string) apitypes.DataColumnRef {
 		return apitypes.DataColumnRef{Schema: "app", Table: "users", Column: name}
 	}
-	h.sensitive = []apitypes.DataColumnRef{col("profile.email"), col("profiles")}
-	tg := &target[string]{eng: pathEngine{eng}, db: testDB(adminPerm)}
-	if err := p.replaceSensitive(t.Context(), tg, apitypes.SetSensitiveColumnsRequest{Remove: []apitypes.DataColumnRef{col("profile")}}); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(tg.sensitive, []apitypes.DataColumnRef{col("profiles")}) {
-		t.Errorf("left marked: %v", tg.sensitive)
+	for engine, left := range map[apitypes.DataEngine][]apitypes.DataColumnRef{
+		apitypes.EngineMongoDB: {col("profiles")},
+		apitypes.EngineLibSQL:  {col("profile.email"), col("profiles")},
+	} {
+		p, h, eng := newTestPanel(t)
+		h.sensitive = []apitypes.DataColumnRef{col("profile"), col("profile.email"), col("profiles")}
+		db := testDB(adminPerm)
+		db.Engine = engine
+		tg := &target[string]{eng: eng, db: db}
+		if err := p.replaceSensitive(t.Context(), tg, apitypes.SetSensitiveColumnsRequest{Remove: []apitypes.DataColumnRef{col("profile")}}); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(tg.sensitive, left) {
+			t.Errorf("%s: left marked: %v, want %v", engine, tg.sensitive, left)
+		}
 	}
 }
 

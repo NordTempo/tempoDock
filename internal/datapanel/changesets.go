@@ -54,10 +54,9 @@ func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChange
 	if tg.db.Perm.Sensitive == apitypes.SensitiveVisible {
 		return out
 	}
-	_, paths := tg.eng.(data.MasksItself)
-	if changes, conflicts, touched := maskChanges(out.Changes, out.Conflicts, tg.sensitive, paths); touched {
+	if changes, conflicts, touched := maskChanges(out.Changes, out.Conflicts, tg.sensitive, marksArePaths(tg.db.Engine)); touched {
 		out.Changes, out.Conflicts, out.SQL = changes, conflicts, p.redact(tg.db.Engine, out.SQL)
-		if paths {
+		if _, ok := tg.eng.(data.MasksItself); ok {
 
 			out.SQL = redactedText
 		}
@@ -118,6 +117,10 @@ func summarizeKeyChanges(changes []apitypes.DataKeyChange) string {
 	}
 	return fmt.Sprintf("%d %s to keys in db %d", len(changes), noun, db)
 }
+
+// marksArePaths reports whether a sensitive mark covers the fields inside
+// the one it names. Elsewhere a dot is part of a column's own name.
+func marksArePaths(e apitypes.DataEngine) bool { return e == apitypes.EngineMongoDB }
 
 func touches(ch apitypes.DataChange, col apitypes.DataColumnRef, paths bool) bool {
 	if ch.Table != col.Schema+"."+col.Table {
@@ -203,7 +206,7 @@ func (p *Panel[D]) checkSensitiveChanges(ctx context.Context, a Actor, tg *targe
 	if err != nil {
 		return err
 	}
-	_, paths := tg.eng.(data.MasksItself)
+	paths := marksArePaths(tg.db.Engine)
 	for _, ch := range changes {
 		for _, col := range hidden {
 			if touches(ch, col, paths) {
