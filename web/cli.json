@@ -6948,6 +6948,7 @@
    },
    "examples": [
     "dock deploy --detach \u0026\u0026 dock release wait",
+    "dock git deploy \u0026\u0026 dock release wait",
     "dock release wait 12 -p shop -e production -s web --timeout 10m"
    ]
   },
