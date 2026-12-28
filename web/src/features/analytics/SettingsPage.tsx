@@ -312,7 +312,12 @@ function NameRow({
             `dock analytics site set ${site.name} -p ${project} --name ${n}`
           }
           onCancel={close}
-          onSave={(name) => rename.mutate({ project, site: site.name, name })}
+          onSave={(name) =>
+            rename.mutate(
+              { project, site: site.name, name },
+              { onSuccess: close },
+            )
+          }
         />
       )}
     />
