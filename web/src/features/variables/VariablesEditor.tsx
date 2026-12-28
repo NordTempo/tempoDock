@@ -447,11 +447,17 @@ function Line({
       : undefined;
   const nothingHidden =
     v.pending === "add" && current !== undefined && !hasReference(current);
-  const save = (value: string) =>
+  const save = (value: string) => {
+    const blankOverHidden = value === "" && current === undefined;
+    if (blankOverHidden) {
+      setEditing(false);
+      return;
+    }
     stage.mutate(
       { env, service, set: { [v.key]: value } },
       { onSuccess: () => setEditing(false) },
     );
+  };
 
   return (
     <div
