@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -225,4 +226,324 @@ func readDir(t *testing.T, dir string) map[string]string {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// TestCommandSecretsStayOutOfTheFile checks that a .env secret used by a
+// command, entrypoint, health check or build context is in neither the
+// project file, a warning nor a build, and that the command still reads
+// it: from a secret variable, through a shell.
+// A URL that becomes a reference to a template holds no secret any more,
+// and a login's name isn't one because its variable is called AUTH.
+func TestReferencesAreNoSecrets(t *testing.T) {
+	res, err := Convert(Input{
+		Compose: []byte(`services:
+  db:
+    image: postgres:16
+    environment: {POSTGRES_USER: '${DB_USER}', POSTGRES_PASSWORD: '${DB_PASSWORD}', POSTGRES_DB: app}
+  web:
+    image: acme/web
+    environment:
+      DATABASE_URL: postgres://${DB_USER}:${DB_PASSWORD}@db:5432/app?sslmode=disable
+      AUTH_DB__USER: ${DB_USER}
+      GREETING: hello ${DB_USER}
+`),
+		EnvFiles: map[string]string{".env": "DB_USER=shop\nDB_PASSWORD=hunter2hunter2\n"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := map[string]string{}
+	for _, s := range res.File.Environments[0].Services {
+		maps.Copy(values, s.Values)
+	}
+	want := map[string]string{"POSTGRES_USER": "shop", "DATABASE_URL": "${{db.DATABASE_URL}}?sslmode=disable", "GREETING": "hello shop"}
+	for k, v := range want {
+		if values[k] != v {
+			t.Errorf("%s = %q, want %q in the file (secrets: %+v)", k, values[k], v, res.Secrets)
+		}
+	}
+}
+
+func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
+	const secret = "hunter2hunter2"
+	for name, tc := range map[string]struct {
+		service, want string
+		variables     []string
+		warning       string
+	}{
+		"command list": {
+			service:   "command: [valkey-server, --requirepass, '${CACHE_PASSWORD}']",
+			want:      `valkey-server --requirepass "${CACHE_PASSWORD}"`,
+			variables: []string{"CACHE_PASSWORD"},
+		},
+		"command text": {
+			service:   "command: tunnel run --token ${TUNNEL_TOKEN}",
+			want:      `tunnel run --token "${TUNNEL_TOKEN}"`,
+			variables: []string{"TUNNEL_TOKEN"},
+		},
+		"a flag that names a secret": {
+			service:   "command: tunnel run --token=${CF}",
+			want:      `tunnel run --token="${CF}"`,
+			variables: []string{"CF"},
+		},
+		"a password inside a URL": {
+			service:   "command: ['--dsn', 'amqp://u:${QPW}@queue/']",
+			want:      `--dsn amqp://u:"${QPW}"@queue/`,
+			variables: []string{"QPW"},
+		},
+		"a default": {
+			service:   "command: [serve, '${UNSET_PASSWORD:-" + secret + "}']",
+			want:      `serve "${UNSET_PASSWORD}"`,
+			variables: []string{"UNSET_PASSWORD"},
+		},
+		"entrypoint": {
+			service:   "entrypoint: [run, --key, '${API_KEY}']\n    command: go",
+			want:      `run --key "${API_KEY}" go`,
+			variables: []string{"API_KEY"},
+		},
+		"health check": {
+			service: "healthcheck: {test: [CMD, valkey-cli, -a, '${CACHE_PASSWORD}', ping]}",
+		},
+		"health check path": {
+			service: "healthcheck: {test: 'curl http://localhost/up?token=${TUNNEL_TOKEN}'}",
+		},
+		"build context": {
+			service: "build: 'https://u:${TUNNEL_TOKEN}@example.com/app.git'",
+		},
+		"build context over ssh": {
+			service: "build: 'git@example.com:${TUNNEL_TOKEN}/app.git'",
+			warning: "git@example.com:${TUNNEL_TOKEN}/app.git is a git repository",
+		},
+		"build context in one variable": {
+			service: "build: '${REPO}'",
+			warning: "${REPO} is a git repository",
+		},
+		"defaults inside defaults": {
+			service: "command: [serve, '" + strings.Repeat("${UNSET:-", 40) + "x" + strings.Repeat("}", 40) + "']",
+			want:    `["serve","x"]`,
+		},
+		"a password with an @ in a URL": {
+			service:   "command: [curl, 'https://u:${ODD}@example.com']",
+			want:      `curl https://u:"${ODD}"@example.com`,
+			variables: []string{"ODD"},
+		},
+		"another value under the service's name": {
+			service:   "command: [client, --token, '${TUNNEL_TOKEN}']\n    environment: {TUNNEL_TOKEN: its-own}",
+			want:      `client --token "${TUNNEL_TOKEN_2}"`,
+			variables: []string{"TUNNEL_TOKEN", "TUNNEL_TOKEN_2"},
+		},
+		"two defaults of one variable": {
+			service:   "command: [serve, '${UNSET_PASSWORD:-" + secret + "1}', '${UNSET_PASSWORD:-" + secret + "2}']",
+			want:      `serve "${UNSET_PASSWORD}" "${UNSET_PASSWORD_2}"`,
+			variables: []string{"UNSET_PASSWORD", "UNSET_PASSWORD_2"},
+		},
+		"several arguments in one variable": {
+			service:   "command: client ${AUTH_ARGS} now",
+			want:      `client "${AUTH_ARGS}" "${AUTH_ARGS_2}" now`,
+			variables: []string{"AUTH_ARGS", "AUTH_ARGS_2"},
+		},
+		"single quotes after an entrypoint": {
+			service:   "entrypoint: printf\n    command: \"'<%s>' '${API_KEY}'\"",
+			want:      `printf '<%s>' "${API_KEY}"`,
+			variables: []string{"API_KEY"},
+		},
+		"an @ in the user of a URL": {
+			service:   "command: [mail, 'smtp://me@example.com:${CF}@mail']",
+			want:      `mail smtp://me@example.com:"${CF}"@mail`,
+			variables: []string{"CF"},
+		},
+		"a URL's user and password in one variable": {
+			service:   "command: [curl, 'https://${LOGIN}@example.com']",
+			want:      `curl https://"${LOGIN}"@example.com`,
+			variables: []string{"LOGIN"},
+		},
+		"a password with a space in a URL": {
+			service:   "command: [curl, 'https://u:${SPACED}@example.com']",
+			want:      `curl https://u:"${SPACED}"@example.com`,
+			variables: []string{"SPACED"},
+		},
+		"part of a flag's value": {
+			service:   "command: [serve, '--auth.token=pre-${LISTEN}${CF}']",
+			want:      `serve --auth.token=pre-"${LISTEN}""${CF}"`,
+			variables: []string{"CF", "LISTEN"},
+		},
+		"a flag in a variable's default": {
+			service:   "command: 'serve ${UNSET:---token=" + secret + "}'",
+			want:      `serve "${UNSET}"`,
+			variables: []string{"UNSET"},
+		},
+		"a flag at the end of the entrypoint": {
+			service:   "entrypoint: [serve, --token]\n    command: ['${CF}']",
+			want:      `serve --token "${CF}"`,
+			variables: []string{"CF"},
+		},
+		"a flag names it, the health check uses it": {
+			service:   "command: [serve, --token, '${CF}']\n    healthcheck: {test: [CMD, serve, ping, '${CF}']}",
+			want:      `serve --token "${CF}"`,
+			variables: []string{"CF"},
+			warning:   "serve ping '${CF}'",
+		},
+		"a variable names it, the command uses it": {
+			service:   "command: [serve, '${CF}']\n    environment: {API_TOKEN: '${CF}'}",
+			want:      `serve "${CF}"`,
+			variables: []string{"API_TOKEN", "CF"},
+		},
+		"a secret in a variable with another name": {
+			service:   "environment: {ARGS: '--requirepass ${API_KEY}'}",
+			variables: []string{"ARGS"},
+		},
+		"escaped quotes": {
+			service:   `entrypoint: 'sh -c "echo \"${API_KEY}\" z"'`,
+			want:      `sh -c 'echo "'"${API_KEY}"'" z'`,
+			variables: []string{"API_KEY"},
+		},
+		"a second command": {
+			service: "command: echo a && echo b",
+			want:    `["echo","a"]`,
+		},
+		"a number that is in a password": {
+			service: "command: [serve, --workers, '${FOUR}', 'redis://u:pass4word@cache']",
+			want:    `["serve","--workers","4","redis://u:pass4word@cache"]`,
+		},
+		"a flag at the end of the entrypoint's text": {
+			service:   "entrypoint: serve --token\n    command: ['${CF}']",
+			want:      `serve --token "${CF}"`,
+			variables: []string{"CF"},
+		},
+		"a quoted flag": {
+			service:   `command: 'serve "--token" "${CF}"'`,
+			want:      `serve --token "${CF}"`,
+			variables: []string{"CF"},
+		},
+		"set for one command": {
+			service:   "command: [sh, -c, 'API_TOKEN=${CF} exec serve']",
+			want:      `sh -c API_TOKEN="${CF}"' exec serve'`,
+			variables: []string{"CF"},
+		},
+		"a header": {
+			service:   "command: [curl, -H, 'Authorization: Bearer ${CF}', example.com]",
+			want:      `curl -H 'Authorization: Bearer '"${CF}" example.com`,
+			variables: []string{"CF"},
+		},
+		"a secret after the command": {
+			service: "command: serve && echo ${API_KEY}",
+			want:    `["serve"]`,
+		},
+		"a flag about a login": {
+			service: "command: [serve, --no-auth, '--port=${LISTEN}', --auth-user, '${FOUR}']",
+			want:    `["serve","--no-auth","--port=8080","--auth-user","4"]`,
+		},
+		"an @ in a URL's query": {
+			service: "command: [curl, 'http://localhost:${LISTEN}/?mail=a@example.com']",
+			want:    `["curl","http://localhost:8080/?mail=a@example.com"]`,
+		},
+		"after && with an entrypoint": {
+			service:   "entrypoint: /entry\n    command: migrate && serve --token ${CF}",
+			want:      "/entry migrate",
+			variables: nil,
+		},
+		"several lines": {
+			service:   "command: |\n      serve\n      --token ${CF}\n      --port ${LISTEN}",
+			want:      `serve --token "${CF}" --port 8080`,
+			variables: []string{"CF"},
+		},
+
+		"a connection string in one variable": {
+			service:   "environment: {DSN: '${CONN}'}",
+			variables: []string{"DSN"},
+		},
+		"an env file's connection string": {
+			service:   "env_file: app.env",
+			variables: []string{"DSN", "DSN_2", "LOGIN_PASS"},
+		},
+
+		"no secret": {
+			service: "command: [serve, --port, '${LISTEN}']",
+			want:    `["serve","--port","8080"]`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := Convert(Input{
+				Compose: []byte("services:\n  app:\n    image: acme/app\n    " + tc.service + "\n"),
+				EnvFiles: map[string]string{".env": "CACHE_PASSWORD=" + secret + "\nTUNNEL_TOKEN=" + secret +
+					"\nCF=" + secret + "\nQPW=" + secret + "\nAPI_KEY=" + secret + "\nLISTEN=8080\nODD=" + secret + "@x\nFOUR=4\nLOGIN=u:" + secret + "\nSPACED='a " + secret + "'\nREPO=https://u:" + secret + "@example.com/app.git\nAUTH_ARGS=--password=" + secret + " 'a;b " + secret + "'\nCONN=Server=db;Password=" + secret + "\n",
+					"app.env": "LOGIN_PASS=" + secret + "\nDSN=\"host=db password=${LOGIN_PASS}\"\nDSN_2=Server=db;Pwd=" + secret + "\n"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out := string(render(t, res)); strings.Contains(out, secret) {
+				t.Errorf("the secret's value is in the output:\n%s", out)
+			}
+			if !slices.ContainsFunc(res.Warnings, func(w Warning) bool { return strings.Contains(w.Message, tc.warning) }) && tc.warning != "" {
+				t.Errorf("no warning %q in %+v", tc.warning, res.Warnings)
+			}
+			app := res.File.Environments[0].Services[0]
+			if app.StartCommand != tc.want {
+				t.Errorf("start command %s, want %s", app.StartCommand, tc.want)
+			}
+			if !slices.Equal(app.Variables, tc.variables) {
+				t.Errorf("secret variables %v, want %v", app.Variables, tc.variables)
+			}
+			for _, s := range res.Secrets {
+				if !strings.Contains(s.Value, secret) && s.Value != "its-own" && s.Value != "8080" {
+					t.Errorf("secret %s has the value %q", s.Key, s.Value)
+				}
+			}
+		})
+	}
+}
+
+// A URL to a template database becomes its reference whatever characters
+// the old password has, and the old one shows up nowhere.
+func TestRewrittenURLsDropTheOldPassword(t *testing.T) {
+	const secret = "hu#nter?2/hunter2"
+	res, err := Convert(Input{
+		Compose: []byte(`services:
+  postgres:
+    image: postgres:17
+    environment: {POSTGRES_PASSWORD: '${DB_PASSWORD}'}
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8
+  web:
+    image: acme/web
+    environment:
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD}@postgres:5432/app
+      EVENTS_URL: clickhouse://clickhouse:9000/default?username=ch&password=${CH_PASSWORD}
+      OTHER_URL: clickhouse://clickhouse:9000/default?password=literal-hunter2
+      WHOLE_URL: ${WHOLE_URL}
+      DEFAULT_URL: ${UNSET:-postgresql://postgres:hunter2@postgres:5432/app}
+      AUTH_URL: http://auth_service:${AUTH_PORT}/v1
+    command: [serve, --db, '${WHOLE_URL}']
+  auth_service: {image: acme/auth}
+`),
+		EnvFiles: map[string]string{".env": "DB_PASSWORD=" + secret + "\nCH_PASSWORD=hunter2hunter2\nAUTH_PORT=3000\nWHOLE_URL=postgresql://postgres:hunter2@postgres:5432/app\n"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := string(render(t, res)); strings.Contains(out, "nter") {
+		t.Errorf("part of an old password is in the output:\n%s", out)
+	}
+	for _, s := range res.File.Environments[0].Services {
+		if s.Name != "web" {
+			continue
+		}
+		for key, want := range map[string]string{
+			"DATABASE_URL": "${{postgres.DATABASE_URL}}", "WHOLE_URL": "${{postgres.DATABASE_URL}}",
+			"DEFAULT_URL": "${{postgres.DATABASE_URL}}",
+		} {
+			if s.Values[key] != want {
+				t.Errorf("%s = %q, want %q", key, s.Values[key], want)
+			}
+		}
+	}
+	for _, s := range res.Secrets {
+		if s.Key == "AUTH_URL" && s.Value != "http://auth-service:3000/v1" {
+			t.Errorf("AUTH_URL = %q", s.Value)
+		}
+		if s.Key == "EVENTS_URL" && !strings.HasSuffix(s.Value, "password=hunter2hunter2") {
+			t.Errorf("EVENTS_URL = %q", s.Value)
+		}
+	}
 }

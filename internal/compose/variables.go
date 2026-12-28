@@ -23,7 +23,37 @@ type variable struct {
 	missing []string
 	// ref is a value rewritten to a pure reference: never a secret.
 	ref bool
+	// secret is a value known to be a secret whatever its name says.
+	secret bool
+	// parts are the secret values of other variables the value is made of.
+	parts []string
 }
+
+// holdsSecret reports whether the value is a secret or still has one in
+// it, after references took the place of what they could.
+func (v *variable) holdsSecret() bool {
+	return v.secret || isSecretValue(v.value) || slices.ContainsFunc(v.parts, func(p string) bool { return strings.Contains(v.value, p) })
+}
+
+// splitURL splits the value as a URL. A secret in it that isn't a URL
+// itself never ends its part, whatever characters it has.
+func (v *variable) splitURL() (urlParts, bool) {
+	text := v.value
+	for _, p := range v.parts {
+		if !strings.Contains(p, "://") {
+			text = strings.ReplaceAll(text, p, urlEndRe.ReplaceAllString(p, "_"))
+		}
+	}
+	u, ok := splitURL(text)
+	u.rest = v.value[len(v.value)-len(u.rest):]
+	return u, ok
+}
+
+var (
+	urlEndRe = regexp.MustCompile(`[/?#@]`)
+	// queryRe matches a URL's query and fragment in a message.
+	queryRe = regexp.MustCompile(`[?#]\S*`)
+)
 
 // unresolved reports whether the variable needs a value from the user.
 func (v *variable) unresolved() bool { return !v.ref && (v.bare || len(v.missing) > 0) }
@@ -62,7 +92,7 @@ func (c *converter) environment(s *svc) {
 			if l.bare {
 				s.vars[l.key] = c.fromShell(l.key)
 			} else {
-				s.vars[l.key] = &variable{value: l.value, raw: l.raw, missing: l.missing}
+				s.vars[l.key] = &variable{value: l.value, raw: l.raw, missing: l.missing, parts: c.secretParts(l.raw), secret: c.dotenv[l.key] == l.value && c.isSecret(l.key, l.value)}
 			}
 		}
 	}
@@ -73,7 +103,7 @@ func (c *converter) environment(s *svc) {
 			}
 			continue
 		}
-		v := &variable{raw: e.value.text}
+		v := &variable{raw: e.value.text, parts: c.secretParts(e.value.text)}
 		v.value, v.missing = interpolate(e.value.text, c.lookup)
 		s.vars[e.key] = v
 	}
@@ -119,7 +149,7 @@ func requiredNote(raw string) string {
 // else it has no value.
 func (c *converter) fromShell(key string) *variable {
 	if v, ok := c.dotenv[key]; ok {
-		return &variable{value: v, raw: v}
+		return &variable{value: v, raw: v, secret: c.isSecret(key, v)}
 	}
 	return &variable{bare: true}
 }
@@ -303,8 +333,12 @@ func (c *converter) rewrite(key string, v *variable) (string, string) {
 	if v.value == "" && v.raw == "" {
 		return "", ""
 	}
-	if u, ok := splitURL(v.value); ok {
-		return c.rewriteURL(v.value, u)
+	if u, ok := v.splitURL(); ok {
+		out, note := c.rewriteURL(v.value, u)
+		if left := (&variable{value: out, secret: v.secret, parts: v.parts}); left.holdsSecret() {
+			note = queryRe.ReplaceAllString(note, "?...")
+		}
+		return out, note
 	}
 	mentions := func(words ...string) bool {
 		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(upper, w) })

@@ -17,6 +17,16 @@ type lookupFunc func(name string) (string, bool)
 // unset (or empty for the colon forms), with no default to fall back on;
 // it expands to "". Anything that isn't a valid form stays as written.
 func interpolate(s string, lookup lookupFunc) (out string, missing []string) {
+	return interpolateHiding(s, lookup, nil)
+}
+
+// hideFunc replaces the value a variable expands to; ok is false to keep
+// the value. A nil one keeps every value.
+type hideFunc func(name, value string) (replacement string, ok bool)
+
+// interpolateHiding is interpolate with the values hide picks replaced,
+// a variable's default included.
+func interpolateHiding(s string, lookup lookupFunc, hide hideFunc) (out string, missing []string) {
 	if !strings.Contains(s, "$") {
 		return s, nil
 	}
@@ -38,7 +48,7 @@ func interpolate(s string, lookup lookupFunc) (out string, missing []string) {
 				b.WriteString(s[i:])
 				return b.String(), missing
 			}
-			v, miss, ok := expand(s[i+2:end], lookup)
+			v, miss, ok := expand(s[i+2:end], lookup, hide)
 			if !ok {
 				b.WriteString(s[i : end+1])
 			} else {
@@ -53,7 +63,7 @@ func interpolate(s string, lookup lookupFunc) (out string, missing []string) {
 			}
 			name := s[i+1 : j]
 			if v, ok := lookup(name); ok {
-				b.WriteString(v)
+				b.WriteString(hidden(name, v, hide))
 			} else {
 				missing = append(missing, name)
 			}
@@ -87,7 +97,7 @@ func closingBrace(s string, from int) int {
 
 // expand evaluates the body of a ${...} form. ok is false when the body
 // isn't a valid form.
-func expand(body string, lookup lookupFunc) (string, []string, bool) {
+func expand(body string, lookup lookupFunc, hide hideFunc) (string, []string, bool) {
 	n := 0
 	for n < len(body) && isNameChar(body[n]) {
 		n++
@@ -101,7 +111,7 @@ func expand(body string, lookup lookupFunc) (string, []string, bool) {
 		if !set {
 			return "", []string{name}, true
 		}
-		return v, nil, true
+		return hidden(name, v, hide), nil, true
 	}
 	colon := strings.HasPrefix(rest, ":")
 	if colon {
@@ -115,23 +125,39 @@ func expand(body string, lookup lookupFunc) (string, []string, bool) {
 	switch op {
 	case '-':
 		if present {
-			return v, nil, true
+			return hidden(name, v, hide), nil, true
 		}
-		w, miss := interpolate(word, lookup)
+		if hide != nil {
+			plain, miss := interpolate(word, lookup)
+			if w, ok := hide(name, plain); ok {
+				return w, miss, true
+			}
+		}
+		w, miss := interpolateHiding(word, lookup, hide)
 		return w, miss, true
 	case '?':
 		if present {
-			return v, nil, true
+			return hidden(name, v, hide), nil, true
 		}
 		return "", []string{name}, true
 	case '+':
 		if !present {
 			return "", nil, true
 		}
-		w, miss := interpolate(word, lookup)
+		w, miss := interpolateHiding(word, lookup, hide)
 		return w, miss, true
 	}
 	return "", nil, false
+}
+
+// hidden returns what hide replaces a variable's value with, or the value.
+func hidden(name, value string, hide hideFunc) string {
+	if hide != nil {
+		if w, ok := hide(name, value); ok {
+			return w
+		}
+	}
+	return value
 }
 
 // isNameStart reports whether c can start a variable name.
@@ -409,9 +435,14 @@ func shellJoin(words []string) string {
 
 // shellWords splits the first simple command of a shell line into words:
 // quotes and backslashes are resolved, and it stops at the first ;, |, &
-// or newline outside quotes. Good enough to recognise a health check, not
-// a shell.
-func shellWords(line string) []string {
+// or newline outside quotes.
+func shellWords(line string) []string { return splitWords(line, ";|&\n") }
+
+// composeWords splits a command or entrypoint into words as Compose does:
+// like shellWords, but a newline is a space.
+func composeWords(text string) []string { return splitWords(text, ";|&") }
+
+func splitWords(line, stops string) []string {
 	var words []string
 	var cur strings.Builder
 	inWord := false
@@ -425,22 +456,27 @@ func shellWords(line string) []string {
 	for i := 0; i < len(line); i++ {
 		c := line[i]
 		switch {
-		case c == '\'' || c == '"':
-			end := strings.IndexByte(line[i+1:], c)
-			if end < 0 {
-				end = len(line) - i - 1
-			}
-			cur.WriteString(line[i+1 : i+1+end])
+		case c == '\'':
+			text, _, _ := strings.Cut(line[i+1:], "'")
+			cur.WriteString(text)
 			inWord = true
-			i += end + 1
+			i += len(text) + 1
+		case c == '"':
+			for i++; i < len(line) && line[i] != '"'; i++ {
+				if line[i] == '\\' && i+1 < len(line) && strings.IndexByte("\"\\$`", line[i+1]) >= 0 {
+					i++
+				}
+				cur.WriteByte(line[i])
+			}
+			inWord = true
 		case c == '\\' && i+1 < len(line):
 			cur.WriteByte(line[i+1])
 			inWord = true
 			i++
-		case c == ';' || c == '|' || c == '&' || c == '\n':
+		case strings.IndexByte(stops, c) >= 0:
 			flush()
 			return words
-		case c == ' ' || c == '\t':
+		case c == ' ' || c == '\t' || c == '\n':
 			flush()
 		default:
 			cur.WriteByte(c)

@@ -87,6 +87,7 @@ func Convert(in Input) (Result, error) {
 	}
 	c := newConverter(in)
 	c.topLevel(&f)
+	c.findSecrets(f.Services)
 	c.services = c.newServices(f.Services)
 	for _, s := range c.services {
 		c.convertService(s)
@@ -107,6 +108,8 @@ type converter struct {
 	warnings []Warning
 
 	missing []string
+
+	given map[string]bool
 }
 
 type svc struct {
@@ -128,7 +131,7 @@ type svc struct {
 }
 
 func newConverter(in Input) *converter {
-	c := &converter{in: in, dotenv: map[string]string{}, files: map[string]string{}}
+	c := &converter{in: in, dotenv: map[string]string{}, files: map[string]string{}, given: map[string]bool{}}
 	for p, content := range in.EnvFiles {
 		c.files[path.Clean(p)] = content
 	}
@@ -161,10 +164,14 @@ func (c *converter) warn(s *svc, key, format string, args ...any) {
 
 func (c *converter) str(s *svc, key string, v scalar) string {
 	out, missing := interpolate(v.text, c.lookup)
-	for _, name := range missing {
-		c.warn(s, key, "%s uses ${%s}, which isn't set in .env, so it is empty here.%s Add it to the .env file next to the Compose file and import again.", key, name, requiredNote(v.text))
-	}
+	c.warnMissing(s, key, v.text, missing)
 	return out
+}
+
+func (c *converter) warnMissing(s *svc, key, text string, missing []string) {
+	for _, name := range missing {
+		c.warn(s, key, "%s uses ${%s}, which isn't set in .env, so it is empty here.%s Add it to the .env file next to the Compose file and import again.", key, name, requiredNote(text))
+	}
 }
 
 func (c *converter) topLevel(f *file) {
@@ -307,7 +314,7 @@ func (c *converter) result() Result {
 	for _, s := range c.services {
 		for _, key := range slices.Sorted(maps.Keys(s.vars)) {
 			v := s.vars[key]
-			secret := !v.ref && (isSecretKey(key) || isSecretValue(v.value) || v.unresolved())
+			secret := !v.ref && (isSecretKey(key) || v.holdsSecret() || v.unresolved())
 			if !secret {
 				if s.out.Values == nil {
 					s.out.Values = map[string]string{}

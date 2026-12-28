@@ -194,6 +194,11 @@ func (c *converter) build(s *svc) {
 	if b.Context.set {
 		ctx = c.str(s, "build.context", b.Context)
 	}
+	remote := strings.Contains(ctx, "://") || strings.HasPrefix(ctx, "git@")
+	if remote {
+		safe, _ := c.hideSecrets([]string{b.Context.text})
+		ctx = showHidden(safe[0])
+	}
 	dockerfile := "Dockerfile"
 	if b.Dockerfile.set {
 		dockerfile = c.str(s, "build.dockerfile", b.Dockerfile)
@@ -205,7 +210,7 @@ func (c *converter) build(s *svc) {
 			s.out.DockerfilePath = clean
 		}
 	}
-	if strings.Contains(ctx, "://") || strings.HasPrefix(ctx, "git@") {
+	if remote {
 		c.warn(s, "build.context", "The build context %s is a git repository. Connect the service to it with `dock git connect`, or deploy a checkout with `dock deploy`.", ctx)
 	}
 	s.build = &Build{Service: s.name, Context: ctx, Dockerfile: dockerfile}
@@ -228,7 +233,7 @@ func (c *converter) templateSettings(s *svc) {
 	}
 	words := s.def.Command.list
 	if !s.def.Command.isList {
-		words = shellWords(s.def.Command.text)
+		words = composeWords(s.def.Command.text)
 	}
 	for i, w := range words {
 		w, _ = interpolate(w, c.lookup)
@@ -533,23 +538,30 @@ func (c *converter) healthcheck(s *svc) {
 			words = words[1:]
 		}
 	}
-	shell, _ = interpolate(shell, c.lookup)
-	for i, w := range words {
-		words[i], _ = interpolate(w, c.lookup)
+	parse := func(shell string, words []string) (string, []string) {
+		if shell != "" {
+			words = shellWords(shell)
+		}
+		if len(words) == 3 && slices.Contains([]string{"sh", "/bin/sh", "bash", "/bin/bash"}, words[0]) && words[1] == "-c" {
+			shell = words[2]
+			words = shellWords(shell)
+		}
+		return shell, words
 	}
-	if shell != "" {
-		words = shellWords(shell)
+	texts := append([]string{shell}, words...)
+	safe, _ := c.hideSecrets(texts)
+	for i, t := range texts {
+		texts[i], _ = interpolate(t, c.lookup)
+		safe[i] = showHidden(safe[i])
 	}
-	if len(words) == 3 && slices.Contains([]string{"sh", "/bin/sh", "bash", "/bin/bash"}, words[0]) && words[1] == "-c" {
-		shell = words[2]
-		words = shellWords(shell)
-	}
-	desc := shell
+	_, words = parse(texts[0], texts[1:])
+	safeShell, safeWords := parse(safe[0], safe[1:])
+	desc := safeShell
 	if desc == "" {
-		desc = shellJoin(words)
+		desc = shellJoin(safeWords)
 	}
 	checkPath, port, ok := httpCheck(words)
-	if !ok {
+	if safePath, _, _ := httpCheck(safeWords); !ok || safePath != checkPath {
 		c.warn(s, "healthcheck", "The health check (%s) isn't used: Dock checks an HTTP path on the service's port. Set one with `dock service update --health-check-path` if the service has one.", desc)
 		return
 	}
@@ -652,10 +664,16 @@ func httpCheck(words []string) (checkPath string, port int, ok bool) {
 // is what a command alone becomes, so images whose entrypoint takes its
 // mode as arguments keep working. Dock keeps the image's entrypoint, so
 // with an entrypoint the two become one shell line, run with `sh -c`
-// after the image's own entrypoint.
+// after the image's own entrypoint. So does a command that uses a secret:
+// only a shell reads it from the service's variables.
 func (c *converter) command(s *svc) {
 	if !s.def.Entrypoint.set {
-		if words := c.commandWords(s, "command", s.def.Command); len(words) > 0 {
+		words, secret := c.commandWords(s, "command", s.def.Command)
+		switch {
+		case len(words) == 0:
+		case secret:
+			s.out.StartCommand = c.secretLine(s, "command", words)
+		default:
 			var b strings.Builder
 			enc := json.NewEncoder(&b)
 			enc.SetEscapeHTML(false)
@@ -670,34 +688,29 @@ func (c *converter) command(s *svc) {
 	c.warn(s, "entrypoint", "Dock keeps the image's own entrypoint and runs the start command after it, so this entrypoint runs inside it instead of replacing it. Check that the image's entrypoint runs its arguments as a command.")
 }
 
-func (c *converter) commandWords(s *svc, key string, cmd command) []string {
+func (c *converter) commandWords(s *svc, key string, cmd command) (words []string, secret bool) {
 	if !cmd.set {
-		return nil
+		return nil, false
 	}
-	list := cmd.list
+	texts := cmd.texts()
+	words, missing := c.hideSecrets(texts)
+	c.warnMissing(s, key, strings.Join(texts, " "), missing)
 	if !cmd.isList {
-		list = shellWords(c.str(s, key, scalar{text: cmd.text, set: true}))
-		return list
+		words = composeWords(words[0])
 	}
-	words := make([]string, len(list))
-	for i, w := range list {
-		words[i] = c.str(s, key, scalar{text: w, set: true})
-	}
-	return words
+	return words, holdHidden(words)
 }
 
 func (c *converter) commandLine(s *svc, key string, cmd command) string {
 	if !cmd.set {
 		return ""
 	}
-	if !cmd.isList {
-		return c.str(s, key, scalar{text: cmd.text, set: true})
+	words, _ := c.commandWords(s, key, cmd)
+	if all, _ := c.hideSecrets(cmd.texts()); cmd.isList || holdHidden(all) {
+		return c.secretLine(s, key, words)
 	}
-	words := make([]string, len(cmd.list))
-	for i, w := range cmd.list {
-		words[i] = c.str(s, key, scalar{text: w, set: true})
-	}
-	return shellJoin(words)
+	line, _ := interpolate(cmd.text, c.lookup)
+	return line
 }
 
 func (c *converter) resources(s *svc) {
