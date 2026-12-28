@@ -319,6 +319,13 @@ LEFT JOIN status_sources AS src ON src.component_id = ic.component_id
 WHERE i.kind = 'maintenance' AND i.resolved_at IS NULL
 ORDER BY i.starts_at, i.id;
 
+-- name: ListMaintainedComponents :many
+-- The components of a page that a maintenance window not finished yet
+-- covers.
+SELECT DISTINCT ic.component_id
+FROM status_incidents AS i JOIN status_incident_components AS ic ON ic.incident_id = i.id
+WHERE i.page_id = +? AND i.kind = 'maintenance' AND i.resolved_at IS NULL;
+
 -- name: SetStatusPageHostname :one
 -- A page's custom hostname (NULL: none), with its verification token
 -- and when it was verified (NULL until it is).

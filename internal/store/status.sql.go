@@ -771,6 +771,37 @@ func (q *Queries) ListIncidentUpdates(ctx context.Context, incidentID int64) ([]
 	return items, nil
 }
 
+const listMaintainedComponents = `-- name: ListMaintainedComponents :many
+SELECT DISTINCT ic.component_id
+FROM status_incidents AS i JOIN status_incident_components AS ic ON ic.incident_id = i.id
+WHERE i.page_id = +? AND i.kind = 'maintenance' AND i.resolved_at IS NULL
+`
+
+// The components of a page that a maintenance window not finished yet
+// covers.
+func (q *Queries) ListMaintainedComponents(ctx context.Context, pageID int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listMaintainedComponents, pageID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var component_id int64
+		if err := rows.Scan(&component_id); err != nil {
+			return nil, err
+		}
+		items = append(items, component_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMaintenanceWindows = `-- name: ListMaintenanceWindows :many
 SELECT i.id, i.page_id, i.state, i.starts_at, i.ends_at,
   src.service_id, src.check_id

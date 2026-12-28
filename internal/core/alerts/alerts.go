@@ -175,15 +175,15 @@ func (s *Service) Forget(gone func(store.Alert) bool) {
 	}
 }
 
-// Unmute takes the open alerts whose maintenance window no longer runs
-// off it (running says which do) and returns them, for the caller to
-// write and send.
-func (s *Service) Unmute(running func(window int64) bool) []store.Alert {
+// Unmute frees the muted alerts that no maintenance window holds any more
+// (held says which are) and returns them, for the caller to write and
+// send.
+func (s *Service) Unmute(held func(store.Alert) bool) []store.Alert {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []store.Alert
 	for key, a := range s.open {
-		if a.MutedBy != nil && !running(*a.MutedBy) {
+		if a.MutedBy != nil && !held(a) {
 			a.MutedBy = nil
 			s.open[key] = a
 			out = append(out, a)

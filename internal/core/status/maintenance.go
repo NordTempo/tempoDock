@@ -132,17 +132,13 @@ func (m *Maintenance) Due(now time.Time) (start, end []int64, due bool) {
 	return start, end, true
 }
 
-// Running says whether a window is in progress.
-func (m *Maintenance) Running() func(window int64) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	running := map[int64]bool{}
-	for _, w := range m.windows {
-		if w.state == apitypes.MaintenanceInProgress {
-			running[w.id] = true
-		}
+// Holds says whether a window in progress mutes an open alert.
+func (m *Maintenance) Holds(a store.Alert) bool {
+	s := alerts.Signal{Key: a.Key, Kind: apitypes.AlertKind(a.Kind)}
+	if a.ServiceID != nil {
+		s.ServiceID = *a.ServiceID
 	}
-	return func(window int64) bool { return running[window] }
+	return m.MutedBy(s) != 0
 }
 
 // Idle says whether no window is scheduled or in progress.

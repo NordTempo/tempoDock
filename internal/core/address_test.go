@@ -86,6 +86,27 @@ func TestAddress(t *testing.T) {
 	}
 }
 
+// Dock's address can't be one Dock serves already, and an install where it
+// is keeps the server's other routes.
+func TestAddressOnAStatusPage(t *testing.T) {
+	t.Parallel()
+	h, _, _ := incidentPage(t)
+	host := h.pageAddress("acme")
+	if _, err := h.c.SetAddress(h.ctx, System, apitypes.SetAddressRequest{Hostname: host}); CodeOf(err) != apitypes.CodeHostnameTaken {
+		t.Fatalf("Dock's address on a status page: %v", err)
+	}
+	h.c.address.Store(&host)
+	routes := 0
+	for _, r := range h.c.withControlRoutes(h.c.localID, nil) {
+		if slices.Contains(r.Hostnames, host) {
+			routes++
+		}
+	}
+	if routes != 1 {
+		t.Errorf("%s has %d routes, want 1", host, routes)
+	}
+}
+
 func TestAddressStatus(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

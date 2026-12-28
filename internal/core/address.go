@@ -84,8 +84,10 @@ func (c *Core) SetAddress(ctx context.Context, a Actor, req apitypes.SetAddressR
 	if err != nil {
 		return apitypes.Address{}, err
 	}
-	if host == c.cfg.Hooks.PublicHost {
-		return apitypes.Address{}, errf(apitypes.CodeHostnameTaken, "%s is this server's webhook hostname ([hooks] public_host); use another hostname", host)
+	if host != c.publicHost() {
+		if err := c.checkOwnHost(host); err != nil {
+			return apitypes.Address{}, err
+		}
 	}
 	d, err := c.store.GetDomainByHostname(ctx, host)
 	switch {
@@ -216,16 +218,16 @@ func (c *Core) withControlRoutes(serverID int64, routes []node.Route) []node.Rou
 	if serverID != c.localID {
 		return routes
 	}
+	var own []node.Route
 	taken := func(host string) bool {
-		for _, r := range routes {
+		for _, r := range slices.Concat(routes, own) {
 			if slices.Contains(r.Hostnames, host) {
-				c.log.Warn("a control plane hostname is also a domain; it is not routed", "host", host)
+				c.log.Warn("a control plane hostname already has a route; it gets no second one", "host", host)
 				return true
 			}
 		}
 		return false
 	}
-	var own []node.Route
 	if host := c.publicHost(); host != "" && !taken(host) {
 		own = append(own, node.Route{Hostnames: []string{host}, Upstream: c.cfg.PublicListen, ClientIPHeader: ClientIPHeader})
 	}
