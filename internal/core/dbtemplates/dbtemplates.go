@@ -163,6 +163,10 @@ const MongoCmd = `exec bash -c 'mongod() { command mongod "$@"; ` +
 	`if [ "${!#}" = --shutdown ]; then while ps "$(<"$pidfile")" >/dev/null; do sleep 0.1; done; fi; }; ` +
 	`export -f mongod; exec docker-entrypoint.sh mongod --wiredTigerCacheSizeGB 0.25'`
 
+// OldMongoCmd is the start command of a MongoDB service made before
+// MongoCmd. A project file that names no command keeps it.
+const OldMongoCmd = "exec docker-entrypoint.sh mongod --wiredTigerCacheSizeGB 0.25"
+
 // mongoTemplate is the MongoDB template (ADR 0110) running image, the
 // official one: its entrypoint creates the root user from the
 // MONGO_INITDB_ROOT_* variables on a new volume and then turns

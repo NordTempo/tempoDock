@@ -782,6 +782,9 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 			// image of it (ADR 0074) is where the file wants it.
 			want.Image = cur.Image
 		}
+		if tmpl != nil && fs.StartCommand == "" && cur.StartCommand == dbtemplates.OldMongoCmd {
+			want.StartCommand = cur.StartCommand
+		}
 		diff := settingChanges(name, cur, want)
 		for _, ch := range diff {
 			line(&ep.changes, svc(apitypes.PlanChange{Kind: apitypes.PlanSetting, Action: apitypes.ChangeUpdate, Name: ch.Field, Old: ch.Old, New: ch.New}))
