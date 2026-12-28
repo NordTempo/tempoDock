@@ -34,7 +34,7 @@ export function ProjectCards({ projects }: { projects: HomeProject[] }) {
         >
           <Name project={p} />
           <CardMap project={p} />
-          <div className="mt-[12px] flex justify-between gap-[14px] text-ctl text-mut">
+          <div className="mt-auto flex justify-between gap-[14px] pt-[12px] text-ctl text-mut">
             <span className="truncate">{p.address?.hostname}</span>
             <When project={p} />
           </div>
