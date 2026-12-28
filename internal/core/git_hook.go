@@ -346,20 +346,41 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 		c.gitEventIn(ss, conn.ID, msg)
 		return msg, nil
 	}
+	// The delivery was checked against conn: it isn't for another source the
+	// service got since.
+	cur, err := c.store.GetGitConnectionByService(ctx, conn.ServiceID)
+	if store.IsNotFound(err) || err == nil && (cur.ID != conn.ID || cur.HookID != conn.HookID || cur.InstallationID != conn.InstallationID) {
+		return fmt.Sprintf("push %s: ignored, the service was disconnected", repohost.ShortSHA(p.After)), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	conn = cur
 	commit, ignored := pushDecision(conn, p)
 	if ignored != "" {
 		c.gitEventIn(ss, conn.ID, ignored)
 		return ignored, nil
 	}
 	c.gitPushed(ctx, conn, now())
-	if r, err := c.store.GetInFlightRelease(ctx, conn.ServiceID); err == nil && r.CommitSha == commit.SHA {
-		msg := fmt.Sprintf("push %s: ignored, release %d is deploying it", repohost.ShortSHA(commit.SHA), r.Number)
+	// A push of the commit that is live or deploying changes nothing, unless
+	// one of another commit is on its way.
+	switch conn.PendingSha {
+	case "":
+		r, err := c.store.GetInFlightRelease(ctx, conn.ServiceID)
+		is := "release %d is deploying it"
+		if store.IsNotFound(err) {
+			r, err = c.store.GetActiveRelease(ctx, conn.ServiceID)
+			is = "already live in release %d"
+		}
+		if err == nil && r.CommitSha == commit.SHA {
+			msg := fmt.Sprintf("push %s: ignored, "+is, repohost.ShortSHA(commit.SHA), r.Number)
+			c.gitEventIn(ss, conn.ID, msg)
+			return msg, nil
+		}
+	case commit.SHA:
+		msg := fmt.Sprintf("push %s: already queued", repohost.ShortSHA(commit.SHA))
 		c.gitEventIn(ss, conn.ID, msg)
-		return msg, nil
-	}
-	if r, err := c.store.GetActiveRelease(ctx, conn.ServiceID); err == nil && r.CommitSha == commit.SHA {
-		msg := fmt.Sprintf("push %s: ignored, already live in release %d", repohost.ShortSHA(commit.SHA), r.Number)
-		c.gitEventIn(ss, conn.ID, msg)
+		c.kickGit(conn.ServiceID, true)
 		return msg, nil
 	}
 	if why := skipReason(p.Commits, watchOf(conn)); why != "" {
@@ -372,7 +393,7 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 		return "", err
 	}
 	msg := fmt.Sprintf("push %s: queued", repohost.ShortSHA(commit.SHA))
-	if conn.PendingSha != "" && conn.PendingSha != commit.SHA {
+	if conn.PendingSha != "" {
 		msg += fmt.Sprintf(", replacing %s", repohost.ShortSHA(conn.PendingSha))
 	}
 	c.gitEventIn(ss, conn.ID, msg)
