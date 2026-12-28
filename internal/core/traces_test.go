@@ -211,6 +211,7 @@ func TestSpansReachTheTraceStore(t *testing.T) {
 		return ts != nil && len(ts.Spans()) == 3
 	})
 
+	waitTraceStore(t, h.c, h.c.localName())
 	if _, err := h.c.DisableTraces(h.ctx, testSystem); err != nil {
 		t.Fatal(err)
 	}
@@ -344,6 +345,7 @@ func TestRoutesTraceAtTheEdge(t *testing.T) {
 	if h.routeOf("shop.example.com").Trace == "" {
 		t.Fatal("back to Dock, the route isn't traced")
 	}
+	waitTraceStore(t, h.c, h.c.localName())
 	if _, err := h.c.DisableTraces(h.ctx, testSystem); err != nil {
 		t.Fatal(err)
 	}
