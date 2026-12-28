@@ -1242,7 +1242,7 @@ func (c *Core) checkMove(ctx context.Context, envs []envScope, from, to store.Se
 		return 0, nil
 	}
 	out, err := c.runToolJob(ctx, from.ID, src, node.JobSpec{
-		Name:   fmt.Sprintf("dock_p%d_e%d_move_size_%d", envs[0].project.ID, envs[0].env.ID, now().UnixNano()),
+		Name:   node.JobName(fmt.Sprintf("dock_p%d_e%d_move_size", envs[0].project.ID, envs[0].env.ID)),
 		Labels: node.Labels{ControlPlane: c.install}, Script: moveSizeScript, Mounts: vols,
 	})
 	if err != nil {

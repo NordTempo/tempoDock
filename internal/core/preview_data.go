@@ -295,7 +295,7 @@ func (pc *previewCopy) run(ctx context.Context, refresh bool) error {
 	dump, _ := dbcopy.DumpScript(engine)
 
 	out, err := c.runCopyJob(ctx, pc.from, node.JobSpec{
-		Name:  pc.to.public().DockerName(fmt.Sprintf("copy_dump_%d", now().UnixNano())),
+		Name:  pc.to.public().DockerName(node.JobName("copy_dump")),
 		Image: dbtemplates.JobImage(pc.from.svc), Env: dbcopy.DumpEnv(engine, src), Script: dump, Network: pc.from.public().Network(),
 		Mounts: []node.Mount{{Volume: scratch, Path: dbcopy.Path}},
 	})
@@ -308,7 +308,7 @@ func (pc *previewCopy) run(ctx context.Context, refresh bool) error {
 	pc.step(ctx, fmt.Sprintf("loading %s into the preview", megabytes(pc.stats.Bytes)))
 	load, _ := dbcopy.LoadScript(engine)
 	spec := node.JobSpec{
-		Name:  pc.to.public().DockerName(fmt.Sprintf("copy_load_%d", now().UnixNano())),
+		Name:  pc.to.public().DockerName(node.JobName("copy_load")),
 		Image: dbtemplates.JobImage(pc.to.svc), Script: load,
 		Mounts: []node.Mount{{Volume: scratch, Path: dbcopy.Path}},
 	}
@@ -647,7 +647,7 @@ func (c *Core) wipeVolumes(ctx context.Context, ss svcScope) error {
 		return nil
 	}
 	_, err = c.runToolJob(ctx, ss.env.ServerID, rt, node.JobSpec{
-		Name:   ss.public().DockerName(fmt.Sprintf("wipe_%d", now().UnixNano())),
+		Name:   ss.public().DockerName(node.JobName("wipe")),
 		Labels: c.labels(ss, 0), Script: "set -eu\nfind /volumes -mindepth 2 -delete\n", Mounts: mounts,
 	})
 	if err != nil {

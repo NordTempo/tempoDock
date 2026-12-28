@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
@@ -77,4 +78,31 @@ func TestBackupsAtOnceCreateOneRepository(t *testing.T) {
 	if _, err := r.Backup(t.Context(), 1, rt, restic.Repo{}, node.JobSpec{Name: "later", Script: "back up"}); err != nil || creates.Load() != before {
 		t.Errorf("a later backup: %v, %d more jobs creating the repository", err, creates.Load()-before)
 	}
+}
+
+// Jobs that start at the same nanosecond, which a synctest bubble makes
+// certain, still get names of their own: Docker refuses a second container
+// with a name.
+func TestJobsAtOnceHaveTheirOwnNames(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rt := fake.New()
+		r := New(Deps{Host: quietHost{}, Install: "test", ResticImage: "restic"})
+		var names sync.Map
+		rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
+			if _, taken := names.LoadOrStore(spec.Name, true); taken {
+				t.Errorf("container name %q is already in use", spec.Name)
+			}
+			return node.JobResult{}, nil
+		})
+		var done sync.WaitGroup
+		for i := range 4 {
+			done.Go(func() {
+				name := "backup" + strconv.Itoa(i)
+				if _, err := r.Backup(t.Context(), 1, rt, restic.Repo{URL: name}, node.JobSpec{Name: name, Script: "back up"}); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		done.Wait()
+	})
 }

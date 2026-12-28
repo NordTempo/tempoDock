@@ -388,7 +388,7 @@ func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbtemplates.Template
 	var out tail
 	env := d.Env(target)
 	res, err := rt.RunJob(jctx, node.JobSpec{
-		Name:  ss.public().DockerName(fmt.Sprintf("import_%d", now().UnixNano())),
+		Name:  ss.public().DockerName(node.JobName("import")),
 		Image: t.Image, Labels: c.labels(ss, 0), Env: env, Script: d.Script(), Network: network, Mounts: mounts,
 		Resources: node.Resources{MemoryBytes: jobrun.MemoryMB << 20, NanoCPUs: 1e9},
 		Stream:    &node.JobStream{Stdin: pr, Stdout: &out, Stderr: &out},

@@ -481,7 +481,7 @@ func (c *Core) dropMovedSnapshots(ctx context.Context, es envScope, m store.Envi
 		return nil
 	}
 	_, err = c.runSnapshotJob(ctx, m.FromServerID, src, node.JobSpec{
-		Name:   fmt.Sprintf("dock_snapshot_delete_%d", now().UnixNano()),
+		Name:   node.JobName("dock_snapshot_delete"),
 		Labels: node.Labels{ControlPlane: c.install}, Script: snapshotDeleteScript,
 		Env: map[string]string{"SNAPSHOTS": snapshotIDs(there)},
 	})
@@ -492,7 +492,7 @@ func (c *Core) dropMovedSnapshots(ctx context.Context, es envScope, m store.Envi
 // without. It fails unless the server answers for every one of them.
 func (c *Core) snapshotFiles(ctx context.Context, serverID int64, rt node.Runtime, snaps []store.VolumeSnapshot) (there, gone []store.VolumeSnapshot, err error) {
 	out, err := c.runSnapshotJob(ctx, serverID, rt, node.JobSpec{
-		Name:   fmt.Sprintf("dock_snapshot_look_%d", now().UnixNano()),
+		Name:   node.JobName("dock_snapshot_look"),
 		Labels: node.Labels{ControlPlane: c.install}, Script: snapshotLookScript,
 		Env: map[string]string{"SNAPSHOTS": snapshotIDs(snaps)},
 	})
@@ -777,7 +777,7 @@ func (c *Core) copySnapshot(ctx context.Context, ss svcScope, snap store.VolumeS
 		return err
 	}
 	_, err = c.runSnapshotJob(ctx, ss.env.ServerID, rt, node.JobSpec{
-		Name:   ss.public().DockerName(fmt.Sprintf("restore_snapshot%d_%d", snap.ID, now().UnixNano())),
+		Name:   ss.public().DockerName(node.JobName(fmt.Sprintf("restore_snapshot%d", snap.ID))),
 		Labels: c.labels(ss, 0), Script: snapshotRestoreScript, Mounts: mounts,
 		Env: map[string]string{"SNAPSHOT": strconv.FormatInt(snap.ID, 10), "VOLUMES": strings.Join(mountNames(mounts), " ")},
 	})
@@ -982,7 +982,7 @@ func (c *Core) deleteSnapshots(ctx context.Context, serverID int64, snaps []stor
 		ids[i] = strconv.FormatInt(s.ID, 10)
 	}
 	_, err = c.runSnapshotJob(ctx, serverID, rt, node.JobSpec{
-		Name:   fmt.Sprintf("dock_snapshot_delete_%d", now().UnixNano()),
+		Name:   node.JobName("dock_snapshot_delete"),
 		Labels: node.Labels{ControlPlane: c.install}, Script: snapshotDeleteScript,
 		Env: map[string]string{"SNAPSHOTS": strings.Join(ids, " ")},
 	})

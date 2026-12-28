@@ -120,7 +120,7 @@ func (c *Core) newestSnapshots(ctx context.Context, set store.BackupSetting) (ma
 		return nil, err
 	}
 	spec := node.JobSpec{
-		Name: fmt.Sprintf("dock_recovery_list_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
+		Name: node.JobName("dock_recovery_list"), Image: c.cfg.Backup.ResticImage,
 		Labels: node.Labels{ControlPlane: c.install}, Env: repo.Env(), Script: restic.NewestScript,
 	}
 	out, err := c.jobrun.Restic(ctx, c.localID, c.rt, repo, spec)

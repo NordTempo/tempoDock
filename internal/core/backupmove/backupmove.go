@@ -329,7 +329,7 @@ func (s *Service) empty(ctx context.Context, src Source) error {
 
 func (s *Service) job(name, script string, env map[string]string) node.JobSpec {
 	return node.JobSpec{
-		Name: fmt.Sprintf("%s_%d", name, now().UnixNano()), Image: s.d.ResticImage,
+		Name: node.JobName(name), Image: s.d.ResticImage,
 		Labels: node.Labels{ControlPlane: s.d.Install}, Script: script, Env: env,
 	}
 }

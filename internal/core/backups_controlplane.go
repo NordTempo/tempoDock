@@ -130,7 +130,7 @@ func (c *Core) controlPlaneJob(ctx context.Context, row store.ControlPlaneBackup
 		written <- err
 	}()
 	spec := node.JobSpec{
-		Name: fmt.Sprintf("dock_control_plane_backup_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
+		Name: node.JobName("dock_control_plane_backup"), Image: c.cfg.Backup.ResticImage,
 		Labels: node.Labels{ControlPlane: c.install},
 		Env:    restic.ControlPlaneEnv(repo, restic.Retention{Daily: int(set.KeepDaily), Weekly: int(set.KeepWeekly), Monthly: int(set.KeepMonthly)}),
 		Script: restic.ControlPlaneScript(), Stdin: pr,

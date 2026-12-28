@@ -14,7 +14,6 @@ import (
 	"io"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/NordTempo/tempoDock/internal/core/oneline"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -160,7 +159,7 @@ func (r *Runner) createRepo(ctx context.Context, serverID int64, rt node.Runtime
 
 func (r *Runner) setUp(ctx context.Context, serverID int64, rt node.Runtime, repo restic.Repo, spec node.JobSpec, script string) (string, error) {
 	return r.Restic(ctx, serverID, rt, repo, node.JobSpec{
-		Name: fmt.Sprintf("dock_restic_repo_%d", time.Now().UnixNano()), Image: r.d.ResticImage, Labels: spec.Labels, Network: spec.Network,
+		Name: node.JobName("dock_restic_repo"), Image: r.d.ResticImage, Labels: spec.Labels, Network: spec.Network,
 		Env: repo.Env(), Script: script,
 	})
 }
@@ -276,7 +275,7 @@ func (r *Runner) ensureTool(ctx context.Context, serverID int64, rt node.Runtime
 		return mount, err
 	}
 	res, err := rt.RunJob(ctx, node.JobSpec{
-		Name: fmt.Sprintf("dock_%s_install_%d", t.name, time.Now().UnixNano()), Image: t.image, Labels: labels,
+		Name: node.JobName(fmt.Sprintf("dock_%s_install", t.name)), Image: t.image, Labels: labels,
 		Script: t.install, Mounts: []node.Mount{{Volume: vol, Path: t.dir}},
 	})
 	if err != nil {
