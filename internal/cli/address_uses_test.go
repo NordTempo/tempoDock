@@ -36,6 +36,7 @@ func TestOldAddressIsSaidUntilRedeploy(t *testing.T) {
 	}
 	run("deploy")
 	run("domain", "add", "old.example.com", "-d")
+	run("release", "wait", "2")
 	run("env", "set", "AUTH_URL=https://${{web.DOCK_PUBLIC_DOMAIN}}")
 	run("deploy")
 
