@@ -36,7 +36,7 @@ type queryResult struct {
 type tableView struct {
 	Table         string   `json:"table"`
 	Kind          string   `json:"kind,omitempty"`
-	EstimatedRows int64    `json:"estimated_rows"`
+	EstimatedRows *int64   `json:"estimated_rows,omitempty"`
 	Columns       []string `json:"columns"`
 	PrimaryKey    []string `json:"primary_key,omitempty"`
 
@@ -44,8 +44,29 @@ type tableView struct {
 	Editable   bool     `json:"editable"`
 }
 
+func rowCount(estimated int64, exact *int64) *int64 {
+	if exact != nil {
+		return exact
+	}
+	if estimated < 0 {
+		return nil
+	}
+	return &estimated
+}
+
+func rowsText(estimated int64, exact *int64) string {
+	switch n := rowCount(estimated, exact); {
+	case n == nil:
+		return "an unknown number of rows"
+	case exact != nil:
+		return fmt.Sprintf("%d rows", *n)
+	default:
+		return fmt.Sprintf("about %d rows", *n)
+	}
+}
+
 func viewTable(t apitypes.DataTable) tableView {
-	v := tableView{Table: t.Schema + "." + t.Name, EstimatedRows: t.EstimatedRows, PrimaryKey: t.PrimaryKey, Editable: t.Editable}
+	v := tableView{Table: t.Schema + "." + t.Name, EstimatedRows: rowCount(t.EstimatedRows, t.ExactRows), PrimaryKey: t.PrimaryKey, Editable: t.Editable}
 	if t.Kind != apitypes.TableKindTable {
 		v.Kind = string(t.Kind)
 	}
@@ -129,7 +150,7 @@ func DataTools[A, R, L any](s *Server[A], ops datapanel.Ops[A, R], locate func(*
 				}
 				for _, t := range sch.Tables {
 					if t.Schema+"."+t.Name == table {
-						return Reply{Summary: fmt.Sprintf("Table %s: %d columns, about %d rows.", table, len(t.Columns), t.EstimatedRows), Data: t}, nil
+						return Reply{Summary: fmt.Sprintf("Table %s: %d columns, %s.", table, len(t.Columns), rowsText(t.EstimatedRows, t.ExactRows)), Data: t}, nil
 					}
 				}
 				return Reply{}, datapanel.Errorf(apitypes.CodeNotFound, "table %s not found in %s; data_schema without table lists them", table, name(ref))
@@ -166,7 +187,7 @@ func DataTools[A, R, L any](s *Server[A], ops datapanel.Ops[A, R], locate func(*
 			if page.Rows, cut = capRows(page.Rows); cut {
 				page.Next = ""
 			}
-			summary := fmt.Sprintf("%d rows of %s (about %d in the table)", len(page.Rows), in.Table, page.EstimatedRows)
+			summary := fmt.Sprintf("%d rows of %s (%s in the table)", len(page.Rows), in.Table, rowsText(page.EstimatedRows, page.ExactRows))
 			switch {
 			case cut:
 				summary += "; cut at 512 KB, ask for fewer rows"

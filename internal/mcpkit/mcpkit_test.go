@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
@@ -17,10 +19,14 @@ import (
 type connOps struct {
 	datapanel.Ops[string, string]
 	gotActor, gotRef string
+	waits            func()
 }
 
 func (o *connOps) DataInfo(_ context.Context, a, ref string) (apitypes.DataInfo, error) {
 	o.gotActor, o.gotRef = a, ref
+	if o.waits != nil {
+		o.waits()
+	}
 	return apitypes.DataInfo{Engine: apitypes.EnginePostgres, Status: apitypes.DataReady}, nil
 }
 
@@ -91,6 +97,59 @@ func TestDataToolsLocator(t *testing.T) {
 	_, body = rpc(t, s, "good", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"data_status","arguments":{"connection":"orders","service":"db"}}}`)
 	if !strings.Contains(body, `"isError":true`) || !strings.Contains(body, "invalid arguments") {
 		t.Fatalf("unknown property accepted: %s", body)
+	}
+}
+
+// A call that waits sends a line now and then to a client that takes a
+// stream, so no proxy cuts it; others get plain JSON.
+func TestAWaitingCallKeepsItsConnection(t *testing.T) {
+	const call = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"data_status","arguments":{"connection":"orders"}}}`
+	for _, tc := range []struct {
+		accept, contentType string
+		takes               time.Duration
+		pings               int
+	}{
+		{"application/json, text/event-stream", "text/event-stream", time.Minute, 2},
+		{"application/json, text/event-stream", "application/json", time.Second, 0},
+		{"application/json", "application/json", time.Minute, 0},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(call))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer good")
+			req.Header.Set("Accept", tc.accept)
+			w := httptest.NewRecorder()
+			newConnServer(&connOps{waits: func() { time.Sleep(tc.takes) }}).ServeHTTP(w, req)
+			body := w.Body.String()
+			if got := w.Header().Get("Content-Type"); got != tc.contentType {
+				t.Errorf("%+v: answered as %s", tc, got)
+			}
+			if got := strings.Count(body, ": waiting\n\n"); got != tc.pings || !strings.Contains(body, "orders: postgres ready") {
+				t.Errorf("%+v: %d pings in %s", tc, got, body)
+			}
+		})
+	}
+}
+
+func TestRowCounts(t *testing.T) {
+	three := int64(3)
+	for _, tc := range []struct {
+		estimated int64
+		exact     *int64
+		view      string
+		text      string
+	}{
+		{-1, nil, `{"table":"public.t","columns":null,"editable":false}`, "an unknown number of rows"},
+		{-1, &three, `{"table":"public.t","estimated_rows":3,"columns":null,"editable":false}`, "3 rows"},
+		{40, nil, `{"table":"public.t","estimated_rows":40,"columns":null,"editable":false}`, "about 40 rows"},
+	} {
+		view, err := json.Marshal(viewTable(apitypes.DataTable{Schema: "public", Name: "t", Kind: apitypes.TableKindTable, EstimatedRows: tc.estimated, ExactRows: tc.exact}))
+		if err != nil || string(view) != tc.view {
+			t.Errorf("view = %s %v, want %s", view, err, tc.view)
+		}
+		if got := rowsText(tc.estimated, tc.exact); got != tc.text {
+			t.Errorf("text = %q, want %q", got, tc.text)
+		}
 	}
 }
 

@@ -214,7 +214,7 @@ func (e *rpcError) Error() string { return e.Message }
 
 // ServeHTTP handles one POST: authenticate, decode one JSON-RPC message,
 // answer it. Requests get a JSON response, or an event stream when the
-// call sends progress notifications first. Notifications and responses
+// call sends progress notifications first or takes over 25 seconds. Notifications and responses
 // from the client are acknowledged with 202. There are no sessions, so GET
 // (a server-to-client stream) and DELETE (ending a session) are 405.
 func (s *Server[A]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -264,7 +264,10 @@ func (s *Server[A]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	s.build()
 	out := &responder{w: w, id: msg.ID, streams: acceptsStream(r)}
-	result, err := s.dispatch(r.Context(), out, actor, msg)
+	result, err := func() (any, error) {
+		defer out.keepAlive()()
+		return s.dispatch(r.Context(), out, actor, msg)
+	}()
 	resp := rpcResponse{JSONRPC: "2.0", ID: msg.ID, Result: result}
 	if err != nil {
 		var re *rpcError
@@ -378,22 +381,63 @@ type responder struct {
 	w       http.ResponseWriter
 	id      json.RawMessage
 	streams bool
-	rc      *http.ResponseController
-	failed  bool
+
+	mu     sync.Mutex
+	rc     *http.ResponseController
+	failed bool
+}
+
+const keepAliveEvery = 25 * time.Second
+
+// keepAlive sends a comment line every keepAliveEvery until the function it
+// returns is called, so a proxy doesn't cut a call that waits. Such a call
+// is answered as a stream, when the client takes one.
+func (o *responder) keepAlive() (stop func()) {
+	if !o.streams {
+		return func() {}
+	}
+	done, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		t := time.NewTicker(keepAliveEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				o.mu.Lock()
+				o.start()
+				o.write([]byte(": waiting\n\n"))
+				o.mu.Unlock()
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-ended
+	}
+}
+
+func (o *responder) start() {
+	if o.rc != nil {
+		return
+	}
+	o.rc = http.NewResponseController(o.w)
+	h := o.w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("X-Accel-Buffering", "no")
+	o.w.WriteHeader(http.StatusOK)
 }
 
 func (o *responder) notify(method string, params any) {
-	if !o.streams || o.failed {
+	if !o.streams {
 		return
 	}
-	if o.rc == nil {
-		o.rc = http.NewResponseController(o.w)
-		h := o.w.Header()
-		h.Set("Content-Type", "text/event-stream")
-		h.Set("Cache-Control", "no-cache")
-		h.Set("X-Accel-Buffering", "no")
-		o.w.WriteHeader(http.StatusOK)
-	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.start()
 	o.event(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
 }
 
@@ -403,8 +447,15 @@ func (o *responder) event(v any) {
 		o.failed = true
 		return
 	}
+	o.write(append(append([]byte("event: message\ndata: "), b...), '\n', '\n'))
+}
+
+func (o *responder) write(b []byte) {
+	if o.failed {
+		return
+	}
 	_ = o.rc.SetWriteDeadline(time.Now().Add(writeTimeout))
-	if _, err := o.w.Write(append(append([]byte("event: message\ndata: "), b...), '\n', '\n')); err != nil {
+	if _, err := o.w.Write(b); err != nil {
 		o.failed = true
 		return
 	}
@@ -414,13 +465,13 @@ func (o *responder) event(v any) {
 }
 
 func (o *responder) finish(resp rpcResponse) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	if o.rc == nil {
 		writeJSON(o.w, http.StatusOK, resp)
 		return
 	}
-	if !o.failed {
-		o.event(resp)
-	}
+	o.event(resp)
 	_ = o.rc.SetWriteDeadline(time.Time{})
 }
 

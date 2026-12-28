@@ -40,7 +40,7 @@ data MCP.
 
 | Request | Answer |
 |---|---|
-| `POST` with a request (`initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`) | `application/json` response; for a `tools/call` that sends progress, a `text/event-stream` of notifications ending with the response |
+| `POST` with a request (`initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`) | `application/json` response; for a `tools/call` that sends progress or takes over 25 seconds, a `text/event-stream` of notifications ending with the response |
 | `POST` with a notification or a client response | `202 Accepted` |
 | `POST` with a batch | `400`, batches are refused (removed in MCP 2025-06-18) |
 | `GET`, `DELETE` | `405`: there are no sessions and no server-to-client stream |
