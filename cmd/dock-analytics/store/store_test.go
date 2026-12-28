@@ -339,6 +339,69 @@ func TestSessionsThatBeganBeforeTheRange(t *testing.T) {
 	}
 }
 
+// A day whose raw events are gone keeps its totals when an event for it
+// arrives late: they can't be counted again. One with its events is.
+func TestLateEventKeepsAPrunedDaysTotals(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.duckdb")
+	reopen := func() *Store {
+		s, err := Open(t.Context(), path, Options{MemoryLimit: 128 << 20})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := reopen()
+	defer func() { _ = s.Close() }()
+	build := func() {
+		t.Helper()
+		if err := s.BuildRollups(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	visitors := func(what string, want ...int64) {
+		t.Helper()
+		for d, want := range want {
+			from := day0.Add(time.Duration(d) * day)
+			o, err := s.Overview(t.Context(), analytics.Query{Site: 1, From: from.UnixMilli(), To: from.Add(day).UnixMilli()})
+			if err != nil || o.Visitors != want {
+				t.Errorf("%s: day %d has %d visitors, %v, want %d", what, d, o.Visitors, err, want)
+			}
+		}
+	}
+	write(t, s, "a", 1, at(1, time.Hour, "/"), at(2, 2*time.Hour, "/"), at(3, 3*time.Hour, "/"),
+		at(4, day, "/"), at(10, day, "/"), at(5, day+13*time.Hour, "/"), at(6, 2*day, "/"), at(7, 2*day, "/"))
+	build()
+	// The second day loses only its morning.
+	if _, err := s.Prune(t.Context(), analytics.PruneQuery{Site: 1, Before: day0.Add(day + 12*time.Hour).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, s, "b", 1, at(8, time.Hour, "/"), at(8, 2*time.Hour, "/"), at(8, 3*time.Hour, "/"), at(8, day, "/"), at(8, 2*day, "/"))
+	build()
+	visitors("after late events", 3, 3, 3)
+
+	// Versions that don't record pruned days leave late events waiting to
+	// be counted, for the first day as many as its totals count.
+	late := uint64(20)
+	for i, older := range []struct{ what, sql string }{
+		{"never had the table", "DROP TABLE pruned_days"},
+		{"pruned after a rollback", "DELETE FROM pruned_days"},
+		{"counted after a rollback", "UPDATE rollup_totals SET pageviews = 1 WHERE day < '" + day0.Add(2*day).Format(time.DateOnly) + "'"},
+	} {
+		if _, err := s.db.ExecContext(t.Context(), older.sql+"; UPDATE rollup_days SET stale = true"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		s = reopen()
+		build()
+		write(t, s, older.what, 1, at(late, time.Hour, "/"), at(late, 2*day, "/"))
+		late++
+		build()
+		visitors(older.what, 3, 3, 4+int64(i))
+	}
+}
+
 func TestPruneKeepsDailyTotals(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()

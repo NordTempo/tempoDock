@@ -82,6 +82,7 @@ func writePlaces(ctx context.Context, ex driver.ExecerContext, places map[placeK
 
 const daysWithoutPlaces = `SELECT site_id, day::TIMESTAMP AS day FROM rollup_days WHERE NOT stale
 EXCEPT SELECT DISTINCT site_id, day::TIMESTAMP FROM rollups WHERE dim = '` + string(dimPlace) + `'
+EXCEPT SELECT site_id, day::TIMESTAMP FROM pruned_days
 ORDER BY day, site_id`
 
 func (s *Store) knowPlaces(places map[placeKey][2]float64) {
