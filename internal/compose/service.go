@@ -193,10 +193,11 @@ func (c *converter) build(s *svc) {
 	ctx := "."
 	if b.Context.set {
 		ctx = c.str(s, "build.context", b.Context)
-		if strings.Contains(ctx, "://") {
-			safe, _, _ := hideSecrets([]string{b.Context.text}, c.lookup)
-			ctx = showHidden(safe[0])
-		}
+	}
+	remote := strings.Contains(ctx, "://") || strings.HasPrefix(ctx, "git@")
+	if remote {
+		safe, _, _ := hideSecrets([]string{b.Context.text}, c.lookup)
+		ctx = showHidden(safe[0])
 	}
 	dockerfile := "Dockerfile"
 	if b.Dockerfile.set {
@@ -209,7 +210,7 @@ func (c *converter) build(s *svc) {
 			s.out.DockerfilePath = clean
 		}
 	}
-	if strings.Contains(ctx, "://") || strings.HasPrefix(ctx, "git@") {
+	if remote {
 		c.warn(s, "build.context", "The build context %s is a git repository. Connect the service to it with `dock git connect`, or deploy a checkout with `dock deploy`.", ctx)
 	}
 	s.build = &Build{Service: s.name, Context: ctx, Dockerfile: dockerfile}
@@ -551,12 +552,13 @@ func (c *converter) healthcheck(s *svc) {
 	safe, _, _ := hideSecrets(texts, c.lookup)
 	for i, t := range texts {
 		texts[i], _ = interpolate(t, c.lookup)
+		safe[i] = showHidden(safe[i])
 	}
 	_, words = parse(texts[0], texts[1:])
 	safeShell, safeWords := parse(safe[0], safe[1:])
-	desc := showHidden(safeShell)
+	desc := safeShell
 	if desc == "" {
-		desc = showHidden(shellJoinHidden(safeWords))
+		desc = shellJoin(safeWords)
 	}
 	checkPath, port, ok := httpCheck(words)
 	if safePath, _, _ := httpCheck(safeWords); !ok || safePath != checkPath {
@@ -666,12 +668,11 @@ func httpCheck(words []string) (checkPath string, port int, ok bool) {
 // only a shell reads it from the service's variables.
 func (c *converter) command(s *svc) {
 	if !s.def.Entrypoint.set {
-		words, secrets := c.commandWords(s, "command", s.def.Command)
+		words, secret := c.commandWords(s, "command", s.def.Command)
 		switch {
 		case len(words) == 0:
-		case len(secrets) > 0:
-			s.out.StartCommand = shellJoinHidden(words)
-			c.secretVariables(s, "command", secrets)
+		case secret:
+			s.out.StartCommand = c.secretLine(s, "command", words)
 		default:
 			var b strings.Builder
 			enc := json.NewEncoder(&b)
@@ -687,35 +688,32 @@ func (c *converter) command(s *svc) {
 	c.warn(s, "entrypoint", "Dock keeps the image's own entrypoint and runs the start command after it, so this entrypoint runs inside it instead of replacing it. Check that the image's entrypoint runs its arguments as a command.")
 }
 
-func (c *converter) commandWords(s *svc, key string, cmd command) ([]string, map[string]string) {
+func (c *converter) commandWords(s *svc, key string, cmd command) (words []string, secret bool) {
 	if !cmd.set {
-		return nil, nil
+		return nil, false
 	}
 	texts := cmd.list
 	if !cmd.isList {
 		texts = []string{cmd.text}
 	}
-	words, secrets, missing := hideSecrets(texts, c.lookup)
+	words, secret, missing := hideSecrets(texts, c.lookup)
 	c.warnMissing(s, key, strings.Join(texts, " "), missing)
 	if !cmd.isList {
-		words = shellWords(words[0])
+		words = commandWords(words[0])
 	}
-	return words, secrets
+	return words, secret
 }
 
 func (c *converter) commandLine(s *svc, key string, cmd command) string {
 	if !cmd.set {
 		return ""
 	}
-	if cmd.isList {
-		words, secrets := c.commandWords(s, key, cmd)
-		c.secretVariables(s, key, secrets)
-		return shellJoinHidden(words)
+	words, secret := c.commandWords(s, key, cmd)
+	if cmd.isList || secret {
+		return c.secretLine(s, key, words)
 	}
-	line, secrets, missing := hideSecrets([]string{cmd.text}, c.lookup)
-	c.warnMissing(s, key, cmd.text, missing)
-	c.secretVariables(s, key, secrets)
-	return showHidden(line[0])
+	line, _ := interpolate(cmd.text, c.lookup)
+	return line
 }
 
 func (c *converter) resources(s *svc) {

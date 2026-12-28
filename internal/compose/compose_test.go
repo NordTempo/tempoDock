@@ -236,6 +236,7 @@ func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
 	for name, tc := range map[string]struct {
 		service, want string
 		variables     []string
+		warning       string
 	}{
 		"command list": {
 			service:   "command: [valkey-server, --requirepass, '${CACHE_PASSWORD}']",
@@ -276,6 +277,43 @@ func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
 		"build context": {
 			service: "build: 'https://u:${TUNNEL_TOKEN}@example.com/app.git'",
 		},
+		"build context over ssh": {
+			service: "build: 'git@example.com:${TUNNEL_TOKEN}/app.git'",
+			warning: "git@example.com:${TUNNEL_TOKEN}/app.git is a git repository",
+		},
+		"build context in one variable": {
+			service: "build: '${REPO}'",
+			warning: "${REPO} is a git repository",
+		},
+		"defaults inside defaults": {
+			service: "command: [serve, '" + strings.Repeat("${UNSET:-", 40) + "x" + strings.Repeat("}", 40) + "']",
+			want:    `["serve","x"]`,
+		},
+		"a password with an @ in a URL": {
+			service:   "command: [curl, 'https://u:${ODD}@example.com']",
+			want:      `curl https://u:"${ODD}"@example.com`,
+			variables: []string{"ODD"},
+		},
+		"another value under the service's name": {
+			service:   "command: [client, --token, '${TUNNEL_TOKEN}']\n    environment: {TUNNEL_TOKEN: its-own}",
+			want:      `client --token "${TUNNEL_TOKEN_2}"`,
+			variables: []string{"TUNNEL_TOKEN", "TUNNEL_TOKEN_2"},
+		},
+		"two defaults of one variable": {
+			service:   "command: [serve, '${UNSET_PASSWORD:-" + secret + "1}', '${UNSET_PASSWORD:-" + secret + "2}']",
+			want:      `serve "${UNSET_PASSWORD}" "${UNSET_PASSWORD_2}"`,
+			variables: []string{"UNSET_PASSWORD", "UNSET_PASSWORD_2"},
+		},
+		"several arguments in one variable": {
+			service:   "command: client ${AUTH_ARGS} now",
+			want:      `client "${AUTH_ARGS}" "${AUTH_ARGS_2}" now`,
+			variables: []string{"AUTH_ARGS", "AUTH_ARGS_2"},
+		},
+		"single quotes after an entrypoint": {
+			service:   "entrypoint: printf\n    command: \"'<%s>' '${API_KEY}'\"",
+			want:      `printf '<%s>' "${API_KEY}"`,
+			variables: []string{"API_KEY"},
+		},
 		"no secret": {
 			service: "command: [serve, --port, '${LISTEN}']",
 			want:    `["serve","--port","8080"]`,
@@ -285,13 +323,16 @@ func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
 			res, err := Convert(Input{
 				Compose: []byte("services:\n  app:\n    image: acme/app\n    " + tc.service + "\n"),
 				EnvFiles: map[string]string{".env": "CACHE_PASSWORD=" + secret + "\nTUNNEL_TOKEN=" + secret +
-					"\nCF=" + secret + "\nQPW=" + secret + "\nAPI_KEY=" + secret + "\nLISTEN=8080\n"},
+					"\nCF=" + secret + "\nQPW=" + secret + "\nAPI_KEY=" + secret + "\nLISTEN=8080\nODD=" + secret + "@x\nREPO=https://u:" + secret + "@example.com/app.git\nAUTH_ARGS=--password=" + secret + " 'a;b " + secret + "'\n"},
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if out := string(render(t, res)); strings.Contains(out, secret) {
 				t.Errorf("the secret's value is in the output:\n%s", out)
+			}
+			if !slices.ContainsFunc(res.Warnings, func(w Warning) bool { return strings.Contains(w.Message, tc.warning) }) && tc.warning != "" {
+				t.Errorf("no warning %q in %+v", tc.warning, res.Warnings)
 			}
 			app := res.File.Environments[0].Services[0]
 			if app.StartCommand != tc.want {
@@ -301,7 +342,7 @@ func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
 				t.Errorf("secret variables %v, want %v", app.Variables, tc.variables)
 			}
 			for _, s := range res.Secrets {
-				if s.Value != secret {
+				if !strings.Contains(s.Value, secret) && s.Value != "its-own" {
 					t.Errorf("secret %s has the value %q", s.Key, s.Value)
 				}
 			}

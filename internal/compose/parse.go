@@ -17,11 +17,11 @@ type lookupFunc func(name string) (string, bool)
 // unset (or empty for the colon forms), with no default to fall back on;
 // it expands to "". Anything that isn't a valid form stays as written.
 func interpolate(s string, lookup lookupFunc) (out string, missing []string) {
-	return interpolateHiding(s, lookup, func(string, string) (string, bool) { return "", false })
+	return interpolateHiding(s, lookup, nil)
 }
 
 // hideFunc replaces the value a variable expands to; ok is false to keep
-// the value.
+// the value. A nil one keeps every value.
 type hideFunc func(name, value string) (replacement string, ok bool)
 
 // interpolateHiding is interpolate with the values hide picks replaced,
@@ -127,9 +127,11 @@ func expand(body string, lookup lookupFunc, hide hideFunc) (string, []string, bo
 		if present {
 			return hidden(name, v, hide), nil, true
 		}
-		plain, miss := interpolate(word, lookup)
-		if w, ok := hide(name, plain); ok {
-			return w, miss, true
+		if hide != nil {
+			plain, miss := interpolate(word, lookup)
+			if w, ok := hide(name, plain); ok {
+				return w, miss, true
+			}
 		}
 		w, miss := interpolateHiding(word, lookup, hide)
 		return w, miss, true
@@ -150,8 +152,10 @@ func expand(body string, lookup lookupFunc, hide hideFunc) (string, []string, bo
 
 // hidden returns what hide replaces a variable's value with, or the value.
 func hidden(name, value string, hide hideFunc) string {
-	if w, ok := hide(name, value); ok {
-		return w
+	if hide != nil {
+		if w, ok := hide(name, value); ok {
+			return w
+		}
 	}
 	return value
 }
@@ -433,7 +437,13 @@ func shellJoin(words []string) string {
 // quotes and backslashes are resolved, and it stops at the first ;, |, &
 // or newline outside quotes. Good enough to recognise a health check, not
 // a shell.
-func shellWords(line string) []string {
+func shellWords(line string) []string { return splitWords(line, ";|&\n") }
+
+// commandWords splits a command as Compose does: like shellWords, and
+// ;, | and & are ordinary characters, since no shell reads them.
+func commandWords(line string) []string { return splitWords(line, "") }
+
+func splitWords(line, ends string) []string {
 	var words []string
 	var cur strings.Builder
 	inWord := false
@@ -459,10 +469,10 @@ func shellWords(line string) []string {
 			cur.WriteByte(line[i+1])
 			inWord = true
 			i++
-		case c == ';' || c == '|' || c == '&' || c == '\n':
+		case strings.IndexByte(ends, c) >= 0:
 			flush()
 			return words
-		case c == ' ' || c == '\t':
+		case c == ' ' || c == '\t' || c == '\n':
 			flush()
 		default:
 			cur.WriteByte(c)
