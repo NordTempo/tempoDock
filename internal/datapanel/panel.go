@@ -792,7 +792,7 @@ func (p *Panel[D]) replaceSensitive(ctx context.Context, tg *target[D], req apit
 		if err := p.loadSensitive(ctx, tg); err != nil {
 			return err
 		}
-		paths := tg.db.Engine == apitypes.EngineMongoDB
+		paths := marksArePaths(tg.db.Engine)
 		cols = slices.DeleteFunc(slices.Clone(tg.sensitive), func(c apitypes.DataColumnRef) bool {
 			return slices.Contains(req.Add, c) || slices.ContainsFunc(req.Remove, func(r apitypes.DataColumnRef) bool {
 				// Unmarking a field also unmarks the paths under it.
@@ -841,7 +841,7 @@ func (p *Panel[D]) SetSensitiveColumns(ctx context.Context, a Actor, db *Databas
 	}
 	if t, ok := tg.eng.(data.Tables); ok && connErr == nil {
 		if s, err := t.Schema(ctx, tg.t, tg.call(a, false), nil); err == nil {
-			if err := columnsExist(s, named, tg.db.Engine == apitypes.EngineMongoDB); err != nil {
+			if err := columnsExist(s, named, marksArePaths(tg.db.Engine)); err != nil {
 				return nil, err
 			}
 		}
