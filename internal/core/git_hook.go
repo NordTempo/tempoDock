@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -338,6 +339,8 @@ func (c *Core) gitPushed(ctx context.Context, conn store.GitConnection, at time.
 	}
 }
 
+var errNotPending = errors.New("the commit isn't pending any more")
+
 func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcScope, p pushPayload) (string, error) {
 
 	if at, ok := p.pushedAt(); ok && now().Sub(at) > gitReplayWindow {
@@ -349,8 +352,9 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 	// The delivery was checked against conn: it isn't for another source the
 	// service got since.
 	cur, err := c.store.GetGitConnectionByService(ctx, conn.ServiceID)
+	disconnected := fmt.Sprintf("push %s: ignored, the service was disconnected", repohost.ShortSHA(p.After))
 	if store.IsNotFound(err) || err == nil && (cur.ID != conn.ID || cur.HookID != conn.HookID || cur.InstallationID != conn.InstallationID) {
-		return fmt.Sprintf("push %s: ignored, the service was disconnected", repohost.ShortSHA(p.After)), nil
+		return disconnected, nil
 	}
 	if err != nil {
 		return "", err
@@ -382,24 +386,37 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 		}
 	case commit.SHA:
 		msg := fmt.Sprintf("push %s: already queued", repohost.ShortSHA(commit.SHA))
-		c.gitEventIn(ss, conn.ID, msg)
+		// Unless the worker is done with it: then its event is the last one.
+		err := c.gitEventWith(ctx, ss, conn.ID, msg, func(q *store.Queries) error {
+			cur, err := q.GetGitConnectionByService(ctx, conn.ServiceID)
+			if err == nil && cur.PendingSha != commit.SHA {
+				err = errNotPending
+			}
+			return err
+		})
+		if err != nil && !errors.Is(err, errNotPending) && !store.IsNotFound(err) {
+			return "", err
+		}
 		c.kickGit(conn.ServiceID, true)
 		return msg, nil
 	}
 	if why := skipReason(p.Commits, watchOf(conn)); why != "" {
 		return c.skipPush(ctx, ss, conn, commit, why)
 	}
-	if err := c.store.SetGitPending(ctx, store.SetGitPendingParams{
-		PendingSha: commit.SHA, PendingMessage: commit.Message, PendingAuthor: commit.Author,
-		PendingBy: conn.Provider + ":" + loginOf(cmp.Or(p.Pusher.Name, p.Pusher.Login)), ID: conn.ID,
-	}); err != nil {
-		return "", err
-	}
 	msg := fmt.Sprintf("push %s: queued", repohost.ShortSHA(commit.SHA))
 	if conn.PendingSha != "" {
 		msg += fmt.Sprintf(", replacing %s", repohost.ShortSHA(conn.PendingSha))
 	}
-	c.gitEventIn(ss, conn.ID, msg)
+	err = c.queueGit(ctx, ss, store.SetGitPendingParams{
+		PendingSha: commit.SHA, PendingMessage: commit.Message, PendingAuthor: commit.Author,
+		PendingBy: conn.Provider + ":" + loginOf(cmp.Or(p.Pusher.Name, p.Pusher.Login)), ID: conn.ID,
+	}, msg)
+	if store.IsNotFound(err) {
+		return disconnected, nil
+	}
+	if err != nil {
+		return "", err
+	}
 	c.kickGit(conn.ServiceID, true)
 	return msg, nil
 }

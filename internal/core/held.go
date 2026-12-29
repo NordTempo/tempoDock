@@ -247,10 +247,9 @@ func (c *Core) replayGit(ctx context.Context, a Actor, _ string, raw json.RawMes
 	}
 	if err := c.queueApproved(ctx, ss, store.SetGitPendingParams{
 		PendingSha: h.SHA, PendingMessage: h.Message, PendingAuthor: h.Author, PendingBy: a.Name, ID: conn.ID,
-	}); err != nil {
+	}, fmt.Sprintf("push %s: approved, queued", repohost.ShortSHA(h.SHA))); err != nil {
 		return nil, err
 	}
-	c.gitEvent(conn.ID, fmt.Sprintf("push %s: approved, queued", repohost.ShortSHA(h.SHA)))
 	c.audit(ctx, a, "git.deploy", &ss.project, &ss.env, ss.String(), fmt.Sprintf("queued %s %s from %s", repohost.ShortSHA(h.SHA), h.Message, h.Repo))
 	c.kickGit(ss.svc.ID, true)
 	return json.Marshal(map[string]string{"queued": h.SHA})

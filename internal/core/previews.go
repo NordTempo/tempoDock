@@ -768,13 +768,16 @@ func (c *Core) updatePreview(ctx context.Context, a Actor, es envScope, pv store
 		return "", err
 	}
 	for _, conn := range conns {
-		if err := c.store.SetGitPending(ctx, store.SetGitPendingParams{
+		c.gitPushed(ctx, conn, head.updated)
+		err := c.queueGit(ctx, nil, store.SetGitPendingParams{
 			PendingSha: head.sha, PendingMessage: head.title, PendingAuthor: head.author, PendingBy: a.Name, ID: conn.ID,
-		}); err != nil {
+		}, fmt.Sprintf("pull request #%d %s: queued", pv.Number, repohost.ShortSHA(head.sha)))
+		if store.IsNotFound(err) {
+			continue // disconnected meanwhile
+		}
+		if err != nil {
 			return "", err
 		}
-		c.gitPushed(ctx, conn, head.updated)
-		c.gitEvent(conn.ID, fmt.Sprintf("pull request #%d %s: queued", pv.Number, repohost.ShortSHA(head.sha)))
 		c.kickGit(conn.ServiceID, true)
 	}
 	c.setPreviewEvent(pv.ID, "updated to "+repohost.ShortSHA(head.sha))
