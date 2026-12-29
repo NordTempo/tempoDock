@@ -199,9 +199,12 @@ func readDotenv(path string) (map[string]string, error) {
 		}
 		defer func() { _ = f.Close() }()
 	}
-	content, err := io.ReadAll(f)
+	content, err := io.ReadAll(io.LimitReader(f, maxImportFile+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(content) > maxImportFile {
+		return nil, usageError(fmt.Sprintf("%s is larger than %d KB", path, maxImportFile>>10), "Pass a file with KEY=value lines.")
 	}
 	vars, line, err := parseDotenv(string(content))
 	if err != nil {
@@ -212,7 +215,7 @@ func readDotenv(path string) (map[string]string, error) {
 
 // dotenvQuoted matches a quoted value and the rest of its last line: what
 // double quotes hold, what single quotes hold, what follows.
-var dotenvQuoted = regexp.MustCompile(`^[ \t]*(?:"((?:[^"\\]|\\[\s\S])*)"|'([^']*)')([^\n]*)`)
+var dotenvQuoted = regexp.MustCompile(`^(?:"((?:[^"\\]|\\[\s\S])*)"|'([^']*)')([^\n]*)`)
 
 // dotenvEscapes resolves the escapes double quotes understand.
 var dotenvEscapes = strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t", `\"`, `"`, `\$`, "$", `\\`, `\`)
@@ -222,11 +225,12 @@ var dotenvEscapes = strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t", `\"`
 // one err is about.
 func parseDotenv(content string) (vars map[string]string, line int, err error) {
 	vars = map[string]string{}
-	rows := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
-	for i := 0; i < len(rows); i++ {
-		line = i + 1
-		row := strings.TrimSpace(rows[i])
-		if row == "" || strings.HasPrefix(row, "#") {
+	rest := strings.ReplaceAll(content, "\r\n", "\n")
+	for line = 1; rest != ""; line++ {
+		row, next, _ := strings.Cut(rest, "\n")
+		here := rest
+		rest = next
+		if row = strings.TrimSpace(row); row == "" || row[0] == '#' {
 			continue
 		}
 		key, value, found := strings.Cut(strings.TrimPrefix(row, "export "), "=")
@@ -239,12 +243,12 @@ func parseDotenv(content string) (vars map[string]string, line int, err error) {
 			vars[key] = strings.TrimSpace(value)
 			continue
 		}
-		_, rest, _ := strings.Cut(strings.Join(rows[i:], "\n"), "=")
-		quoted := dotenvQuoted.FindStringSubmatch(rest)
+		_, value, _ = strings.Cut(here, "=")
+		value = strings.TrimSpace(value)
+		quoted := dotenvQuoted.FindStringSubmatch(value)
 		if quoted == nil {
 			return nil, line, fmt.Errorf("the quote around %s is never closed", key)
 		}
-		i += strings.Count(quoted[0], "\n")
 		if after := strings.TrimSpace(quoted[3]); after != "" && after[0] != '#' {
 			return nil, line, fmt.Errorf("text after the closing quote of %s", key)
 		}
@@ -252,6 +256,8 @@ func parseDotenv(content string) (vars map[string]string, line int, err error) {
 		if quoted[1] != "" {
 			vars[key] = dotenvEscapes.Replace(quoted[1])
 		}
+		line += strings.Count(quoted[0], "\n")
+		rest = strings.TrimPrefix(value[len(quoted[0]):], "\n")
 	}
 	return vars, 0, nil
 }

@@ -17,6 +17,7 @@ test("a quoted value keeps its lines and drops the comment after it", () => {
       '-----END KEY-----"',
       'E=""',
       "F=it's",
+      "G=\u00a0'x' ",
     ].join("\r\n"),
   );
   assert.deepEqual(unread, []);
@@ -28,6 +29,7 @@ test("a quoted value keeps its lines and drops the comment after it", () => {
     KEY: "-----BEGIN KEY-----\nabcd==\n-----END KEY-----",
     E: "",
     F: "it's",
+    G: "x",
   });
 });
 

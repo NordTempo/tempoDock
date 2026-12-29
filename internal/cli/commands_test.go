@@ -584,6 +584,7 @@ func TestParseDotenv(t *testing.T) {
 		"J='{", `  "a": 1`, "}'",
 		`K=""`,
 		"L=it's",
+		"M=\u00a0'x' ",
 	}, "\r\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -592,7 +593,7 @@ func TestParseDotenv(t *testing.T) {
 		"A": "1", "B": "two words", "C": "line\nbreak # kept", "D": "${{shared.X}}", "E": "",
 		"F": "abc", "G": "a #b", "H": "abc", "I": `say "hi" for $5 in C:\new`,
 		"KEY": "-----BEGIN KEY-----\nabcd==\n\n-----END KEY-----",
-		"J":   "{\n  \"a\": 1\n}", "K": "", "L": "it's",
+		"J":   "{\n  \"a\": 1\n}", "K": "", "L": "it's", "M": "x",
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)

@@ -2,7 +2,7 @@
  * A quoted value and the rest of its last line: what double quotes hold,
  * what single quotes hold, what follows.
  */
-const quoted = /^[ \t]*(?:"((?:[^"\\]|\\[\s\S])*)"|'([^']*)')([^\n]*)/;
+const quoted = /^(?:"((?:[^"\\]|\\[\s\S])*)"|'([^']*)')([^\n]*)/;
 
 const escapes: Partial<Record<string, string>> = { n: "\n", r: "\r", t: "\t" };
 
@@ -15,28 +15,36 @@ const escapes: Partial<Record<string, string>> = { n: "\n", r: "\r", t: "\t" };
 export function parseDotenv(text: string) {
   const vars: Array<{ name: string; value: string }> = [];
   const unread: number[] = [];
-  const rows = text.split(/\r?\n/);
-  for (let i = 0; i < rows.length; i++) {
-    const line = (rows[i] ?? "").trim().replace(/^export\s+/, "");
+  let rest = text.replaceAll("\r\n", "\n");
+  for (let at = 1; rest; at++) {
+    const here = rest;
+    const newline = here.indexOf("\n");
+    const end = newline < 0 ? here.length : newline;
+    rest = here.slice(end + 1);
+    const line = here
+      .slice(0, end)
+      .trim()
+      .replace(/^export\s+/, "");
     if (!line || line.startsWith("#")) continue;
     const eq = line.indexOf("=");
     const name = line.slice(0, Math.max(eq, 0)).trim();
     const value = line.slice(eq + 1).trim();
     if (!name) {
-      unread.push(i + 1);
+      unread.push(at);
       continue;
     }
     if (!/^["']/.test(value)) {
       vars.push({ name, value: value.replace(/\s+#.*$/, "") });
       continue;
     }
-    const rest = rows.slice(i).join("\n");
-    const match = quoted.exec(rest.slice(rest.indexOf("=") + 1));
+    const from = here.slice(here.indexOf("=") + 1).trimStart();
+    const match = quoted.exec(from);
     if (!match || !/^\s*(#|$)/.test(match[3] ?? "")) {
-      unread.push(i + 1);
+      unread.push(at);
       continue;
     }
-    i += match[0].split("\n").length - 1;
+    at += match[0].split("\n").length - 1;
+    rest = from.slice(match[0].length + 1);
     vars.push({
       name,
       value:
