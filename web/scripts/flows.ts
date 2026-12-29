@@ -480,6 +480,63 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.sees("echo flows");
   },
 
+  async "job-name"(page) {
+    const jobs = async () => {
+      const { data } = await api.GET(
+        "/api/v1/projects/{project}/environments/{environment}/services/{service}/jobs",
+        { params: { path: { ...shop, service: "api" } } },
+      );
+      return data ?? [];
+    };
+    const add = async (name: string, command: string) => {
+      await page.fill(field("Job name"), name);
+      await page.fill(field("Command"), command);
+    };
+    await open(page, "/acme/shop/production/api/run");
+    await page.click({ role: "radio", name: "On a schedule" });
+    await add("flows-nightly", "echo first");
+    await page.click(button("Add job"));
+    await until("the job exists", async () =>
+      (await jobs()).some((j) => j.name === "flows-nightly"),
+    );
+    await add("flows-nightly", "echo second");
+    await page.sees("flows-nightly exists already; edit it under Scheduled");
+    await page.enter();
+    await add("flows-weekly", "echo third");
+    await page.click(button("Add job"));
+    await until("the free name is taken instead", async () =>
+      (await jobs()).some((j) => j.name === "flows-weekly"),
+    );
+    const kept = (await jobs()).find((j) => j.name === "flows-nightly");
+    if (kept?.command !== "echo first")
+      throw new Error("the form replaced a job");
+  },
+
+  async "rename-site"(page) {
+    const env = { project: "flows-site", environment: "production" };
+    await api.POST("/api/v1/projects", { body: { name: env.project } });
+    await api.POST(
+      "/api/v1/projects/{project}/environments/{environment}/services",
+      { params: { path: env }, body: { name: "app", image: "app:1" } },
+    );
+    const { data: site } = await api.PUT(
+      "/api/v1/projects/{project}/environments/{environment}/services/{service}/analytics",
+      { params: { path: { ...env, service: "app" } } },
+    );
+    if (!site) throw new Error("the service isn't counted");
+    await open(page, `/acme/analytics/flows-site/${site.name}/settings`);
+    await page.click(button("Edit name"));
+    await page.fill(field("Name"), "flows-new");
+    await page.click(button("Save"));
+    await until("the page is the renamed site's", () =>
+      evaluate<boolean>(
+        page.cdp,
+        `location.pathname === "/acme/analytics/flows-site/flows-new/settings"`,
+      ),
+    );
+    await page.sees(button("Edit name"));
+  },
+
   async token(page) {
     await open(page, "/acme/settings/tokens");
     await page.click(button(/^Create token/));
@@ -574,6 +631,60 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
       return now?.status === "done";
     });
     await page.sees("Nothing waits for you.");
+  },
+
+  async "request-arrives"(page) {
+    const rejects = () =>
+      evaluate<number>(
+        page.cdp,
+        `[...document.querySelectorAll("main button")].filter((b) => b.textContent === "Reject").length`,
+      );
+    const env = { project: "flows-asks", environment: "production" };
+    await api.POST("/api/v1/projects", { body: { name: env.project } });
+    await api.POST(
+      "/api/v1/projects/{project}/environments/{environment}/services",
+      { params: { path: env }, body: { name: "app", image: "app:1" } },
+    );
+    await api.POST(
+      "/api/v1/projects/{project}/environments/{environment}/lock",
+      {
+        params: { path: env },
+        body: {},
+      },
+    );
+    const { data: made } = await api.POST("/api/v1/tokens", {
+      body: { name: "flows-agent", scope: "deploy" },
+    });
+    await open(page, "/acme/inbox");
+    const before = await rejects();
+    const asked = await fetch(`${dock.api}/api/v1/mcp`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${made?.secret}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "stop_service",
+          arguments: { ...env, service: "app", reason: "flows" },
+        },
+      }),
+    });
+    if (!asked.ok) throw new Error(`the agent's call: ${await asked.text()}`);
+    await until("the new request can be rejected in the list", async () => {
+      return (await rejects()) === before + 1;
+    });
+    const { data } = await api.GET("/api/v1/requests");
+    const mine = data?.find((r) => r.project === env.project);
+    if (!mine) throw new Error("the agent's call isn't a request");
+    await api.POST("/api/v1/requests/{id}/reject", {
+      params: { path: { id: mine.id } },
+      body: {},
+    });
   },
 
   async "shared-database"(page) {

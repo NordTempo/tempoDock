@@ -14,6 +14,7 @@ import type { Domain, DomainPath, ServiceRef } from "../../data/types";
 import { watchQuery } from "../../data/watch";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
+import { copyText } from "../../ui/copyText";
 import { ago, isoDay, isWildcard, shellArg } from "../../ui/format";
 import {
   Act,
@@ -271,7 +272,10 @@ function detail(d: Domain) {
   }
   switch (d.status) {
     case "active":
-      if (d.dns) return "through the server's Cloudflare tunnel";
+      if (d.dns)
+        return d.dns.provider === "cloudflare"
+          ? "through the server's Cloudflare tunnel"
+          : `A/AAAA at ${dnsTitle(d.dns)}`;
       if (d.certificate || d.url.startsWith("http:")) return "served";
       return d.generated
         ? "generated · certificate issued"
@@ -423,9 +427,8 @@ function DomainRow({
               <>
                 <MoreItem
                   close={close}
-                  onClick={() => {
-                    void navigator.clipboard.writeText(d.url);
-                    notify(`Copied ${d.url}`);
+                  onClick={async () => {
+                    if (await copyText(d.url)) notify(`Copied ${d.url}`);
                   }}
                 >
                   Copy its address

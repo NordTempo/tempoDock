@@ -36,10 +36,13 @@ const seg = (on: boolean) =>
  */
 export function Composer({
   serviceRef: ref,
+  jobs,
   onStarted,
   command: initial = "",
 }: {
   serviceRef: ServiceRef;
+  /** The names of the service's jobs, which a new one can't have. */
+  jobs: string[];
   onStarted: (id: number) => void;
   /** The command the box starts with, to run one again. */
   command?: string;
@@ -61,7 +64,11 @@ export function Composer({
 
   const tz = timezone.trim() || "UTC";
   const preview = useSchedulePreview(schedule, tz);
-  const nameError = jobNameError(name);
+  const nameError =
+    jobNameError(name) ??
+    (jobs.includes(name)
+      ? `${name} exists already; edit it under Scheduled`
+      : undefined);
   const mounts = !scheduled && applied && !service.template;
   const writes = mounts && volumes === "write";
   const reason =

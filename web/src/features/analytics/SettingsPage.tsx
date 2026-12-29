@@ -10,6 +10,7 @@ import {
   siteGoalsQuery,
   useAddGoal,
   useRemoveGoal,
+  useRenameSite,
   useUpdateSite,
 } from "./data";
 import {
@@ -289,7 +290,13 @@ function NameRow({
 }) {
   const org = useOrg();
   const navigate = useNavigate();
-  const update = useUpdateSite();
+  const rename = useRenameSite((name) =>
+    navigate({
+      to: "/$org/analytics/$project/$site/settings",
+      params: { org, project, site: name },
+      replace: true,
+    }),
+  );
   return (
     <EditRow
       label="Name"
@@ -299,23 +306,16 @@ function NameRow({
       form={(close) => (
         <NameForm
           name={site.name}
-          pending={update.isPending}
-          error={update.error}
+          pending={rename.isPending}
+          error={rename.error}
           cli={(n) =>
             `dock analytics site set ${site.name} -p ${project} --name ${n}`
           }
           onCancel={close}
           onSave={(name) =>
-            update.mutate(
-              { project, site: site.name, change: { name } },
-              {
-                onSuccess: () =>
-                  navigate({
-                    to: "/$org/analytics/$project/$site/settings",
-                    params: { org, project, site: name },
-                    replace: true,
-                  }),
-              },
+            rename.mutate(
+              { project, site: site.name, name },
+              { onSuccess: close },
             )
           }
         />

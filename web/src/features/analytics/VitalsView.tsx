@@ -13,6 +13,7 @@ import {
   vitalDimensions,
   vitals,
 } from "./data";
+import { deviceFilters } from "./deviceFilters";
 import { Labeled } from "./icons";
 import { chartMarkers, count, shown } from "./parts";
 
@@ -102,19 +103,12 @@ export function VitalsView({
   onMetric: (m: Vital) => void;
   onDevice: (d: string | undefined) => void;
 }) {
-  const usable = filters.filter(
-    (f) =>
-      (vitalDimensions as readonly string[]).includes(f.dimension) &&
-      f.dimension !== "device",
-  );
+  const asked = deviceFilters(filters, vitalDimensions, device);
   const skipped = filters.filter(
     (f) => !(vitalDimensions as readonly string[]).includes(f.dimension),
   );
-  const query = device
-    ? [...usable, { dimension: "device", op: "is" as const, value: device }]
-    : usable;
   const { data, error, refetch } = useQuery(
-    siteVitalsQuery(project, site, range, query, metric),
+    siteVitalsQuery(project, site, range, asked.filters, metric),
   );
   if (error) return <ErrorBlock error={error} onRetry={() => refetch()} />;
   if (!data) return <p className="text-mut">Loading…</p>;
@@ -141,18 +135,20 @@ export function VitalsView({
         <p className="text-warn-text">{data.store_error}</p>
       )}
       <div className="flex flex-wrap items-center gap-3 text-xs">
-        <span className="seg">
-          {devices.map(([label, d]) => (
-            <button
-              key={label}
-              type="button"
-              aria-pressed={device === d}
-              onClick={() => onDevice(d)}
-            >
-              {label}
-            </button>
-          ))}
-        </span>
+        {!asked.byFilter && (
+          <span className="seg">
+            {devices.map(([label, d]) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={device === d}
+                onClick={() => onDevice(d)}
+              >
+                {label}
+              </button>
+            ))}
+          </span>
+        )}
         <span className="flex flex-wrap items-center gap-x-3 text-faint">
           <span>
             <span className="text-ok">●</span> good

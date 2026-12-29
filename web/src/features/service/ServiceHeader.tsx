@@ -22,6 +22,7 @@ import type { ServiceRef, ServiceView } from "../../data/types";
 import { watchQuery } from "../../data/watch";
 import { type Shortcut, useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
+import { copyText } from "../../ui/copyText";
 import { Dialog } from "../../ui/Dialog";
 import { ago, plural, since } from "../../ui/format";
 import {
@@ -553,8 +554,7 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   );
   const statusCli = `dock status ${flags}`;
   const copyCli = async (cli: string) => {
-    await navigator.clipboard.writeText(cli);
-    notify("Copied the command", "info");
+    if (await copyText(cli)) notify("Copied the command", "info");
   };
 
   // saying why and what would allow it (ADR 0080).

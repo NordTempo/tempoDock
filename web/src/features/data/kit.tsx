@@ -1,5 +1,6 @@
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { CliHint } from "../../ui/CliHint";
+import { copyText } from "../../ui/copyText";
 import "./g.css";
 
 type BtnProps = ComponentProps<"button"> & {
@@ -91,8 +92,7 @@ export function CopyBtn({
       onMouseLeave={() => setCopied(false)}
       onBlur={() => setCopied(false)}
       onClick={async () => {
-        await navigator.clipboard.writeText(text);
-        setCopied(true);
+        if (await copyText(text)) setCopied(true);
       }}
     >
       {copied ? "Copied" : label}

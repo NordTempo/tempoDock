@@ -7,6 +7,7 @@ import {
 } from "../../data/queries";
 import type { DomainPath, ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
+import { copyText } from "../../ui/copyText";
 import {
   Button,
   Confirm,
@@ -222,9 +223,8 @@ export function PathRow({
               <>
                 <MoreItem
                   close={close}
-                  onClick={() => {
-                    void navigator.clipboard.writeText(p.url);
-                    notify(`Copied ${p.url}`);
+                  onClick={async () => {
+                    if (await copyText(p.url)) notify(`Copied ${p.url}`);
                   }}
                 >
                   Copy its address

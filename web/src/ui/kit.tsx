@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { AuditEvent, EnvironmentLock } from "../data/types";
 import { CliHint } from "./CliHint";
+import { copyText } from "./copyText";
 import { Dialog } from "./Dialog";
 import { clock } from "./format";
 import { useEventListener, useTimeout } from "./hooks";
@@ -197,7 +198,7 @@ export function CopyButton({
       primary={primary}
       aria-label={`${label}: ${text}`}
       onClick={async () => {
-        await navigator.clipboard.writeText(text);
+        if (!(await copyText(text))) return;
         setCopied(true);
         reset.start(() => setCopied(false), 1500);
       }}
@@ -217,7 +218,7 @@ function CopyCommand({ text }: { text: string }) {
       title={text}
       aria-label={`Copy command: ${text}`}
       onClick={async () => {
-        await navigator.clipboard.writeText(text);
+        if (!(await copyText(text))) return;
         setCopied(true);
         reset.start(() => setCopied(false), 1500);
       }}

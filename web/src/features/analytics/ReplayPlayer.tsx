@@ -1,3 +1,4 @@
+import { copyText } from "../../ui/copyText";
 import "@rrweb/replay/dist/style.css";
 import { Replayer } from "@rrweb/replay";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
@@ -13,12 +14,13 @@ import {
   parseFilter,
   type RecordedEvent,
   type ReplayDetail,
+  replayDimensions,
   replayQuery,
   siteAssetPath,
   siteReplaysQuery,
   sitesQuery,
 } from "./data";
-import { replayFilters } from "./ReplaysView";
+import { deviceFilters } from "./deviceFilters";
 import { resolveRange } from "./ranges";
 import { assetRewriter } from "./replayAssets";
 
@@ -161,7 +163,7 @@ function Walk({
       project,
       site,
       resolveRange(list.range ?? "30d", created),
-      replayFilters(filters, list.device),
+      deviceFilters(filters, replayDimensions, list.device).filters,
       !!list.errors,
     ),
   );
@@ -357,7 +359,7 @@ function Player({
             onClick={() => {
               const u = new URL(window.location.href);
               u.searchParams.set("t", String(Math.floor(now / 1000)));
-              void navigator.clipboard.writeText(u.toString());
+              void copyText(u.toString());
             }}
           >
             Copy link at {mmss(now)}

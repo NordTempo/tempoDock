@@ -70,8 +70,8 @@ export function useRequestsIfAdmin(): AccessRequest[] {
 
 /**
  * A request was filed, decided or finished: insert or replace it in the
- * list and the detail, where cached. Events carry no arguments, so the
- * detail keeps the ones it loaded.
+ * list and the detail, where cached. Events carry neither arguments nor
+ * what depends on who looks, so the detail and the row keep theirs.
  */
 export function applyAccessRequestEvent(
   queryClient: QueryClient,
@@ -79,7 +79,10 @@ export function applyAccessRequestEvent(
 ) {
   queryClient.setQueryData<AccessRequest[]>(requestKeys.list, (list) =>
     list
-      ? [request, ...list.filter((r) => r.id !== request.id)]
+      ? [
+          { ...request, decide: list.find((r) => r.id === request.id)?.decide },
+          ...list.filter((r) => r.id !== request.id),
+        ]
           .sort((a, b) => b.id - a.id)
           .slice(0, LIMIT)
       : list,
@@ -90,6 +93,8 @@ export function applyAccessRequestEvent(
       old && {
         ...request,
         args: old.args,
+        decide: old.decide,
+        changes: old.changes,
         changes_since: old.changes_since,
       },
   );

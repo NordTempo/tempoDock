@@ -6,6 +6,7 @@ import { useIsAdmin, useSession } from "../../data/queries";
 import type { Scope, User } from "../../data/types";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
+import { copyText } from "../../ui/copyText";
 import { Dialog } from "../../ui/Dialog";
 import { ago, day, plural } from "../../ui/format";
 import {
@@ -107,10 +108,8 @@ function Members() {
                 <MoreItem
                   close={close}
                   onClick={async () => {
-                    await navigator.clipboard.writeText(
-                      cliLines(enforce).join("\n"),
-                    );
-                    notify("Copied the dock commands for members");
+                    if (await copyText(cliLines(enforce).join("\n")))
+                      notify("Copied the dock commands for members");
                   }}
                 >
                   Copy CLI commands
