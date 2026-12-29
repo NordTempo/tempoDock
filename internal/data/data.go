@@ -361,7 +361,7 @@ type CancelResult struct {
 	Running time.Duration
 }
 
-const grantsVersion = 3
+const grantsVersion = 4
 
 // GrantsHash identifies what the roles' grants were synced for:
 // every table's columns and which of them are hidden from the masked

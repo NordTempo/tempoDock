@@ -15,17 +15,17 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// startPostgres starts a Postgres that takes 10 connections, and returns a
-// function that runs a shell script in it with a backup job's environment.
+// startPostgres starts a Postgres that takes 10 connections, and returns its
+// container and a function that runs a shell script in it with a backup job's environment.
 // It has an init, as Postgres restarts when a process it inherits is killed.
-func startPostgres(t *testing.T) func(ctx context.Context, script string) (string, error) {
+func startPostgres(t *testing.T) (container string, run func(ctx context.Context, script string) (string, error)) {
 	t.Helper()
 	name := fmt.Sprintf("dock-resticpg-%d", time.Now().UnixNano())
 	if out, err := exec.Command("docker", "run", "-d", "--rm", "--init", "--name", name, "-e", "POSTGRES_PASSWORD=pw", "postgres:17-alpine", "postgres", "-c", "max_connections=10").CombinedOutput(); err != nil {
 		t.Fatalf("start postgres: %v: %s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
-	run := func(ctx context.Context, script string) (string, error) {
+	run = func(ctx context.Context, script string) (string, error) {
 		args := []string{"exec", "-i"}
 		for k, v := range dbEnv(Source{Kind: apitypes.BackupPostgres, Host: "127.0.0.1", Port: 5432, User: "postgres", Password: "pw", Database: "postgres"}) {
 			args = append(args, "-e", k+"="+v)
@@ -40,7 +40,7 @@ func startPostgres(t *testing.T) func(ctx context.Context, script string) (strin
 	for start := time.Now(); ; time.Sleep(200 * time.Millisecond) {
 		out, err := run(t.Context(), "psql -qc 'SELECT 1'")
 		if err == nil {
-			return run
+			return name, run
 		}
 		if time.Since(start) > time.Minute {
 			t.Fatalf("postgres isn't up: %s", out)
@@ -54,7 +54,7 @@ func startPostgres(t *testing.T) func(ctx context.Context, script string) (strin
 // stopped.
 func TestIntegrationPostgresBackupStopsAtALock(t *testing.T) {
 	t.Parallel()
-	inPostgres := startPostgres(t)
+	_, inPostgres := startPostgres(t)
 	if out, err := inPostgres(t.Context(), `psql -v ON_ERROR_STOP=1 -q <<'SQL'
 CREATE TABLE notes AS SELECT n, md5(n::text) || md5((-n)::text) AS body FROM generate_series(1, 200000) n;
 CREATE VIEW seen AS SELECT * FROM notes;

@@ -357,6 +357,15 @@ const (
 // out: a job's PGOPTIONS.
 const PostgresOptions = `-c role=none -c local_preload_libraries= -c idle_session_timeout=0 -c row_security=off`
 
+// PostgresQuiet, in a job's script before it loads rows as PGUSER, keeps
+// what its sessions load out of the server's log: errors, which quote the
+// rows Postgres refuses and which the job still prints, and the row a
+// session was at when it was ended. A login that isn't a superuser may not
+// ask for that, and loads all the same.
+const PostgresQuiet = `QUIET="${PGOPTIONS:-} -c log_min_messages=log -c log_min_error_statement=panic -c log_error_verbosity=terse"
+if PGOPTIONS="$QUIET" psql -XAtqc 'SELECT 1' >/dev/null 2>&1; then export PGOPTIONS="$QUIET"; fi
+`
+
 // NotBackedUp starts the line in a shared database's backup that names the
 // databases that couldn't be dumped, or "-" (Named). The others are in the
 // snapshot.
@@ -413,7 +422,8 @@ const NotRestored = "dock: databases that were not restored:"
 // superuser makes them, as some are another role's, and they run no code.
 // One that passed a grant on may not see into the schema any more, or be a
 // new role by its name, so all of them may meanwhile, by a role of their
-// own, ROLE_all. Only a new database gets extensions: no superuser runs
+// own, ROLE_all. What ROLE loads stays out of the server's log, as with
+// PostgresQuiet. Only a new database gets extensions: no superuser runs
 // their scripts where a project can make things. The roles it makes get
 // the comment $MARK, and unload ends them.
 const pgLoad = pgWithin + `load() {
@@ -448,6 +458,9 @@ SQL
   fi
   psql -Xq -1 -v ON_ERROR_STOP=1 -v owner="$3" -v role="$4" -v mark="$MARK" >/dev/null <<SQL
 CREATE ROLE :"role" LOGIN PASSWORD '$P' IN ROLE :"owner";
+ALTER ROLE :"role" SET log_min_messages = 'log';
+ALTER ROLE :"role" SET log_min_error_statement = 'panic';
+ALTER ROLE :"role" SET log_error_verbosity = 'terse';
 COMMENT ON ROLE :"role" IS :'mark';
 SQL
   pg_restore -l "$1" > "$1.all"
@@ -509,7 +522,7 @@ SQL
 // (RestoreDatabaseEnv). Roles that the snapshot has and the server doesn't,
 // which the data's grants may name, are made too; all the roles it makes
 // bear data.RestoreMark, for data.Sharer to drop.
-const RestoreDatabaseScript = prelude + pgLoad + pgUnload + `MARK='` + data.RestoreMark + `'
+const RestoreDatabaseScript = prelude + PostgresQuiet + pgLoad + pgUnload + `MARK='` + data.RestoreMark + `'
 D=` + pgAllDir + `
 trap 'rm -rf "$D"' EXIT
 rm -rf "$D" && mkdir -p "$D"
@@ -1084,7 +1097,7 @@ func RestoreScript(kind apitypes.BackupKind, dataDir string) (string, error) {
 	dump := `$R dump --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" `
 	switch kind {
 	case apitypes.BackupPostgres:
-		return prelude + `FILES="$($R ls --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" /)"
+		return prelude + PostgresQuiet + `FILES="$($R ls --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" /)"
 case "$FILES" in
 */` + pgAllRoles + `*)
 ` + pgAllLoad + `;;

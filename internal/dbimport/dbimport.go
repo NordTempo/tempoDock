@@ -389,7 +389,7 @@ func (d *Dump) Env(t Target) map[string]string {
 func (d *Dump) Script() string {
 	switch d.Format {
 	case PostgresSQL, PostgresCustom:
-		return shell + pgLoad
+		return shell + restic.PostgresQuiet + pgLoad
 	case MySQLSQL:
 		return shell + mysqlLoad
 	case MongoArchive:
