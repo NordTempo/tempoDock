@@ -317,6 +317,80 @@ func TestPITRWindowAcrossOffAndOn(t *testing.T) {
 	}
 }
 
+// TestPITRArchiveWithTwoHistories: a WAL file archived twice with different
+// contents opens an alert, since nothing restores from such an archive;
+// a new archive resolves it, and so does turning point-in-time restore off.
+func TestPITRArchiveWithTwoHistories(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	h.baseJobs()
+	var keys atomic.Pointer[[]string]
+	keys.Store(&[]string{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `<ListBucketResult><IsTruncated>false</IsTruncated>`)
+		for _, k := range *keys.Load() {
+			_, _ = io.WriteString(w, `<Contents><Key>`+k+`</Key><Size>1</Size></Contents>`)
+		}
+		_, _ = io.WriteString(w, `</ListBucketResult>`)
+	}))
+	t.Cleanup(srv.Close)
+	h.offBoxBackupsAt(srv.URL)
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(true, 7)); err != nil {
+		t.Fatal(err)
+	}
+	h.wait(db, 2)
+	ss, err := h.c.loadService(h.ctx, 1, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bases []store.Backup
+	h.until("the base backup", func() bool {
+		bases, err = h.c.store.ListPITRBases(h.ctx, ss.svc.ID)
+		return err == nil && len(bases) == 1 && bases[0].WalStart != ""
+	})
+	h.untilNoFirstBase(ss)
+	cfg, err := h.c.pitr.Config(h.ctx, ss.svc.ID, bases[0].WalGeneration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archivedTwice := func(file string) {
+		now := time.Now()
+		keys.Store(&[]string{walarchive.Key(cfg.Prefix, file, now), walarchive.Key(cfg.Prefix, file, now.Add(time.Minute))})
+		h.c.pitr.PruneWAL(h.ctx, ss.public())
+	}
+	key := pitr.TwiceKey(ss.public())
+
+	archivedTwice("000000010000000000000004")
+	if a := h.openAlert(key, true); !strings.Contains(a.Message, "000000010000000000000004") {
+		t.Fatalf("the alert says %q", a.Message)
+	}
+	archivedTwice("000000010000000000000002") // before the base backup, so deleted
+	h.openAlert(key, false)
+
+	archivedTwice("000000010000000000000004")
+	h.openAlert(key, true)
+	if err := h.c.pitr.Renew(h.ctx, ss.public()); err != nil {
+		t.Fatal(err)
+	}
+	h.openAlert(key, false)
+
+	pr, err := h.c.store.GetPITR(h.ctx, ss.svc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = h.c.pitr.Config(h.ctx, ss.svc.ID, pr.Generation); err != nil {
+		t.Fatal(err)
+	}
+	archivedTwice("000000010000000000000004")
+	h.openAlert(key, true)
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(false, 7)); err != nil {
+		t.Fatal(err)
+	}
+	h.wait(db, 3)
+	h.openAlert(key, false)
+}
+
 // TestPITROffRestartFails: a turn-off whose restart release fails never
 // leaves a database archiving without its archiver. With the old
 // container still running it stays on, archiver and all, and the audit

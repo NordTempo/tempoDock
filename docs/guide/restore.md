@@ -190,6 +190,11 @@ dock backup pitr off db             # restarts db without archiving
   restores into a new service like a running one; `--to-time latest`
   gets that last commit.
 
+- **"can't be restored to a point in time"** is an alert for an archive
+  that holds two histories, which an in-place restore could leave in
+  earlier versions of Dock. Turn point-in-time restore off and on again:
+  that starts a new archive, and the alert resolves.
+
 ### When archiving stalls
 
 If the storage stops answering, or its keys stop working, Postgres keeps

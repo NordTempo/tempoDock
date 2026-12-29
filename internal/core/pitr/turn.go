@@ -79,6 +79,7 @@ func (s *Service) recordOff(ctx context.Context, svc scope.Service) error {
 	}
 	s.removeArchiver(ctx, svc)
 	s.d.Alerts.Signal(ctx, alerts.Signal{Key: AlertKey(svc), Resolve: true})
+	s.d.Alerts.Signal(ctx, alerts.Signal{Key: TwiceKey(svc), Resolve: true})
 	return nil
 }
 
@@ -233,7 +234,11 @@ func (s *Service) Moved(ctx context.Context) {
 // it, then Active; on an error keep the data as it is. An archiver that
 // can't move goes, and the database keeps its WAL until Active starts one.
 func (s *Service) Renew(ctx context.Context, svc scope.Service) error {
-	return s.ArchiveInto(ctx, svc, NewGeneration())
+	if err := s.ArchiveInto(ctx, svc, NewGeneration()); err != nil {
+		return err
+	}
+	s.d.Alerts.Signal(ctx, alerts.Signal{Key: TwiceKey(svc), Resolve: true})
+	return nil
 }
 
 // ArchiveInto makes generation the one svc archives into when it has
