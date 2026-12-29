@@ -786,11 +786,12 @@ func (s *Service) deleteData(ctx context.Context, svc scope.Service, name string
 // Discard ends c, the only connection to the database called name, and
 // deletes that. What fails here is in its error, and DropPreviews tries
 // again, also after a restart. Nobody can connect to the database or
-// restore it meanwhile.
+// restore it meanwhile, and one that is being restored stays, as data no
+// project uses.
 func (s *Service) Discard(ctx context.Context, svc scope.Service, c store.DatabaseConnection, name string) error {
 	release, ok := s.take(svc.Svc.ID, name)
 	if !ok {
-		return errors.Join(beingChanged(name), s.disconnect(ctx, svc, c, true))
+		return errors.Join(beingChanged(name), s.disconnect(ctx, svc, c, false))
 	}
 	defer release()
 	err := s.disconnect(ctx, svc, c, true)

@@ -487,6 +487,58 @@ func TestMoveOutlivesDock(t *testing.T) {
 	}
 }
 
+// A failed move whose undo can't be saved stays open until it can.
+func TestMoveWhoseUndoFails(t *testing.T) {
+	t.Parallel()
+	h := newSharedHarness(t)
+	h.movable()
+	h.rt.OnJobContext(func(_ context.Context, spec node.JobSpec) (node.JobResult, error) {
+		if spec.Stream == nil {
+			return node.JobResult{}, fake.ErrDefault
+		}
+		return node.JobResult{ExitCode: 1}, nil
+	})
+	h.exec("CREATE TRIGGER stuck BEFORE DELETE ON database_connections BEGIN SELECT RAISE(ABORT, 'the disk is full'); END")
+	if _, err := h.moveIn("db"); CodeOf(err) != apitypes.CodeConflict {
+		t.Errorf("a move that fails: %v", err)
+	}
+	if moves, err := h.store.ListDatabaseMoves(h.ctx); err != nil || len(moves) != 1 {
+		t.Errorf("the move was forgotten: %+v, %v", moves, err)
+	}
+	h.exec("DROP TRIGGER stuck")
+	h.until("the move to be undone", func() bool {
+		moves, err := h.store.ListDatabaseMoves(h.ctx)
+		return err == nil && len(moves) == 0 && h.engine.logins(h.id) == "" && slices.Equal(h.engine.deleted(), []string{"shop"})
+	})
+}
+
+// What someone restores where a failed move's copy was is theirs.
+func TestFailedMoveKeepsWhatIsBeingRestored(t *testing.T) {
+	t.Parallel()
+	h := newSharedHarness(t)
+	h.app("shop")
+	h.connect(apitypes.ConnectDatabaseRequest{Project: "shop"})
+	main, err := h.c.loadService(h.ctx, testSystem.OrgID, h.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := h.store.ListDatabaseConnections(h.ctx, h.id)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("%+v, %v", rows, err)
+	}
+	if _, err := h.c.shared.Restore(h.ctx, main.public(), "shop", func(context.Context, string, string) error {
+		if err := h.c.shared.Discard(h.ctx, main.public(), rows[0].DatabaseConnection, "shop"); CodeOf(err) != apitypes.CodeConflict {
+			t.Errorf("discard what is being restored: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ended, err := h.store.ListEndedPreviewDatabases(h.ctx); err != nil || len(ended) != 0 {
+		t.Errorf("the restored data is to be deleted: %+v, %v", ended, err)
+	}
+}
+
 // Dock deletes what it still has to, never a newer database that got the
 // name meanwhile.
 func TestDeletingLaterKeepsNewerData(t *testing.T) {
