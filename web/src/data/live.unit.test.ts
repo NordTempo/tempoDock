@@ -1,30 +1,14 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { createServer, type ViteDevServer } from "vite";
+import { appModules } from "../../scripts/lib/appModules.ts";
 import type { LiveEvent, ProjectOverview } from "./types.ts";
 
-// Vite loads live.ts, which imports as the app does and needs a page.
-let vite: ViteDevServer;
-let applyLiveEvent: typeof import("./live.ts").applyLiveEvent;
-let eventsMissed: typeof import("./soon.ts").eventsMissed;
-
-before(async () => {
-  const storage = { getItem: () => null, setItem() {}, removeItem() {} };
-  const location = new URL("http://dock.test/");
-  Object.assign(globalThis, { location, localStorage: storage });
-  Object.assign(globalThis, { window: globalThis });
-  vite = await createServer({
-    configFile: false,
-    appType: "custom",
-    logLevel: "error",
-    optimizeDeps: { noDiscovery: true },
-    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
-  });
-  ({ applyLiveEvent } = await vite.ssrLoadModule("/src/data/live.ts"));
-  ({ eventsMissed } = await vite.ssrLoadModule("/src/data/soon.ts"));
-});
-after(() => vite?.close());
+const load = await appModules();
+const { applyLiveEvent } =
+  await load<typeof import("./live.ts")>("/src/data/live.ts");
+const { eventsMissed } =
+  await load<typeof import("./soon.ts")>("/src/data/soon.ts");
 
 const release = (number: number, status: string) => ({ number, status });
 const overview = {

@@ -15,7 +15,8 @@ import {
   Panel,
   StateText,
 } from "../../ui/kit";
-import { publishState, statusQueries, useCreateStatusPage } from "./data";
+import { useCreateStatusPage } from "./actions";
+import { publishState, statusQueries } from "./data";
 import { OutsideChecks } from "./OutsideChecks";
 
 /**

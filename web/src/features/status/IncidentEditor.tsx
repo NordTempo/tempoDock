@@ -23,6 +23,14 @@ import {
   StateText,
 } from "../../ui/kit";
 import {
+  useDeleteIncident,
+  useEditIncidentUpdate,
+  useOpenIncident,
+  usePostIncidentUpdate,
+  useScheduleMaintenance,
+  useUpdateIncident,
+} from "./actions";
+import {
   type IncidentState,
   impacts,
   incidentState,
@@ -32,12 +40,6 @@ import {
   type StatusPage,
   statusQueries,
   statusState,
-  useDeleteIncident,
-  useEditIncidentUpdate,
-  useOpenIncident,
-  usePostIncidentUpdate,
-  useScheduleMaintenance,
-  useUpdateIncident,
 } from "./data";
 import { Sources } from "./parts";
 

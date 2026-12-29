@@ -7,7 +7,7 @@ import {
 import { useDelayed } from "../ui/hooks";
 
 /** How long the stream is down before the strip shows: a blip says nothing. */
-export const NOT_LIVE_DELAY = 2000;
+const NOT_LIVE_DELAY = 2000;
 
 /**
  * Says so when the live stream is down, so a page that stopped updating

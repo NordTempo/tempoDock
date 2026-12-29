@@ -94,8 +94,7 @@
         "src/data/soon.ts",
         "src/api/events.ts",
         "src/recorder/**",
-        "**/*.test.ts",
-        "**/*.test.tsx"
+        "**/*.test.ts"
       ],
       "linter": { "rules": { "style": { "noRestrictedGlobals": "off" } } }
     },

@@ -5,14 +5,12 @@ import { useSession } from "../../data/queries";
 import { ago, day, plural } from "../../ui/format";
 import { Button, Confirm, ErrorText, Glyph, SectionHead } from "../../ui/kit";
 import {
-  type Factor,
-  type TOTPSetup,
-  twoFactorQuery,
   useAddPasskey,
   useNewRecoveryCodes,
   useRemoveFactor,
   useStartTOTP,
-} from "./data";
+} from "./actions";
+import { type Factor, type TOTPSetup, twoFactorQuery } from "./data";
 
 const SetupTOTP = lazy(() => import("./SetupTOTP"));
 const RecoveryCodesDialog = lazy(() => import("./RecoveryCodesDialog"));

@@ -26,12 +26,11 @@ import {
   Strip,
 } from "../uptime/UptimePanel";
 import {
-  type OutsideCheck,
-  statusQueries,
   useAddOutsideCheck,
   useRemoveOutsideCheck,
   useUpdateOutsideCheck,
-} from "./data";
+} from "./actions";
+import { type OutsideCheck, statusQueries } from "./data";
 
 // The organization's checks of sites outside Dock (ADR 0055), under its
 
