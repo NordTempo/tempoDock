@@ -114,8 +114,10 @@ import's, and closing the page or pressing Ctrl-C cancels it.
 After an import that failed into MySQL, MariaDB or MongoDB, its snapshot
 is kept until a restore in place or an import succeeds, or you delete it.
 With five of them (`[backup] snapshot_keep`) the next import is refused:
-restore one in place, which gives all of them back to the usual cleanup,
-or delete one you don't need.
+restore the one with the data you want in place, or delete one you don't
+need. Each is from before its own failure, so later ones can include what
+an earlier failure left. Once a restore succeeds, the usual cleanup may
+delete the others.
 
 Any of them may be gzipped; the format is read from the file itself.
 Not taken: `pg_dumpall` files, pg_dump's tar and directory formats,

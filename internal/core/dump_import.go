@@ -142,9 +142,9 @@ func (c *Core) canKeepAnother(ctx context.Context, ss svcScope, t dbtemplates.Te
 	if most, _ := c.snapshotKeep(); len(snaps) < most {
 		return nil
 	}
-	newest := snaps[len(snaps)-1].ID
-	return conflict("nothing was imported: %s keeps %s from failed imports and restores (%s), the most at once. Restore the one with the data you want in place, such as `dock volume snapshot restore %d --in-place -s %s`: once that succeeds, all of them are cleaned up as usual. Or delete one you don't need, such as `dock volume snapshot delete %d -s %s`. Then import again",
-		ss, plural(len(snaps), "snapshot"), snapshotNumbers(snaps), newest, ss.svc.Name, newest, ss.svc.Name)
+	where := fmt.Sprintf("-p %s -e %s -s %s", ss.project.Name, ss.env.Name, ss.svc.Name)
+	return conflict("nothing was imported: %s keeps %s from failed imports and restores (%s), the most at once. Each is from before its own failure, so later ones can include what an earlier failure left. Restore the one with the data you want, such as with `dock volume snapshot restore %d --in-place %s`: once that succeeds, the usual cleanup may delete the others. Or delete one you don't need, such as with `dock volume snapshot delete %d %s`. Then import again",
+		ss, plural(len(snaps), "snapshot"), snapshotNumbers(snaps), snaps[0].ID, where, snaps[len(snaps)-1].ID, where)
 }
 
 // importFailed gives an import that couldn't finish a code, so its reason

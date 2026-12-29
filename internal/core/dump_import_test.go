@@ -163,8 +163,9 @@ func TestFailedImportsKeepALimitedNumberOfSnapshots(t *testing.T) {
 	before := ids(db)
 	dump, err := load(db)
 	want := fmt.Sprintf("(%d, %d), the most at once", before[1], before[0])
-	if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), want) || dump.Len() != int(dump.Size()) {
-		t.Fatalf("an import past the limit read %d bytes: %v, want it to list %s", int(dump.Size())-dump.Len(), err, want)
+	restore := fmt.Sprintf("restore %d --in-place -p shop -e production -s db`", before[1])
+	if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), restore) || dump.Len() != int(dump.Size()) {
+		t.Fatalf("an import past the limit read %d bytes: %v, want it to list %s and say to %s", int(dump.Size())-dump.Len(), err, want, restore)
 	}
 	if after := ids(db); !slices.Equal(after, before) {
 		t.Fatalf("snapshots %v, want %v as before", after, before)
