@@ -44,7 +44,7 @@ func (d *decisions) done(id int64) {
 	d.mu.Unlock()
 }
 
-func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChangeset {
+func (p *Panel[D]) changesetFor(ctx context.Context, a Actor, tg *target[D], cs Changeset) apitypes.DataChangeset {
 	expires := cs.ExpiresAt
 	out := apitypes.DataChangeset{
 		ID: cs.ID, Status: cs.Status, Author: cs.Author, AuthorKind: cs.AuthorKind,
@@ -60,12 +60,12 @@ func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChange
 		for i, cf := range out.Conflicts {
 			out.Conflicts[i].Message = maskRefusal(tg.db.Engine, cf)
 		}
-	}
-	if changes, conflicts, touched := maskChanges(out.Changes, out.Conflicts, tg.sensitive, marksArePaths(tg.db.Engine)); touched {
-		out.Changes, out.Conflicts, out.SQL = changes, conflicts, p.redact(tg.db.Engine, out.SQL)
-		if _, ok := tg.eng.(data.MasksItself); ok {
+		if changes, conflicts, touched := maskChanges(out.Changes, out.Conflicts, p.hides(ctx, a, tg)); touched {
+			out.Changes, out.Conflicts, out.SQL = changes, conflicts, p.redact(tg.db.Engine, out.SQL)
+			if _, ok := tg.eng.(data.MasksItself); ok {
 
-			out.SQL = redactedText
+				out.SQL = redactedText
+			}
 		}
 	}
 	if keys, conflicts, touched := maskKeyChanges(out.KeyChanges, out.Conflicts, tg.sensitiveKeys); touched {
@@ -183,50 +183,63 @@ func hasOverlap[V any](m map[string]V, col string, paths bool) bool {
 	return false
 }
 
-// maskChanges leaves out the values of sensitive columns, and in their
-// tables those of columns a change only compares: one may be generated
-// from a sensitive column, which this can't tell without the database.
-func maskChanges(changes []apitypes.DataChange, conflicts []apitypes.DataConflict, sensitive []apitypes.DataColumnRef, paths bool) ([]apitypes.DataChange, []apitypes.DataConflict, bool) {
+// hides returns what tells the columns of a stored change that the caller
+// sees masked. Where marks aren't paths it needs the schema, for the
+// computed columns and the tables that share rows with a marked one: a
+// column the schema lacks is masked, and so is every one when the schema
+// can't be read.
+func (p *Panel[D]) hides(ctx context.Context, a Actor, tg *target[D]) func(table, column string) bool {
+	if marksArePaths(tg.db.Engine) {
+		return func(table, column string) bool {
+			return slices.ContainsFunc(tg.sensitive, func(m apitypes.DataColumnRef) bool {
+				return table == m.Schema+"."+m.Table && overlaps(column, m.Column, true)
+			})
+		}
+	}
+	shown := map[string]map[string]bool{}
+	if t, ok := tg.eng.(data.Tables); ok && tg.t.Dial != nil {
+		s, err := t.Schema(ctx, tg.t, tg.call(a, false), tg.sensitive)
+		if err != nil {
+			p.log.Warn("read the schema to mask a changeset", "database", tg.db.Name, "err", err)
+		}
+		for _, tb := range s.Tables {
+			marked := slices.ContainsFunc(tb.Columns, func(c apitypes.DataColumn) bool { return c.Sensitive })
+			cols := map[string]bool{}
+			for _, c := range tb.Columns {
+				cols[c.Name] = !c.Sensitive && (!marked || !c.Computed())
+			}
+			shown[tb.Schema+"."+tb.Name] = cols
+		}
+	}
+	return func(table, column string) bool { return !shown[table][column] }
+}
+
+func maskChanges(changes []apitypes.DataChange, conflicts []apitypes.DataConflict, hides func(table, column string) bool) ([]apitypes.DataChange, []apitypes.DataConflict, bool) {
+	changes, conflicts = slices.Clone(changes), slices.Clone(conflicts)
 	touched := false
 	for i, ch := range changes {
-		var hide []string
-		for _, col := range sensitive {
-			if touches(ch, col, paths) {
-				hide = append(hide, col.Column)
-			}
-			if paths || ch.Table != col.Schema+"."+col.Table {
-				continue
-			}
-			for name := range ch.Old {
-				if _, written := ch.New[name]; !written {
-					hide = append(hide, name)
-				}
-			}
-		}
-		if len(hide) > 0 && !touched {
-			touched = true
-			changes, conflicts = slices.Clone(changes), slices.Clone(conflicts)
-		}
-		for _, col := range hide {
-			ch.Key, ch.Old, ch.New = without(ch.Key, col, paths), without(ch.Old, col, paths), without(ch.New, col, paths)
-			changes[i] = ch
-			for j, cf := range conflicts {
-				if cf.Change == i {
-					conflicts[j].Current = without(cf.Current, col, paths)
-				}
+		hide := func(column string) bool { return hides(ch.Table, column) }
+		key, inKey := without(ch.Key, hide)
+		old, inOld := without(ch.Old, hide)
+		now, inNew := without(ch.New, hide)
+		ch.Key, ch.Old, ch.New = key, old, now
+		changes[i] = ch
+		touched = touched || inKey || inOld || inNew
+		for j, cf := range conflicts {
+			if cf.Change == i {
+				current, inCurrent := without(cf.Current, hide)
+				conflicts[j].Current = current
+				touched = touched || inCurrent
 			}
 		}
 	}
 	return changes, conflicts, touched
 }
 
-func without[V any](m map[string]V, col string, paths bool) map[string]V {
-	if !hasOverlap(m, col, paths) {
-		return m
-	}
-	m = maps.Clone(m)
-	maps.DeleteFunc(m, func(k string, _ V) bool { return overlaps(k, col, paths) })
-	return m
+func without[V any](m map[string]V, hide func(column string) bool) (map[string]V, bool) {
+	out := maps.Clone(m)
+	maps.DeleteFunc(out, func(k string, _ V) bool { return hide(k) })
+	return out, len(out) != len(m)
 }
 
 func isAuthor(a Actor, cs Changeset) bool {
@@ -258,8 +271,9 @@ func (p *Panel[D]) checkSensitiveChanges(ctx context.Context, a Actor, tg *targe
 	return nil
 }
 
-// withComputed is the sensitive columns and, in their tables, the computed
-// ones, whose value in a conflict would tell a sensitive one's.
+// withComputed is the sensitive columns, those of the tables that share
+// rows with theirs and, in all these, the computed ones, whose value in a
+// conflict would tell a sensitive one's.
 func (p *Panel[D]) withComputed(ctx context.Context, a Actor, tg *target[D]) ([]apitypes.DataColumnRef, error) {
 	t, ok := tg.eng.(data.Tables)
 	if !ok {
@@ -275,7 +289,7 @@ func (p *Panel[D]) withComputed(ctx context.Context, a Actor, tg *target[D]) ([]
 			continue
 		}
 		for _, col := range tb.Columns {
-			if col.Computed() {
+			if col.Sensitive || col.Computed() {
 				out = append(out, apitypes.DataColumnRef{Schema: tb.Schema, Table: tb.Name, Column: col.Name})
 			}
 		}
@@ -366,7 +380,7 @@ func (p *Panel[D]) CreateChangeset(ctx context.Context, a Actor, db *Database[D]
 		summary += " (" + req.Message + ")"
 	}
 	p.audit(ctx, a, db, apitypes.AuditDataPropose, summary, nil)
-	return p.changesetFor(tg, cs), nil
+	return p.changesetFor(ctx, a, tg, cs), nil
 }
 
 func (p *Panel[D]) loadChangeset(ctx context.Context, db *Database[D], id int64) (Changeset, error) {
@@ -380,9 +394,27 @@ func (p *Panel[D]) loadChangeset(ctx context.Context, db *Database[D], id int64)
 	return cs, err
 }
 
-func (p *Panel[D]) sensitiveTarget(ctx context.Context, db *Database[D]) (*target[D], error) {
-	tg := &target[D]{db: db, eng: p.engines[db.Engine]}
-	return tg, p.loadSensitive(ctx, tg)
+// storedTarget is db to show a stored changeset of, also while db can't be
+// reached: hides then masks more.
+func (p *Panel[D]) storedTarget(ctx context.Context, db *Database[D]) (*target[D], error) {
+	tg, err := p.load(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.loadSensitive(ctx, tg); err != nil {
+		return nil, err
+	}
+	if tg.access == nil || len(tg.sensitive) == 0 || db.Perm.Sensitive == apitypes.SensitiveVisible {
+		return tg, nil
+	}
+	conn, err := p.host.Connect(ctx, db.Host)
+	if err != nil {
+		if !errors.Is(err, ErrNotRunning) {
+			p.log.Warn("reach a database to mask its changeset", "database", db.Name, "err", err)
+		}
+		return tg, nil
+	}
+	return tg, p.useConn(tg, conn)
 }
 
 // Changesets returns the database's changesets without their changes,
@@ -416,7 +448,7 @@ func (p *Panel[D]) Changeset(ctx context.Context, a Actor, db *Database[D], id i
 	if err := RequireLevel(db.Perm, apitypes.LevelRead, "reading changesets"); err != nil {
 		return apitypes.DataChangeset{}, err
 	}
-	tg, err := p.sensitiveTarget(ctx, db)
+	tg, err := p.storedTarget(ctx, db)
 	if err != nil {
 		return apitypes.DataChangeset{}, err
 	}
@@ -424,7 +456,7 @@ func (p *Panel[D]) Changeset(ctx context.Context, a Actor, db *Database[D], id i
 	if err != nil {
 		return apitypes.DataChangeset{}, err
 	}
-	return p.changesetFor(tg, cs), nil
+	return p.changesetFor(ctx, a, tg, cs), nil
 }
 
 func (p *Panel[D]) decidable(ctx context.Context, db *Database[D], id int64, verb string) (Changeset, error) {
@@ -550,7 +582,7 @@ func (p *Panel[D]) Commit(ctx context.Context, a Actor, db *Database[D], id int6
 	if undecided != nil {
 		return apitypes.DataChangeset{}, fmt.Errorf("record the decision on changeset %d: %w", id, undecided)
 	}
-	return p.changesetFor(tg, decided), nil
+	return p.changesetFor(ctx, a, tg, decided), nil
 }
 
 // Reject rejects a pending changeset: someone with Approve, or its author
@@ -566,7 +598,7 @@ func (p *Panel[D]) Reject(ctx context.Context, a Actor, db *Database[D], id int6
 	if !isAuthor(a, cs) && !db.Perm.Approve {
 		return apitypes.DataChangeset{}, forbidden("only its author, and those with the Approver role or Full access here, can reject changeset %d", id)
 	}
-	tg, err := p.sensitiveTarget(ctx, db)
+	tg, err := p.storedTarget(ctx, db)
 	if err != nil {
 		return apitypes.DataChangeset{}, err
 	}
@@ -588,7 +620,7 @@ func (p *Panel[D]) Reject(ctx context.Context, a Actor, db *Database[D], id int6
 		summary += ": " + req.Reason
 	}
 	p.audit(ctx, a, db, apitypes.AuditDataReject, summary, nil)
-	return p.changesetFor(tg, decided), nil
+	return p.changesetFor(ctx, a, tg, decided), nil
 }
 
 func nonNilChanges(changes []apitypes.DataChange) []apitypes.DataChange {

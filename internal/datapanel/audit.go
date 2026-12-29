@@ -3,6 +3,7 @@ package datapanel
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -128,11 +129,16 @@ func (p *Panel[D]) auditBrowse(ctx context.Context, a Actor, db *Database[D], re
 	p.audit(ctx, a, db, apitypes.AuditDataBrowse, summary, nil)
 }
 
-func (p *Panel[D]) auditReveal(ctx context.Context, a Actor, tg *target[D], table string) {
+func (p *Panel[D]) auditReveal(ctx context.Context, a Actor, tg *target[D], table string, shared []string) {
 	var cols []string
 	for _, s := range tg.sensitive {
 		if s.Schema+"."+s.Table == table {
 			cols = append(cols, s.Column)
+		}
+	}
+	for _, col := range shared {
+		if !slices.Contains(cols, col) {
+			cols = append(cols, col)
 		}
 	}
 	if len(cols) == 0 || !p.browse.due(browseKey{apitypes.AuditDataReveal, ActorKey(a), tg.db.ID, table}, time.Now()) {

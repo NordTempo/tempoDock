@@ -125,6 +125,12 @@ dock db sensitive set users.password_hash users.email   # replaces the list
 dock db sensitive list
 ```
 
+`set` says which columns are no longer sensitive. In Postgres a mark also
+covers the same column in the tables that share rows with the marked one:
+its partitions, and the tables it inherits from or that inherit from it,
+in the panel and in masked copies for previews. Unmarking it in one of
+them unmarks it in all.
+
 Table pages show sensitive columns as `(masked)`. Callers without Data
 panel `full` or the Sensitive columns role there never see them: their SQL
 runs as `dock_reader_masked`, which Postgres doesn't let select them.

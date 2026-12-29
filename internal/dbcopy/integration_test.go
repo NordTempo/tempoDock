@@ -119,25 +119,33 @@ var psqlBase = []string{"psql", "-U", "postgres", "-d", "app", "-X", "-At", "-F"
 
 // pgSeed is the base's schema and rows: a users table with two sensitive
 // columns (one NOT NULL and unique), a partitioned table whose parent is
-// marked, a table referencing users, a materialized view over a masked
-// column, a trigger that must not fire on the load, and a sequence.
+// marked, a table whose child is marked, a table referencing users, a
+// materialized view over a masked column, a trigger that must not fire on
+// the load, and a sequence.
 const pgSeed = `
 CREATE TABLE users (id serial PRIMARY KEY, email text NOT NULL UNIQUE, phone varchar(20), name text NOT NULL, born date NOT NULL);
 CREATE TABLE orders (id serial PRIMARY KEY, user_id int NOT NULL REFERENCES users(id), total numeric NOT NULL);
 CREATE TABLE events (id int NOT NULL, at date NOT NULL, ip inet NOT NULL, note text) PARTITION BY RANGE (at);
 CREATE TABLE events_2026 PARTITION OF events FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
+CREATE TABLE logs (id int, host text);
+CREATE TABLE logs_old (extra text) INHERITS (logs);
+CREATE TABLE logs_new (extra text) INHERITS (logs);
 CREATE TABLE audit (n int);
 CREATE FUNCTION log_order() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN INSERT INTO audit VALUES (1); RETURN NEW; END';
 CREATE TRIGGER orders_log AFTER INSERT ON orders FOR EACH ROW EXECUTE FUNCTION log_order();
 INSERT INTO users (email, phone, name, born) VALUES ('ada@example.com', '555-1', 'Ada', '1815-12-10'), ('bob@example.com', NULL, 'Bob', '1990-01-01');
 INSERT INTO orders (user_id, total) VALUES (1, 10), (2, 20), (1, 5);
 INSERT INTO events VALUES (1, '2026-03-01', '10.0.0.1', 'secret note');
+INSERT INTO logs VALUES (1, 'host-1');
+INSERT INTO logs_old VALUES (2, 'host-2', 'secret');
+INSERT INTO logs_new VALUES (3, 'host-3', 'kept');
 CREATE MATERIALIZED VIEW emails AS SELECT email FROM users;
 `
 
 // pgMarks marks users.email (NOT NULL, unique), users.phone (nullable),
-// users.born (a NOT NULL date) and events.ip on the partitioned parent.
-var pgMarks = []Column{{"public", "users", "email"}, {"public", "users", "phone"}, {"public", "users", "born"}, {"public", "events", "ip"}}
+// users.born (a NOT NULL date), events.ip on the partitioned parent and
+// logs_old's host, which it inherits, and extra, its own.
+var pgMarks = []Column{{"public", "users", "email"}, {"public", "users", "phone"}, {"public", "users", "born"}, {"public", "events", "ip"}, {"public", "logs_old", "host"}, {"public", "logs_old", "extra"}}
 
 func pgLab(t *testing.T, image string) *lab {
 	l := newLab(t)
@@ -213,9 +221,10 @@ func testPostgresCopy(t *testing.T, image string) {
 func TestPostgresMaskedCopy(t *testing.T) {
 	l := pgLab(t, pgImage)
 	stats := l.pgCopy(pgImage, pgMarks)
-	// users (3 columns) and the partition events_2026 (ip).
-	if stats.Tables != 2 || stats.Columns != 4 {
-		t.Errorf("stats = %+v, want 2 tables and 4 columns masked", stats)
+	// users (3 columns), the partition events_2026 (ip), logs (host),
+	// logs_old (host, extra) and logs_new (host).
+	if stats.Tables != 5 || stats.Columns != 8 {
+		t.Errorf("stats = %+v, want 5 tables and 8 columns masked", stats)
 	}
 	rows := strings.Split(l.sql("preview", psqlBase, "SELECT id, email, coalesce(phone, '<null>'), name, born FROM users ORDER BY id"), "\n")
 	if len(rows) != 2 {
@@ -238,6 +247,12 @@ func TestPostgresMaskedCopy(t *testing.T) {
 	}
 	if got := l.sql("preview", psqlBase, "SELECT ip || ' ' || note FROM events"); got != "0.0.0.0/32 secret note" {
 		t.Errorf("events = %q, want the ip masked through the partition and the note kept", got)
+	}
+	if got := l.sql("preview", psqlBase, "SELECT string_agg(id || coalesce(host, ''), ',' ORDER BY id) FROM logs"); got != "1,2,3" {
+		t.Errorf("logs = %q, want the host masked in all tables", got)
+	}
+	if got := l.sql("preview", psqlBase, "SELECT coalesce((SELECT extra FROM logs_old), 'null') || ' ' || extra FROM logs_new"); got != "null kept" {
+		t.Errorf("extra = %q, want it masked in logs_old only", got)
 	}
 	if got := l.sql("preview", psqlBase, "SELECT count(*) FROM emails WHERE email LIKE '%example.com'"); got != "0" {
 		t.Errorf("the materialized view still holds %s real emails", got)

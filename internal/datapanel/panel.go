@@ -591,7 +591,7 @@ func (p *Panel[D]) Rows(ctx context.Context, a Actor, db *Database[D], req apity
 	}
 	p.auditBrowse(ctx, a, db, req)
 	if req.Reveal {
-		p.auditReveal(ctx, a, tg, req.Table)
+		p.auditReveal(ctx, a, tg, req.Table, page.Revealed)
 	}
 	return page, nil
 }
@@ -784,6 +784,29 @@ func columnsExist(s apitypes.DataSchema, refs []apitypes.DataColumnRef, paths bo
 	return nil
 }
 
+// sharedMarks is the marks behind the columns to unmark: a mark also covers
+// the tables that share rows with its own, and ends for all of them.
+func sharedMarks(schema func([]apitypes.DataColumnRef) (apitypes.DataSchema, error), marks, remove []apitypes.DataColumnRef) ([]apitypes.DataColumnRef, error) {
+	var out []apitypes.DataColumnRef
+	for _, m := range marks {
+		if !slices.ContainsFunc(remove, func(r apitypes.DataColumnRef) bool { return r != m && r.Column == m.Column }) {
+			continue
+		}
+		s, err := schema([]apitypes.DataColumnRef{m})
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(s.Tables, func(tb apitypes.DataTable) bool {
+			return slices.ContainsFunc(tb.Columns, func(c apitypes.DataColumn) bool {
+				return c.Sensitive && slices.Contains(remove, apitypes.DataColumnRef{Schema: tb.Schema, Table: tb.Name, Column: c.Name})
+			})
+		}) {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
 func (p *Panel[D]) replaceSensitive(ctx context.Context, tg *target[D], req apitypes.SetSensitiveColumnsRequest) error {
 	p.marking.Lock()
 	defer p.marking.Unlock()
@@ -840,10 +863,23 @@ func (p *Panel[D]) SetSensitiveColumns(ctx context.Context, a Actor, db *Databas
 		}
 	}
 	if t, ok := tg.eng.(data.Tables); ok && connErr == nil {
-		if s, err := t.Schema(ctx, tg.t, tg.call(a, false), nil); err == nil {
+		schema := func(marks []apitypes.DataColumnRef) (apitypes.DataSchema, error) {
+			return t.Schema(ctx, tg.t, tg.call(a, false), marks)
+		}
+		if s, err := schema(nil); err == nil {
 			if err := columnsExist(s, named, marksArePaths(tg.db.Engine)); err != nil {
 				return nil, err
 			}
+		}
+		if len(req.Remove) > 0 && !marksArePaths(tg.db.Engine) {
+			if err := p.loadSensitive(ctx, tg); err != nil {
+				return nil, err
+			}
+			shared, err := sharedMarks(schema, tg.sensitive, req.Remove)
+			if err != nil {
+				return nil, p.dataError(db, err)
+			}
+			req.Remove = slices.Concat(req.Remove, shared)
 		}
 	}
 	if err := p.replaceSensitive(ctx, tg, req); err != nil {

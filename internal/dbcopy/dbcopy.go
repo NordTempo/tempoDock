@@ -258,19 +258,16 @@ echo "` + statsMarker + ` bytes=$size tables=$tables columns=$columns"
 
 const pgPlanSQL = `WITH RECURSIVE marks AS (
   SELECT m.s, m.t, m.c FROM json_to_recordset(:'marks'::json) AS m(s text, t text, c text)
-), marked AS (
-  SELECT DISTINCT cl.oid AS rel FROM marks
+), next (rel, other) AS (
+  SELECT inhparent, inhrelid FROM pg_inherits UNION ALL SELECT inhrelid, inhparent FROM pg_inherits
+), cols (rel, c) AS (
+  SELECT cl.oid, marks.c FROM marks
   JOIN pg_namespace n ON n.nspname = marks.s
   JOIN pg_class cl ON cl.relnamespace = n.oid AND cl.relname = marks.t
-), tree (root, rel) AS (
-  SELECT rel, rel FROM marked
   UNION
-  SELECT tree.root, i.inhrelid FROM tree JOIN pg_inherits i ON i.inhparent = tree.rel
-), cols AS (
-  SELECT DISTINCT tree.rel, marks.c FROM tree
-  JOIN pg_class rc ON rc.oid = tree.root
-  JOIN pg_namespace rn ON rn.oid = rc.relnamespace
-  JOIN marks ON marks.s = rn.nspname AND marks.t = rc.relname
+  SELECT next.other, cols.c FROM cols
+  JOIN next ON next.rel = cols.rel
+  JOIN pg_attribute a ON a.attrelid = next.other AND a.attname = cols.c
 ), plan AS (
   SELECT cl.oid, n.nspname, cl.relname,
     count(*) FILTER (WHERE cols.c IS NOT NULL) AS masked,
@@ -296,7 +293,7 @@ const pgPlanSQL = `WITH RECURSIVE marks AS (
         ELSE 'NULL'
       END || ')::' || format_type(a.atttypid, a.atttypmod)
     END, ', ' ORDER BY a.attnum) AS exprs
-  FROM (SELECT DISTINCT rel FROM tree) AS leaves
+  FROM (SELECT DISTINCT rel FROM cols) AS leaves
   JOIN pg_class cl ON cl.oid = leaves.rel AND cl.relkind = 'r'
   JOIN pg_namespace n ON n.oid = cl.relnamespace
   JOIN pg_attribute a ON a.attrelid = cl.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''

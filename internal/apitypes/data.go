@@ -518,6 +518,9 @@ type DataPage struct {
 	// ExactRows is set when the request asked for Count and counting
 	// finished within the statement timeout.
 	ExactRows *int64 `json:"exact_rows,omitempty"`
+	// Revealed names the columns shown that are sensitive through a table
+	// this one shares rows with, for the audit log.
+	Revealed []string `json:"-"`
 }
 
 // DataReferencesRequest asks for the rows that reference one row through

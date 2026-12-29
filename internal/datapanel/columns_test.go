@@ -23,21 +23,20 @@ func TestColumnsExistPaths(t *testing.T) {
 }
 
 // With paths, a changeset's field that holds a marked path (or sits
-// under one) is masked with its conflict values; without, only the
-// exact column is.
+// under one) is masked with its conflict values.
 func TestMaskChangesPaths(t *testing.T) {
 	email := `"a@x"`
 	ch := []apitypes.DataChange{{Table: "app.orders", New: map[string]*string{"customer": &email, "total": &email}}}
 	cf := []apitypes.DataConflict{{Change: 0, Current: map[string]*string{"customer": &email}}}
-	marks := []apitypes.DataColumnRef{{Schema: "app", Table: "orders", Column: "customer.email"}}
-	out, conflicts, touched := maskChanges(ch, cf, marks, true)
+	p, _, _ := newTestPanel(t)
+	db := testDB(apitypes.DataPermission{Sensitive: masked})
+	db.Engine = apitypes.EngineMongoDB
+	tg := &target[string]{db: db, sensitive: []apitypes.DataColumnRef{{Schema: "app", Table: "orders", Column: "customer.email"}}}
+	out, conflicts, touched := maskChanges(ch, cf, p.hides(t.Context(), agent, tg))
 	if !touched || out[0].New["customer"] != nil || out[0].New["total"] == nil || conflicts[0].Current["customer"] != nil {
 		t.Fatalf("masked: %+v %+v", out, conflicts)
 	}
 	if ch[0].New["customer"] == nil {
 		t.Fatal("the input was changed")
-	}
-	if _, _, touched := maskChanges(ch, cf, marks, false); touched {
-		t.Fatal("an exact-column engine masked a parent")
 	}
 }
