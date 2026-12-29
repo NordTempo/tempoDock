@@ -63,7 +63,8 @@ type SnapshotRestore struct {
 	To      string `json:"to"`
 	InPlace bool   `json:"in_place"`
 	// Safety is the snapshot an in-place restore took of the data it
-	// replaced; restore it to undo.
+	// replaced; restore it to undo. For one that failed it is the one to
+	// restore, which an earlier failed restore may have taken.
 	Safety     int64        `json:"safety,omitempty"`
 	Status     BackupStatus `json:"status" enum:"running,succeeded,failed"`
 	Error      string       `json:"error,omitempty"`

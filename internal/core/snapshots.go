@@ -713,13 +713,13 @@ func (c *Core) restoreInPlace(ctx context.Context, a Actor, ss svcScope, snap st
 }
 
 func (c *Core) runRestoreInPlace(ctx context.Context, ss svcScope, snap, safety store.VolumeSnapshot, safetyVols []store.Volume, mounts []node.Mount) error {
-	return c.restoreInPlaceWith(ctx, ss, safety, safetyVols, mounts, "copy the snapshot in", func(ctx context.Context) error {
-		return c.copySnapshot(ctx, ss, snap, mounts)
+	return c.restoreInPlaceWith(ctx, ss, safety, safetyVols, mounts, "copy the snapshot in", func(ctx context.Context) ([]string, error) {
+		return strings.Fields(snap.Volumes), c.copySnapshot(ctx, ss, snap, mounts)
 	})
 }
 
 func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store.VolumeSnapshot, safetyVols []store.Volume, mounts []node.Mount,
-	what string, fill func(context.Context) error) error {
+	what string, fill func(context.Context) ([]string, error)) error {
 	active, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
 	if err != nil && !store.IsNotFound(err) {
 		c.failSafety(ctx, safety, "the service's release couldn't be read")
@@ -796,19 +796,28 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 	if err := c.pitr.Renew(ctx, ss.public()); err != nil {
 		return errors.Join(fmt.Errorf("nothing was restored: %w", err), settleTaken(ran))
 	}
-	if err := fill(ctx); err != nil {
+	volumes, err := fill(ctx)
+	if err != nil {
 		back := c.onceThere(ss.env.ServerID, func() error { return c.copySnapshot(ctx, ss, safety, mounts) })
 		if back != nil {
-			// When Dock stops, the next start puts the data back.
+			whole, kept := safety.ID, "Dock puts it back when it starts again"
 			if c.ctx.Err() == nil {
-				back = errors.Join(back, c.store.EndVolumeReplacement(ctx, ss.svc.ID))
+				whole, kept = c.keepToRestore(ctx, ss, safety.ID, true)
 			}
-			return fmt.Errorf("%s: %w; and putting the data back from snapshot %d failed too (%w), so %s stays stopped: restore snapshot %d in place again", what, err, safety.ID, back, ss.svc.Name, safety.ID)
+			return fmt.Errorf("%s: %w; and putting the data back from snapshot %d failed too (%w), so %s stays stopped: restore snapshot %d in place again; %s", what, err, safety.ID, back, ss.svc.Name, whole, kept)
 		}
 		c.archiveAsBefore(ctx, ss, archive.Generation)
-		return errors.Join(fmt.Errorf("%s: %w; the data was put back from snapshot %d", what, err, safety.ID), settleTaken(ran))
+		err = errors.Join(fmt.Errorf("%s: %w; the data was put back from snapshot %d", what, err, safety.ID), settleTaken(ran))
+		if whole, kept := c.awaited(ctx, ss); whole != 0 {
+			return fmt.Errorf("%w, which is what an earlier failed restore left, so %s stays stopped: restore snapshot %d in place again; %s", err, ss.svc.Name, whole, kept)
+		}
+		return err
 	}
-	return settleTaken(running)
+	if err := settleTaken(running); err != nil {
+		return err
+	}
+	c.releaseKept(ctx, ss, volumes)
+	return nil
 }
 
 // markReplaced takes the replacing mark off a service's snapshots: its
@@ -938,11 +947,14 @@ func (c *Core) putBackCut() {
 			case errors.Is(err, errRestoreEnded):
 				action, summary, err = "", "", nil
 			case err != nil:
-				action = "snapshot.restore_failed"
-				summary = fmt.Sprintf("a cut-off restore may have replaced part of the data, and putting it back failed, so %s stays stopped: restore snapshot %d in place. %v", ss.svc.Name, cut.safety.ID, err)
 				c.log.Error("put data back after a cut-off restore", "service", ss.String(), "snapshot", cut.safety.ID, "err", err)
-				if err := c.store.EndVolumeReplacement(c.ctx, ss.svc.ID); err != nil {
-					c.log.Error("record a cut-off restore as settled", "service", ss.String(), "err", err)
+				whole, kept := c.keepToRestore(c.ctx, ss, cut.safety.ID, true)
+				action = "snapshot.restore_failed"
+				summary = fmt.Sprintf("a cut-off restore may have replaced part of the data, and putting it back failed, so %s stays stopped: restore snapshot %d in place; %s. %v", ss.svc.Name, whole, kept, err)
+			case !cut.ran:
+				if whole, kept := c.awaited(c.ctx, ss); whole != 0 {
+					action = "snapshot.restore_failed"
+					summary += fmt.Sprintf(", which is what an earlier failed restore left, so %s stays stopped: restore snapshot %d in place; %s", ss.svc.Name, whole, kept)
 				}
 			}
 			c.volumes.Unlock(ss.svc.ID)
@@ -1255,6 +1267,9 @@ func (c *Core) pruneSnapshots(ctx context.Context, ss svcScope, taken int64) {
 	ready, failed := 0, 0
 	byServer := map[int64][]store.VolumeSnapshot{}
 	for _, r := range rows {
+		if r.Kept {
+			continue
+		}
 		status := r.Status
 		if r.ID == taken {
 			status = string(apitypes.SnapshotReady)

@@ -25,7 +25,22 @@ ORDER BY id DESC LIMIT +?;
 -- Finished snapshots taken before a time, oldest first, for retention.
 -- Ordered by started_at so it seeks volume_snapshots_started instead of
 -- scanning the table in ID order.
-SELECT * FROM volume_snapshots WHERE started_at < +? AND status != 'running' ORDER BY started_at, id LIMIT +?;
+SELECT * FROM volume_snapshots WHERE started_at < +? AND status != 'running' AND NOT kept ORDER BY started_at, id LIMIT +?;
+
+-- name: ListKeptSnapshots :many
+-- A service's snapshots that retention leaves, oldest first.
+SELECT id, volumes, awaited FROM volume_snapshots WHERE service_id = +? AND kept ORDER BY id;
+
+-- name: KeepSnapshot :exec
+UPDATE volume_snapshots SET kept = TRUE, awaited = +? WHERE id = +?;
+
+-- name: UseVolumes :many
+-- Something writes a service's volumes, so what they hold now counts.
+-- Returns the snapshot that was awaited, if any.
+UPDATE volume_snapshots SET awaited = FALSE WHERE service_id = +? AND awaited RETURNING id;
+
+-- name: ReleaseKeptSnapshot :exec
+UPDATE volume_snapshots SET kept = FALSE WHERE id = +?;
 
 -- name: DeleteSnapshot :exec
 DELETE FROM volume_snapshots WHERE id = +?;
@@ -39,7 +54,11 @@ VALUES (?, ?, ?, ?, ?, 'running', ?, ?)
 RETURNING *;
 
 -- name: FinishSnapshotRestore :exec
-UPDATE volume_snapshot_restores SET status = ?, error = ?, finished_at = ? WHERE id = +?;
+-- After one in place that failed, the snapshot to restore is the awaited one.
+UPDATE volume_snapshot_restores SET status = ?, error = ?, finished_at = ?, safety_id = COALESCE((
+    SELECT s.id FROM volume_snapshots s
+    WHERE s.service_id = volume_snapshot_restores.service_id AND s.awaited AND volume_snapshot_restores.in_place
+), safety_id) WHERE volume_snapshot_restores.id = +?;
 
 -- name: ListServiceSnapshotRestores :many
 -- A service's restores (into it, or from its snapshots), newest first.

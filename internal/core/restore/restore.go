@@ -335,10 +335,10 @@ func (r *Run) filled(log *string, then func(error)) {
 }
 
 // InPlace restores into the service itself. replace stops the service,
-// keeps its data in snapshot safetyID, calls fill and starts the service
-// again. ended, unless nil, is called once the service is free for its next
-// backup, whether that worked or not.
-func (r *Run) InPlace(safetyID int64, replace func(ctx context.Context, fill func(context.Context) error) error, ended func(ctx context.Context)) {
+// keeps its data in snapshot safetyID, calls fill, which returns the volumes
+// it replaced, and starts the service again. ended, unless nil, is called
+// once the service is free for its next backup, whether that worked or not.
+func (r *Run) InPlace(safetyID int64, replace func(ctx context.Context, fill func(context.Context) ([]string, error)) error, ended func(ctx context.Context)) {
 	s, ctx, snap := r.s, r.s.d.Ctx, short(r.Row.SnapshotID)
 	what := fmt.Sprintf("restore of backup %s in place", snap)
 	restored := fmt.Sprintf("restored backup %s into %s's volumes; restore snapshot %d in place to undo", snap, r.to.Svc.Name, safetyID)
@@ -348,9 +348,12 @@ func (r *Run) InPlace(safetyID int64, replace func(ctx context.Context, fill fun
 	s.d.Go("restoring a backup in place", func() {
 		log := ""
 		err := s.d.Caught("restoring a backup in place", func() error {
-			return replace(ctx, func(ctx context.Context) (err error) {
+			return replace(ctx, func(ctx context.Context) (volumes []string, err error) {
 				log, err = r.fill(ctx)
-				return err
+				if _, ok := dbtemplates.Of(r.to.Svc); ok {
+					return []string{dbtemplates.Volume}, err
+				}
+				return restic.RestoredVolumes(log), err
 			})
 		})
 		s.d.Locks.Unlock(r.to.Svc.ID)

@@ -640,6 +640,181 @@ func TestSnapshotRestoreNeverStartsHalfReplacedData(t *testing.T) {
 	}
 }
 
+// The snapshot a failed restore says to restore outlives retention, by
+// count and by age, however often it is tried, until a restore in place
+// succeeds. It is the one of the data as it was: what later tries take
+// holds half-replaced data, unless the service ran since.
+func TestRetentionLeavesTheSnapshotToRestore(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"copy failed", "cut off", "stopped"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.opts.Config.Backup.SnapshotKeep, h.opts.Config.Backup.SnapshotDays = 2, 1
+			h.restart()
+			h.snapshotJobs(nil)
+			app := h.volumeService("app")
+			ss, err := h.c.loadService(h.ctx, 1, app)
+			if err != nil {
+				t.Fatal(err)
+			}
+			restore := func(id int64) apitypes.SnapshotRestore {
+				t.Helper()
+				return h.waitRestore(app, h.restoreSnapshot(app, id, apitypes.RestoreSnapshotRequest{InPlace: true}).Restore.ID)
+			}
+			age := func(id int64) {
+				t.Helper()
+				h.exec("UPDATE volume_snapshots SET started_at = ? WHERE id = ?", time.Now().Add(-48*time.Hour), id)
+				h.untilFree(func() error {
+					if h.c.claims.Busy(ss.svc.ID) {
+						return conflict("busy")
+					}
+					return nil
+				})
+				h.c.pruneExpiredSnapshots(h.ctx)
+			}
+			left := func() (ids []int64) {
+				t.Helper()
+				list, err := h.c.ServiceSnapshots(h.ctx, testSystem, app)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, s := range list.Snapshots {
+					ids = append(ids, s.ID)
+				}
+				return ids
+			}
+
+			s := h.snapshot(app)
+			cutOff, stuck := make(chan struct{}), make(chan struct{})
+			failing := func(spec node.JobSpec) *node.JobResult {
+				if spec.Script == snapshotRestoreScript {
+					return &node.JobResult{ExitCode: 1, Output: "cp: I/O error"}
+				}
+				return nil
+			}
+			var whole int64
+			if name == "cut off" {
+				h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {
+					if spec.Script == snapshotRestoreScript {
+						close(cutOff)
+						<-stuck // the daemon dies first
+					}
+					return nil
+				})
+				whole = h.restoreSnapshot(app, s.ID, apitypes.RestoreSnapshotRequest{InPlace: true}).Restore.Safety
+				<-cutOff
+				h.snapshotJobs(failing)
+				h.crash()
+				t.Cleanup(func() { close(stuck) })
+				h.until("the put-back to fail", func() bool {
+					evs, err := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: "snapshot.restore_failed"})
+					return err == nil && slices.ContainsFunc(evs, func(e apitypes.AuditEvent) bool {
+						return strings.Contains(e.Summary, fmt.Sprintf("restore snapshot %d in place; it is kept until", whole))
+					})
+				})
+			} else {
+				h.snapshotJobs(failing)
+				whole = restore(s.ID).Safety
+			}
+
+			namesWhole := func(r apitypes.SnapshotRestore) {
+				t.Helper()
+				if r.Safety != whole || !strings.Contains(r.Error, fmt.Sprintf("restore snapshot %d in place again; it is kept until", whole)) {
+					t.Fatalf("a try that failed names snapshot %d and says %q, want snapshot %d", r.Safety, r.Error, whole)
+				}
+			}
+			if name == "stopped" {
+				if _, err := h.c.StopService(h.ctx, testSystem, app); err != nil {
+					t.Fatal(err)
+				}
+			}
+			age(whole)
+			for range 4 {
+				namesWhole(restore(whole))
+			}
+			h.until("the other snapshots to be pruned", func() bool { return len(left()) == 3 })
+			age(whole)
+			if ids := left(); !slices.Contains(ids, whole) {
+				t.Fatalf("snapshots %v left, without %d", ids, whole)
+			}
+
+			// A start that fails writes nothing, and data that goes back is
+			// what the first failure left.
+			h.rt.FailStart(errors.New("no space left on device"))
+			start := h.c.Restart
+			if name == "stopped" {
+				start = h.c.StartService
+			}
+			rel, err := start(h.ctx, testSystem, app)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.waitStatus(app, rel.Number, apitypes.ReleaseFailed)
+			var copies atomic.Int64
+			h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {
+				if spec.Script == snapshotRestoreScript && copies.Add(1) > 1 {
+					return nil
+				}
+				return failing(spec)
+			})
+			namesWhole(restore(whole))
+			if name != "stopped" {
+				// The copy works, and only the start fails.
+				h.snapshotJobs(nil)
+				if r := restore(whole); r.Status != apitypes.BackupFailed || r.Safety != whole {
+					t.Fatalf("a restore that couldn't start the service = %+v, want it to name snapshot %d", r, whole)
+				}
+			}
+			h.snapshotJobs(failing)
+			h.rt.FailStart(nil)
+
+			// A start or a command writes the volumes, so the next failure's
+			// snapshot counts too, with or without a container by then.
+			if name == "stopped" {
+				_, err = h.runCmd(testSystem, app, apitypes.RunCommandRequest{Command: "bin/repair", Volumes: apitypes.VolumesWrite, NoSnapshot: true})
+			} else {
+				rel, err = h.c.Restart(h.ctx, testSystem, app)
+				h.waitStatus(app, rel.Number, apitypes.ReleaseActive)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.until("the service to be free", func() bool { return !h.c.claims.Busy(ss.svc.ID) })
+			if err := h.c.removeReleaseContainers(h.ctx, ss, 0, keepData); err != nil {
+				t.Fatal(err)
+			}
+			r := restore(whole)
+			if !strings.Contains(r.Error, fmt.Sprintf("restore snapshot %d in place again; snapshots %d, %d are kept", r.Safety, whole, r.Safety)) {
+				t.Fatalf("a restore over data in use says %q, want it to name snapshot %d", r.Error, r.Safety)
+			}
+			age(r.Safety)
+			if ids := left(); !slices.Contains(ids, whole) || !slices.Contains(ids, r.Safety) {
+				t.Fatalf("snapshots %v left, want %d and %d there", ids, whole, r.Safety)
+			}
+
+			// A restore of some of its volumes leaves the others as they were.
+			h.snapshotJobs(nil)
+			h.exec("UPDATE volume_snapshots SET volumes = volumes || ' more' WHERE id = ?", whole)
+			if s = h.snapshot(app); restore(s.ID).Status != apitypes.BackupSucceeded {
+				t.Fatal("the restore of one volume failed")
+			}
+			h.until("retention to have one again", func() bool { return !slices.Contains(left(), r.Safety) })
+			if ids := left(); !slices.Contains(ids, whole) {
+				t.Fatalf("snapshots %v left, without %d", ids, whole)
+			}
+			h.exec("UPDATE volume_snapshots SET volumes = ? WHERE id = ?", strings.Join(s.Volumes, " "), whole)
+			if r := restore(s.ID); r.Status != apitypes.BackupSucceeded {
+				t.Fatalf("restore = %+v", r)
+			}
+			h.until("retention to have them again", func() bool {
+				ids := left()
+				return !slices.Contains(ids, whole) && !slices.Contains(ids, r.Safety)
+			})
+		})
+	}
+}
+
 // Dock's database can be older than the volumes, such as after an update
 // that was rolled back. A restore it still has as running had ended when
 // the service has a container, is being deployed, or when the snapshot on

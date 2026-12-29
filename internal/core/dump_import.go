@@ -173,15 +173,21 @@ func (c *Core) importLive(ctx context.Context, a Actor, ss svcScope, t dbtemplat
 		default:
 		}
 	}
+	var kept string
+	if err != nil {
+		_, kept = c.keepToRestore(context.WithoutCancel(ctx), ss, safety.ID, false)
+	} else {
+		c.releaseKept(context.WithoutCancel(ctx), ss, []string{dbtemplates.Volume})
+	}
 	expired := c.expireProposals(context.WithoutCancel(ctx), ss.svc.ID)
 	if expired != nil {
 		expired = fmt.Errorf("the changes proposed against the data before the import are still open: reject them, don't approve them: %w", expired)
 	}
 	switch {
 	case lost:
-		return safety.ID, errors.Join(fmt.Errorf("%w: check what %s holds; snapshot %d holds what it held before", err, ss.svc.Name, safety.ID), expired)
+		return safety.ID, errors.Join(fmt.Errorf("%w: check what %s holds; snapshot %d holds what it held before; %s", err, ss.svc.Name, safety.ID, kept), expired)
 	case err != nil:
-		return safety.ID, errors.Join(fmt.Errorf("%w; part of the dump may be in %s now: restore snapshot %d in place to put back what it held", err, ss.svc.Name, safety.ID), expired)
+		return safety.ID, errors.Join(fmt.Errorf("%w; part of the dump may be in %s now: restore snapshot %d in place to put back what it held; %s", err, ss.svc.Name, safety.ID, kept), expired)
 	case expired != nil:
 		return safety.ID, fmt.Errorf("the dump was imported, but %w", expired)
 	}
@@ -239,19 +245,23 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbtemp
 	// Only the write follows the upload's client: stopping, the snapshot,
 	// putting the data back and starting again run to the end.
 	captured, written := false, false
-	err = c.restoreInPlaceWith(context.WithoutCancel(ctx), ss, safety, safetyVols, back, "write the dump in", func(context.Context) error {
+	err = c.restoreInPlaceWith(context.WithoutCancel(ctx), ss, safety, safetyVols, back, "write the dump in", func(context.Context) ([]string, error) {
 		captured = true
 		err := c.loadDump(ctx, ss, t, d, dbimport.Target{DataDir: t.MountPath}, []node.Mount{{Volume: data, Path: t.MountPath}})
 		written = err == nil
-		return err
+		return []string{dbtemplates.Volume}, err
 	})
+	whole := safety.ID
+	if id, _ := c.awaited(context.WithoutCancel(ctx), ss); id != 0 {
+		whole = id
+	}
 	switch {
 	case err != nil && !captured:
 		return 0, fmt.Errorf("%w; nothing was imported", err)
 	case err != nil && written:
-		return safety.ID, fmt.Errorf("%w; the import is written in, so %s starts with it (snapshot %d holds what it held before)", err, ss.svc.Name, safety.ID)
+		return whole, fmt.Errorf("%w; the import is written in, so %s starts with it (snapshot %d holds what it held before)", err, ss.svc.Name, whole)
 	case err != nil:
-		return safety.ID, fmt.Errorf("%w (snapshot %d holds what %s held before)", err, safety.ID, ss.svc.Name)
+		return whole, err
 	}
 	c.pruneSnapshots(context.WithoutCancel(ctx), ss, 0)
 	return safety.ID, nil

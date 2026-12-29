@@ -1828,6 +1828,8 @@ type VolumeSnapshot struct {
 	StartedAt  time.Time
 	FinishedAt *time.Time
 	Log        string
+	Kept       bool
+	Awaited    bool
 }
 
 type VolumeSnapshotRestore struct {

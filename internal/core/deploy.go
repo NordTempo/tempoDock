@@ -269,7 +269,7 @@ func (d *deployment) startContainer(ctx context.Context) (node.Container, error)
 			spec := c.containerSpec(d.ss, d.rel, d.cfg)
 			d.archives = pitr.Archives(spec, d.ss.svc.ID)
 			var err error
-			ctr, err = d.rt.Start(ctx, spec)
+			ctr, err = c.startContainer(ctx, d.rt, d.ss, spec)
 			return err
 		})
 		switch {
@@ -843,6 +843,28 @@ func (d *deployment) publish(ctx context.Context) {
 
 func (d *deployment) event(ctx context.Context, msg string) { d.c.releaseEvent(ctx, d.ss, d.rel, msg) }
 
+// startContainer starts a container of ss on rt from spec. Every release's
+// container starts through it.
+func (c *Core) startContainer(ctx context.Context, rt node.Runtime, ss svcScope, spec node.ContainerSpec) (node.Container, error) {
+	if len(spec.Mounts) == 0 {
+		return rt.Start(ctx, spec)
+	}
+	awaited, err := c.store.UseVolumes(ctx, ss.svc.ID)
+	if err != nil {
+		return node.Container{}, err
+	}
+	ctr, err := rt.Start(ctx, spec)
+	if err == nil || len(awaited) == 0 {
+		return ctr, err
+	}
+	// Without a container, nothing wrote the volumes.
+	ctx = context.WithoutCancel(ctx)
+	if left, lerr := rt.ServiceContainers(ctx, c.labels(ss, 0)); lerr == nil && len(left) == 0 {
+		err = errors.Join(err, c.store.KeepSnapshot(ctx, store.KeepSnapshotParams{Awaited: true, ID: awaited[0]}))
+	}
+	return ctr, err
+}
+
 func (c *Core) restartRelease(ctx context.Context, ss svcScope, rel store.Release) error {
 	cfg, err := c.openConfig(rel)
 	if err != nil {
@@ -855,7 +877,7 @@ func (c *Core) restartRelease(ctx context.Context, ss svcScope, rel store.Releas
 		}
 	}
 	spec := c.containerSpec(ss, rel, cfg)
-	ctr, err := rt.Start(ctx, spec)
+	ctr, err := c.startContainer(ctx, rt, ss, spec)
 	if err != nil {
 		return err
 	}

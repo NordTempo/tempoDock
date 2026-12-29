@@ -145,7 +145,7 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, p
 	}
 	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(),
 		fmt.Sprintf("restoring %s in place to %s; it stops, and snapshot %d keeps the data it holds now", ss.svc.Name, at, safety.ID))
-	run.InPlace(safety.ID, func(ctx context.Context, fill func(context.Context) error) error {
+	run.InPlace(safety.ID, func(ctx context.Context, fill func(context.Context) ([]string, error)) error {
 		defer func() {
 			if ctx.Err() == nil {
 				c.pruneSnapshots(ctx, ss, 0)
