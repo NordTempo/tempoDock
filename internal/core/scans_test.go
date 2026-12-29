@@ -179,11 +179,11 @@ func TestScanFailureRetriesLater(t *testing.T) {
 	h := scanHarness(t)
 	h.rt.FailScans(errors.New("syft: boom"))
 	ref := h.service("web", apitypes.CreateServiceRequest{})
-	h.deploy(ref, "web:1")
 	sub := h.c.bus.subscribe(func(e busEvent) bool {
 		return e.ev.Type == apitypes.EventScan && e.ev.Scan.State == apitypes.ScanQueued && e.ev.Scan.Error != ""
 	})
 	defer sub.close()
+	h.deploy(ref, "web:1")
 	select {
 	case ev := <-sub.ch:
 		if !strings.Contains(ev.Scan.Error, "boom") {

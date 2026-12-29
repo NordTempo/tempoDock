@@ -843,7 +843,7 @@ func TestApprovedDeployDuringAMove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.c.queueApproved(h.ctx, was, store.SetGitPendingParams{PendingSha: shaA, ID: conn.ID}); CodeOf(err) != apitypes.CodeConflict {
+	if err := h.c.queueApproved(h.ctx, was, store.SetGitPendingParams{PendingSha: shaA, ID: conn.ID}, "queued"); CodeOf(err) != apitypes.CodeConflict {
 		t.Errorf("one that began before the move ended: %v", err)
 	}
 }

@@ -560,23 +560,22 @@ func (c *Core) GitDeploy(ctx context.Context, a Actor, ref ServiceRef, req apity
 	}
 	if err := c.queueApproved(ctx, ss, store.SetGitPendingParams{
 		PendingSha: commit.SHA, PendingMessage: commit.Message, PendingAuthor: commit.Author, PendingBy: a.Name, ID: conn.ID,
-	}); err != nil {
+	}, fmt.Sprintf("deploy %s by %s: queued", repohost.ShortSHA(commit.SHA), a.Name)); err != nil {
 		return apitypes.GitDeployResult{}, err
 	}
 	if err := c.store.DeleteGitSkip(ctx, store.DeleteGitSkipParams{ConnectionID: conn.ID, Sha: commit.SHA}); err != nil {
 		return apitypes.GitDeployResult{}, err
 	}
-	c.gitEvent(conn.ID, fmt.Sprintf("deploy %s by %s: queued", repohost.ShortSHA(commit.SHA), a.Name))
 	c.audit(ctx, a, "git.deploy", &ss.project, &ss.env, ss.String(), fmt.Sprintf("queued %s %s from %s", repohost.ShortSHA(commit.SHA), commit.Message, conn.Repo))
 	c.kickGit(ss.svc.ID, true)
 	return apitypes.GitDeployResult{Commit: commit}, nil
 }
 
 // queueApproved queues a deploy that needs no approval in ss's environment,
-// as long as ss is still there.
-func (c *Core) queueApproved(ctx context.Context, ss svcScope, p store.SetGitPendingParams) error {
+// as long as ss is still there. msg is the event that says so.
+func (c *Core) queueApproved(ctx context.Context, ss svcScope, p store.SetGitPendingParams, msg string) error {
 	p.PendingForce, p.PendingApproved = true, 1
-	return c.store.Tx(ctx, func(q *store.Queries) error {
+	err := c.gitEventWith(ctx, nil, p.ID, msg, func(q *store.Queries) error {
 		svc, err := q.GetService(ctx, ss.svc.ID)
 		if err != nil {
 			return err
@@ -586,6 +585,10 @@ func (c *Core) queueApproved(ctx context.Context, ss svcScope, p store.SetGitPen
 		}
 		return q.SetGitPending(ctx, p)
 	})
+	if store.IsNotFound(err) {
+		return conflict("%s was disconnected from its repository or deleted meanwhile", ss)
+	}
+	return err
 }
 
 func (c *Core) gitToken(conn store.GitConnection) (string, error) {
@@ -602,24 +605,47 @@ func (c *Core) gitToken(conn store.GitConnection) (string, error) {
 func (c *Core) gitEvent(connID int64, msg string) { c.gitEventIn(nil, connID, msg) }
 
 func (c *Core) gitEventIn(ss *svcScope, connID int64, msg string) {
+	if err := c.gitEventWith(c.ctx, ss, connID, msg, nil); err != nil {
+		c.log.Error("record git event", "err", err)
+	}
+}
+
+// queueGit queues p's commit together with msg, the event that says so. The
+// worker sees both or neither, so what it writes comes later.
+func (c *Core) queueGit(ctx context.Context, ss *svcScope, p store.SetGitPendingParams, msg string) error {
+	return c.gitEventWith(ctx, ss, p.ID, msg, func(q *store.Queries) error { return q.SetGitPending(ctx, p) })
+}
+
+// gitEventWith records msg as the connection's last event together with what
+// do writes, if anything, and publishes it. An error of do keeps the event
+// it had; a connection that is gone is store.IsNotFound.
+func (c *Core) gitEventWith(ctx context.Context, ss *svcScope, connID int64, msg string, do func(*store.Queries) error) error {
 	c.git.eventMu.Lock()
 	defer c.git.eventMu.Unlock()
 	t := now()
-	conn, err := c.store.SetGitLastEvent(c.ctx, store.SetGitLastEventParams{LastEvent: oneline.Clean(msg, 500), LastEventAt: &t, ID: connID})
-	if err != nil {
-		c.log.Error("record git event", "err", err)
-		return
+	var conn store.GitConnection
+	if err := c.store.Tx(ctx, func(q *store.Queries) (err error) {
+		if do != nil {
+			if err := do(q); err != nil {
+				return err
+			}
+		}
+		conn, err = q.SetGitLastEvent(ctx, store.SetGitLastEventParams{LastEvent: oneline.Clean(msg, 500), LastEventAt: &t, ID: connID})
+		return err
+	}); err != nil {
+		return err
 	}
 	if ss == nil {
 		s, err := c.scopeOf(c.ctx, conn.ServiceID)
 		if err != nil {
 			c.log.Error("publish git event", "err", err)
-			return
+			return nil
 		}
 		ss = &s
 	}
 	gc := c.toGitConnection(conn)
 	c.publish(*ss, apitypes.Event{Type: apitypes.EventGit, Git: &gc})
+	return nil
 }
 
 func commitOf(r store.Release) *apitypes.Commit {

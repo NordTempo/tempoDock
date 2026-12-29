@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -222,6 +223,103 @@ func TestHeldPush(t *testing.T) {
 	}
 	if r := h.wait(web, h.waitReleases(web, 2)[0].Number); r.Commit == nil || r.Commit.SHA != shaA {
 		t.Fatalf("UI deploy: %+v", r)
+	}
+}
+
+// A commit is queued together with the event that says so, or not at all. A
+// worker still busy with the push before would otherwise take the commit in
+// between, and "queued" would replace what it says about it.
+func TestQueuedWithItsEvent(t *testing.T) {
+	t.Parallel()
+	h, _ := gitHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	k := h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"})
+	h.freeze("production")
+	admin := Actor{Kind: "user", OrgID: 1, Name: "saile@example.com", UserID: 1, Scope: apitypes.ScopeAdmin}
+	if _, err := h.push(k, pushBody("refs/heads/main", shaA, "server.js")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		src, err := h.c.GitStatus(h.ctx, testSystem, web)
+		return err == nil && strings.Contains(src.Connection.LastEvent, "waits for approval")
+	})
+	held, err := h.c.ListRequests(h.ctx, admin, RequestFilter{Status: apitypes.RequestPending, Limit: 10})
+	if err != nil || len(held) != 1 {
+		t.Fatalf("held %+v, %v", held, err)
+	}
+	ss, err := h.c.loadService(h.ctx, 1, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The worker is done with the commit when "already queued" would be
+	// written: what it said stays.
+	h.exec(`CREATE TRIGGER done AFTER UPDATE OF last_push_at ON git_connections
+		BEGIN UPDATE git_connections SET pending_sha = '', last_event = 'the worker is done' WHERE id = NEW.id; END`)
+	h.exec("UPDATE git_connections SET pending_sha = ?", shaB)
+	if _, err := h.push(k, pushBody("refs/heads/main", shaB, "server.js")); err != nil {
+		t.Fatal(err)
+	}
+	if conn, err := h.store.GetGitConnectionByService(h.ctx, ss.svc.ID); err != nil || conn.LastEvent != "the worker is done" {
+		t.Errorf("last event %q, %v", conn.LastEvent, err)
+	}
+	h.exec("DROP TRIGGER done")
+
+	h.exec(`CREATE TRIGGER no_event BEFORE UPDATE OF last_event ON git_connections WHEN NEW.last_event LIKE '%queued%'
+		BEGIN SELECT RAISE(ABORT, 'no event'); END`)
+	for name, queue := range map[string]func() error{
+		"a push": func() error {
+			_, err := h.push(k, pushBody("refs/heads/main", shaB, "api.js"))
+			return err
+		},
+		"a deploy": func() error {
+			_, err := h.c.GitDeploy(h.ctx, admin, web, apitypes.GitDeployRequest{Ref: shaB})
+			return err
+		},
+		"an approved push": func() error {
+			r, err := h.c.DecideRequest(h.ctx, admin, held[0].ID, true, apitypes.DecideAccessRequest{})
+			if err == nil && r.Error != "" {
+				err = errors.New(r.Error)
+			}
+			return err
+		},
+		"a pull request": func() error {
+			_, err := h.c.updatePreview(h.ctx, testSystem, ss.envScope, store.Preview{Number: 7, HeadSha: shaA}, previewHead{sha: shaB})
+			return err
+		},
+	} {
+		if err := queue(); err == nil {
+			t.Errorf("%s is queued without its event", name)
+		}
+	}
+	if conn, err := h.store.GetGitConnectionByService(h.ctx, ss.svc.ID); err != nil || conn.PendingSha != "" {
+		t.Errorf("%q is queued, %v", conn.PendingSha, err)
+	}
+}
+
+// A service disconnected while a pull request's new commit is queued doesn't
+// keep the commit from the ones after it.
+func TestQueuedForTheServicesThatAreLeft(t *testing.T) {
+	t.Parallel()
+	h, _ := gitHarness(t)
+	gone, web := h.service("api", apitypes.CreateServiceRequest{}), h.service("web", apitypes.CreateServiceRequest{})
+	for _, ref := range []ServiceRef{gone, web} {
+		h.connect(ref, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"})
+	}
+	ss, err := h.c.loadService(h.ctx, 1, gone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.exec(fmt.Sprintf(`CREATE TRIGGER gone AFTER UPDATE OF last_push_at ON git_connections WHEN NEW.service_id = %d
+		BEGIN DELETE FROM git_connections WHERE id = NEW.id; END`, ss.svc.ID))
+	if _, err := h.c.updatePreview(h.ctx, testSystem, ss.envScope, store.Preview{Number: 7, HeadSha: shaA}, previewHead{sha: shaB}); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.wait(web, h.waitReleases(web, 1)[0].Number); r.Commit == nil || r.Commit.SHA != shaB {
+		t.Errorf("release %+v", r)
+	}
+	if _, err := h.store.GetGitConnectionByService(h.ctx, ss.svc.ID); !store.IsNotFound(err) {
+		t.Errorf("api is still connected: %v", err)
 	}
 }
 
