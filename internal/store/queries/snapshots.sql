@@ -22,14 +22,18 @@ WHERE service_id = +? AND trigger = 'before_restore' AND status = 'ready'
 ORDER BY id DESC LIMIT +?;
 
 -- name: ListExpiredSnapshots :many
--- Finished snapshots taken before a time, oldest first, for retention.
+-- Finished snapshots taken, and released if they were kept, before a time,
+-- oldest first, for retention.
 -- Ordered by started_at so it seeks volume_snapshots_started instead of
 -- scanning the table in ID order.
-SELECT * FROM volume_snapshots WHERE started_at < +? AND status != 'running' AND NOT kept ORDER BY started_at, id LIMIT +?;
+SELECT * FROM volume_snapshots
+WHERE started_at < +sqlc.arg(before) AND status != 'running' AND NOT kept
+  AND (released_at IS NULL OR released_at < +sqlc.arg(before))
+ORDER BY started_at, id LIMIT +sqlc.arg(max);
 
 -- name: ListKeptSnapshots :many
 -- A service's snapshots that retention leaves, oldest first.
-SELECT id, volumes, awaited FROM volume_snapshots WHERE service_id = +? AND kept ORDER BY id;
+SELECT id, volumes, awaited, started_at FROM volume_snapshots WHERE service_id = +? AND kept ORDER BY id;
 
 -- name: KeepSnapshot :exec
 UPDATE volume_snapshots SET kept = TRUE, awaited = +? WHERE id = +?;
@@ -40,7 +44,7 @@ UPDATE volume_snapshots SET kept = TRUE, awaited = +? WHERE id = +?;
 UPDATE volume_snapshots SET awaited = FALSE WHERE service_id = +? AND awaited RETURNING id;
 
 -- name: ReleaseKeptSnapshot :exec
-UPDATE volume_snapshots SET kept = FALSE WHERE id = +?;
+UPDATE volume_snapshots SET kept = FALSE, released_at = +? WHERE id = +?;
 
 -- name: DeleteSnapshot :exec
 DELETE FROM volume_snapshots WHERE id = +?;

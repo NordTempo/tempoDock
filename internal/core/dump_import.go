@@ -61,6 +61,9 @@ func (c *Core) importDump(ctx context.Context, a Actor, ss svcScope, name string
 	if err != nil {
 		return apitypes.DumpImport{}, err
 	}
+	if err := c.canKeepAnother(ctx, ss, t); err != nil {
+		return apitypes.DumpImport{}, err
+	}
 	if _, err := c.runtimeFor(ss.env.ServerID); err != nil {
 		return apitypes.DumpImport{}, err
 	}
@@ -124,6 +127,36 @@ func importTemplate(ss svcScope) (dbtemplates.Template, error) {
 	return t, nil
 }
 
+// canKeepAnother refuses an import that keeps its snapshot when it fails,
+// while ss already has as many of those as retention keeps snapshots: only
+// a person knows which one can go. A failed Postgres, libSQL or Redis
+// import leaves the data as it was, unless Dock lost track of how it ended,
+// so those always run.
+func (c *Core) canKeepAnother(ctx context.Context, ss svcScope, t dbtemplates.Template) error {
+	if t.Backup != apitypes.BackupMySQL && t.Backup != apitypes.BackupMongoDB {
+		return nil
+	}
+	snaps, err := c.store.ListKeptSnapshots(ctx, ss.svc.ID)
+	if err != nil {
+		return err
+	}
+	most, days := c.snapshotKeep()
+	if len(snaps) < most {
+		return nil
+	}
+	list := make([]string, len(snaps))
+	for i, s := range snaps {
+		list[i] = fmt.Sprintf("%d (%s)", s.ID, s.StartedAt.UTC().Format("2006-01-02 15:04 MST"))
+	}
+	extra := "one"
+	if n := len(snaps) - most + 1; n > 1 {
+		extra = strconv.Itoa(n)
+	}
+	where := fmt.Sprintf("-p %s -e %s -s %s", ss.project.Name, ss.env.Name, ss.svc.Name)
+	return conflict("nothing was imported: %s keeps %d %s from failed imports and restores, and another failure would add one past the limit of %d. Oldest first: %s. Each holds what the database had just before a failed import or restore, so a later one may hold half of an earlier dump. Restore the one with the data you want with `dock volume snapshot restore <number> --in-place %s`; once that succeeds, the others stay for %d more %s. Or delete %s you don't need with `dock volume snapshot delete <number> %s`. Then import again",
+		ss, len(snaps), plural(len(snaps), "snapshot"), most, strings.Join(list, ", "), where, days, plural(days, "day"), extra, where)
+}
+
 // importFailed gives an import that couldn't finish a code, so its reason
 // (the snapshot failed, the database refused the dump, the upload was
 // cut, and whether anything changed) reaches the caller.
@@ -177,7 +210,7 @@ func (c *Core) importLive(ctx context.Context, a Actor, ss svcScope, t dbtemplat
 	if err != nil {
 		_, kept = c.keepToRestore(context.WithoutCancel(ctx), ss, safety.ID, false)
 	} else {
-		c.releaseKept(context.WithoutCancel(ctx), ss, []string{dbtemplates.Volume})
+		c.releaseKept(context.WithoutCancel(ctx), ss, safety.ID, []string{dbtemplates.Volume})
 	}
 	expired := c.expireProposals(context.WithoutCancel(ctx), ss.svc.ID)
 	if expired != nil {
@@ -437,6 +470,9 @@ func (c *Core) holdDump(ctx context.Context, a Actor, le *LockedError, ss svcSco
 	if err != nil {
 		// Nothing an admin could approve: the lock answers.
 		return le
+	}
+	if err := c.canKeepAnother(ctx, ss, t); err != nil {
+		return err
 	}
 	done, err := c.beginUpload(ss)
 	if err != nil {

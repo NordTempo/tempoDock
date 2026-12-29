@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -98,7 +100,7 @@ func TestFailedImportKeepsItsSnapshot(t *testing.T) {
 		})
 		return res, err
 	}
-	kept := func() bool {
+	left := func() int {
 		eventually(t, "the service to be free", func() bool { return !h.c.claims.Busy(1) })
 		h.exec("UPDATE volume_snapshots SET started_at = ?", time.Now().AddDate(0, -1, 0))
 		h.c.pruneExpiredSnapshots(h.ctx)
@@ -106,18 +108,93 @@ func TestFailedImportKeepsItsSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return len(list.Snapshots) == 1
+		return len(list.Snapshots)
 	}
 	if _, err := load(1); err == nil || !strings.Contains(err.Error(), "in place to put back what it held; it is kept until") {
 		t.Fatalf("a failed import: %v", err)
 	}
-	if !kept() {
+	if left() != 1 {
 		t.Fatal("retention deleted the snapshot the error says to restore")
 	}
 	if _, err := load(0); err != nil {
 		t.Fatal(err)
 	}
-	h.until("retention to have it again", func() bool { return !kept() })
+	if n := left(); n != 2 {
+		t.Fatalf("%d snapshots right after the import that freed the first, want that and its own", n)
+	}
+	h.exec("UPDATE volume_snapshots SET released_at = ?", time.Now().AddDate(0, -1, 0))
+	if n := left(); n != 0 {
+		t.Fatalf("retention left %d snapshots for good", n)
+	}
+}
+
+// Failed imports keep their snapshots up to the number retention keeps.
+// The next one is refused before anything is read or changed, until a
+// person deletes one; an import that changes nothing when it fails runs.
+func TestFailedImportsKeepALimitedNumberOfSnapshots(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.opts.Config.Backup.SnapshotKeep = 2
+	h.restart()
+	db, pg := h.templateDB("db", apitypes.TemplateMySQL), h.templateDB("pg", apitypes.TemplatePostgres)
+	exit := 1
+	h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {
+		if spec.Stream == nil || spec.Stream.Stdin == nil {
+			return nil
+		}
+		_, _ = io.Copy(io.Discard, spec.Stream.Stdin)
+		return &node.JobResult{ExitCode: exit, Output: "ERROR 1064 at line 9"}
+	})
+	load := func(ref ServiceRef) (*strings.Reader, error) {
+		dump := strings.NewReader("CREATE TABLE t (id int);\n")
+		_, err := h.c.ImportDump(h.ctx, testSystem, ref, "shop.sql", dump)
+		return dump, err
+	}
+	ids := func(ref ServiceRef) (ids []int64) {
+		t.Helper()
+		list, err := h.c.ServiceSnapshots(h.ctx, testSystem, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range list.Snapshots {
+			ids = append(ids, s.ID)
+		}
+		return ids
+	}
+
+	for range 2 {
+		if _, err := load(db); err == nil || !strings.Contains(err.Error(), "ERROR 1064") {
+			t.Fatalf("a failed import: %v", err)
+		}
+	}
+	before := ids(db)
+	dump, err := load(db)
+	want := regexp.MustCompile(fmt.Sprintf(`keeps 2 snapshots .* Oldest first: %d \(20[^)]* UTC\), %d \(.* --in-place -p shop -e production -s db`, before[1], before[0]))
+	if CodeOf(err) != apitypes.CodeConflict || !want.MatchString(err.Error()) || dump.Len() != int(dump.Size()) {
+		t.Fatalf("an import past the limit read %d bytes: %v, want it to say %s", int(dump.Size())-dump.Len(), err, want)
+	}
+	if after := ids(db); !slices.Equal(after, before) {
+		t.Fatalf("snapshots %v, want %v as before", after, before)
+	}
+	if err := h.c.DeleteSnapshot(h.ctx, testSystem, db, before[0]); err != nil {
+		t.Fatal(err)
+	}
+	exit = 0
+	if _, err := load(db); err != nil {
+		t.Fatalf("an import after deleting one: %v", err)
+	}
+
+	for range 2 {
+		h.snapshot(pg)
+	}
+	h.snapshot(db)
+	h.exec("UPDATE volume_snapshots SET kept = TRUE")
+	if _, err := load(pg); err != nil {
+		t.Fatalf("a Postgres import at the limit: %v", err)
+	}
+	if _, err := load(db); err == nil || !strings.Contains(err.Error(), "Or delete 2 you don't need") {
+		t.Fatalf("an import with one over the limit: %v", err)
+	}
 }
 
 // A Redis import that failed twice, with its data not put back either time,

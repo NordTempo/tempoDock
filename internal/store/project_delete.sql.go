@@ -105,7 +105,7 @@ func (q *Queries) ListProjectKeptBackups(ctx context.Context, projectID int64) (
 }
 
 const listProjectSnapshots = `-- name: ListProjectSnapshots :many
-SELECT volume_snapshots.id, volume_snapshots.service_id, volume_snapshots.server_id, volume_snapshots."trigger", volume_snapshots.status, volume_snapshots.volumes, volume_snapshots.size_bytes, volume_snapshots.paused_ms, volume_snapshots.note, volume_snapshots.error, volume_snapshots.created_by, volume_snapshots.started_at, volume_snapshots.finished_at, volume_snapshots.log, volume_snapshots.kept, volume_snapshots.awaited FROM volume_snapshots
+SELECT volume_snapshots.id, volume_snapshots.service_id, volume_snapshots.server_id, volume_snapshots."trigger", volume_snapshots.status, volume_snapshots.volumes, volume_snapshots.size_bytes, volume_snapshots.paused_ms, volume_snapshots.note, volume_snapshots.error, volume_snapshots.created_by, volume_snapshots.started_at, volume_snapshots.finished_at, volume_snapshots.log, volume_snapshots.kept, volume_snapshots.awaited, volume_snapshots.released_at FROM volume_snapshots
 JOIN services ON services.id = volume_snapshots.service_id
 JOIN environments ON environments.id = services.environment_id
 WHERE environments.project_id = +?
@@ -140,6 +140,7 @@ func (q *Queries) ListProjectSnapshots(ctx context.Context, projectID int64) ([]
 			&i.Log,
 			&i.Kept,
 			&i.Awaited,
+			&i.ReleasedAt,
 		); err != nil {
 			return nil, err
 		}

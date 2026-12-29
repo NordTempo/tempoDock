@@ -288,7 +288,7 @@ func (q *Queries) GetLatestPreview(ctx context.Context, arg GetLatestPreviewPara
 }
 
 const getLatestReadySnapshot = `-- name: GetLatestReadySnapshot :one
-SELECT id, service_id, server_id, "trigger", status, volumes, size_bytes, paused_ms, note, error, created_by, started_at, finished_at, log, kept, awaited FROM volume_snapshots
+SELECT id, service_id, server_id, "trigger", status, volumes, size_bytes, paused_ms, note, error, created_by, started_at, finished_at, log, kept, awaited, released_at FROM volume_snapshots
 WHERE service_id = +? AND +server_id = ? AND status = 'ready'
 ORDER BY id DESC LIMIT 1
 `
@@ -322,6 +322,7 @@ func (q *Queries) GetLatestReadySnapshot(ctx context.Context, arg GetLatestReady
 		&i.Log,
 		&i.Kept,
 		&i.Awaited,
+		&i.ReleasedAt,
 	)
 	return i, err
 }

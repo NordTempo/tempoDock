@@ -191,17 +191,23 @@ func keptUntil(snaps []store.ListKeptSnapshotsRow) string {
 	if len(snaps) == 1 {
 		return "it is kept until a restore in place succeeds or you delete it"
 	}
+	return "snapshots " + snapshotNumbers(snaps) + " are kept until a restore in place succeeds or you delete them"
+}
+
+func snapshotNumbers(snaps []store.ListKeptSnapshotsRow) string {
 	ids := make([]string, len(snaps))
 	for i, s := range snaps {
 		ids[i] = strconv.FormatInt(s.ID, 10)
 	}
-	return "snapshots " + strings.Join(ids, ", ") + " are kept until a restore in place succeeds or you delete them"
+	return strings.Join(ids, ", ")
 }
 
 // releaseKept gives the snapshots keepToRestore kept back to retention, once
-// volumes hold restored data and the service is as it was. One that holds
-// another volume too stays: that volume may still be half replaced.
-func (c *Core) releaseKept(ctx context.Context, ss svcScope, volumes []string) {
+// volumes hold restored data and the service is as it was. They stay for
+// snapshot_days more, as what was restored may be the wrong one, and so
+// does safety, the snapshot of what it replaced. One that holds another
+// volume too stays: that volume may still be half replaced.
+func (c *Core) releaseKept(ctx context.Context, ss svcScope, safety int64, volumes []string) {
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
 		if _, err := q.UseVolumes(ctx, ss.svc.ID); err != nil {
 			return err
@@ -210,11 +216,14 @@ func (c *Core) releaseKept(ctx context.Context, ss svcScope, volumes []string) {
 		if err != nil {
 			return err
 		}
-		for _, s := range snaps {
-			if slices.ContainsFunc(strings.Fields(s.Volumes), func(v string) bool { return !slices.Contains(volumes, v) }) {
-				continue
-			}
-			if err := q.ReleaseKeptSnapshot(ctx, s.ID); err != nil {
+		snaps = slices.DeleteFunc(snaps, func(s store.ListKeptSnapshotsRow) bool {
+			return slices.ContainsFunc(strings.Fields(s.Volumes), func(v string) bool { return !slices.Contains(volumes, v) })
+		})
+		if len(snaps) == 0 {
+			return nil
+		}
+		for _, s := range append(snaps, store.ListKeptSnapshotsRow{ID: safety}) {
+			if err := q.ReleaseKeptSnapshot(ctx, store.ReleaseKeptSnapshotParams{ReleasedAt: new(now()), ID: s.ID}); err != nil {
 				return err
 			}
 		}

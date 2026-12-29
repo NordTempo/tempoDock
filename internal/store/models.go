@@ -1838,6 +1838,7 @@ type VolumeSnapshot struct {
 	Log        string
 	Kept       bool
 	Awaited    bool
+	ReleasedAt *time.Time
 }
 
 type VolumeSnapshotRestore struct {

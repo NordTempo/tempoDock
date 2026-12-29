@@ -642,8 +642,9 @@ func TestSnapshotRestoreNeverStartsHalfReplacedData(t *testing.T) {
 
 // The snapshot a failed restore says to restore outlives retention, by
 // count and by age, however often it is tried, until a restore in place
-// succeeds. It is the one of the data as it was: what later tries take
-// holds half-replaced data, unless the service ran since.
+// succeeds, and then for as many days as a new one. It is the one of the
+// data as it was: what later tries take holds half-replaced data, unless
+// the service ran since.
 func TestRetentionLeavesTheSnapshotToRestore(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"copy failed", "cut off", "stopped"} {
@@ -683,6 +684,21 @@ func TestRetentionLeavesTheSnapshotToRestore(t *testing.T) {
 					ids = append(ids, s.ID)
 				}
 				return ids
+			}
+
+			freed := func(ids ...int64) {
+				t.Helper()
+				for _, id := range ids {
+					age(id)
+				}
+				if l := left(); slices.ContainsFunc(ids, func(id int64) bool { return !slices.Contains(l, id) }) {
+					t.Fatalf("snapshots %v left right after the restore, want %v there", l, ids)
+				}
+				h.exec("UPDATE volume_snapshots SET released_at = ? WHERE released_at IS NOT NULL", time.Now().Add(-48*time.Hour))
+				h.c.pruneExpiredSnapshots(h.ctx)
+				if l := left(); slices.ContainsFunc(ids, func(id int64) bool { return slices.Contains(l, id) }) {
+					t.Fatalf("snapshots %v left days after the restore, want %v gone", l, ids)
+				}
 			}
 
 			s := h.snapshot(app)
@@ -799,18 +815,16 @@ func TestRetentionLeavesTheSnapshotToRestore(t *testing.T) {
 			if s = h.snapshot(app); restore(s.ID).Status != apitypes.BackupSucceeded {
 				t.Fatal("the restore of one volume failed")
 			}
-			h.until("retention to have one again", func() bool { return !slices.Contains(left(), r.Safety) })
+			freed(r.Safety)
 			if ids := left(); !slices.Contains(ids, whole) {
 				t.Fatalf("snapshots %v left, without %d", ids, whole)
 			}
 			h.exec("UPDATE volume_snapshots SET volumes = ? WHERE id = ?", strings.Join(s.Volumes, " "), whole)
-			if r := restore(s.ID); r.Status != apitypes.BackupSucceeded {
-				t.Fatalf("restore = %+v", r)
+			last := restore(s.ID)
+			if last.Status != apitypes.BackupSucceeded {
+				t.Fatalf("restore = %+v", last)
 			}
-			h.until("retention to have them again", func() bool {
-				ids := left()
-				return !slices.Contains(ids, whole) && !slices.Contains(ids, r.Safety)
-			})
+			freed(whole, last.Safety)
 		})
 	}
 }

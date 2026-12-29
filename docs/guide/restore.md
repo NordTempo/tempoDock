@@ -111,6 +111,16 @@ import's, and closing the page or pressing Ctrl-C cancels it.
 | Redis, Valkey | an RDB file (`dump.rdb`, `redis-cli --rdb`) | the database stops, the file goes into its volume once the server's checker read it whole (a cut file, or one from a newer version, is refused), and it starts again. One you stopped stays stopped and has the import when you start it. A start command that moves its data (`--appenddirname`, `--appendfilename`, `--dir`) is refused |
 | libSQL | SQL from `sqlite3 app.db .dump` or a libSQL dump | in one transaction, after every table and view is dropped: if anything fails nothing changes. Refused: a SQLite database file itself (dump it first), a dump cut short or ending in `ROLLBACK` (sqlite3 writes one when it hit errors), and several dumps one after another |
 
+After an import that failed into MySQL, MariaDB or MongoDB, its snapshot
+is kept until a restore in place or an import succeeds, or you delete it.
+With five of them (`[backup] snapshot_keep`) the next import is refused:
+restore the one with the data you want in place, or delete one you don't
+need. Each holds what the database had just before a failure, so a later
+one may hold half of an earlier dump. Once a restore succeeds, the others
+stay for `snapshot_days` more (7), in case it was the wrong one. One that
+also holds another volume of the service stays until a restore in place
+of all of them succeeds, or you delete it.
+
 Any of them may be gzipped; the format is read from the file itself.
 Not taken: `pg_dumpall` files, pg_dump's tar and directory formats,
 zip, zstd, bzip2 and xz. A plain Postgres dump made with

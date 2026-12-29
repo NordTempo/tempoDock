@@ -13,7 +13,7 @@ import (
 const createSnapshot = `-- name: CreateSnapshot :one
 INSERT INTO volume_snapshots (service_id, server_id, trigger, status, volumes, note, created_by, started_at)
 VALUES (?, ?, ?, 'running', ?, ?, ?, ?)
-RETURNING id, service_id, server_id, "trigger", status, volumes, size_bytes, paused_ms, note, error, created_by, started_at, finished_at, log, kept, awaited
+RETURNING id, service_id, server_id, "trigger", status, volumes, size_bytes, paused_ms, note, error, created_by, started_at, finished_at, log, kept, awaited, released_at
 `
 
 type CreateSnapshotParams struct {
@@ -54,6 +54,7 @@ func (q *Queries) CreateSnapshot(ctx context.Context, arg CreateSnapshotParams) 
 		&i.Log,
 		&i.Kept,
 		&i.Awaited,
+		&i.ReleasedAt,
 	)
 	return i, err
 }
@@ -189,7 +190,7 @@ func (q *Queries) FinishSnapshotRestore(ctx context.Context, arg FinishSnapshotR
 }
 
 const getSnapshot = `-- name: GetSnapshot :one
-SELECT id, service_id, server_id, "trigger", status, volumes, size_bytes, paused_ms, note, error, created_by, started_at, finished_at, log, kept, awaited FROM volume_snapshots WHERE id = +?
+SELECT id, service_id, server_id, "trigger", status, volumes, size_bytes, paused_ms, note, error, created_by, started_at, finished_at, log, kept, awaited, released_at FROM volume_snapshots WHERE id = +?
 `
 
 func (q *Queries) GetSnapshot(ctx context.Context, id int64) (VolumeSnapshot, error) {
@@ -212,6 +213,7 @@ func (q *Queries) GetSnapshot(ctx context.Context, id int64) (VolumeSnapshot, er
 		&i.Log,
 		&i.Kept,
 		&i.Awaited,
+		&i.ReleasedAt,
 	)
 	return i, err
 }
@@ -258,19 +260,23 @@ func (q *Queries) KeepSnapshot(ctx context.Context, arg KeepSnapshotParams) erro
 }
 
 const listExpiredSnapshots = `-- name: ListExpiredSnapshots :many
-SELECT id, service_id, server_id, "trigger", status, volumes, size_bytes, paused_ms, note, error, created_by, started_at, finished_at, log, kept, awaited FROM volume_snapshots WHERE started_at < +? AND status != 'running' AND NOT kept ORDER BY started_at, id LIMIT +?
+SELECT id, service_id, server_id, "trigger", status, volumes, size_bytes, paused_ms, note, error, created_by, started_at, finished_at, log, kept, awaited, released_at FROM volume_snapshots
+WHERE started_at < +?1 AND status != 'running' AND NOT kept
+  AND (released_at IS NULL OR released_at < +?1)
+ORDER BY started_at, id LIMIT +?2
 `
 
 type ListExpiredSnapshotsParams struct {
-	StartedAt time.Time
-	Limit     int64
+	Before time.Time
+	Max    int64
 }
 
-// Finished snapshots taken before a time, oldest first, for retention.
+// Finished snapshots taken, and released if they were kept, before a time,
+// oldest first, for retention.
 // Ordered by started_at so it seeks volume_snapshots_started instead of
 // scanning the table in ID order.
 func (q *Queries) ListExpiredSnapshots(ctx context.Context, arg ListExpiredSnapshotsParams) ([]VolumeSnapshot, error) {
-	rows, err := q.db.QueryContext(ctx, listExpiredSnapshots, arg.StartedAt, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listExpiredSnapshots, arg.Before, arg.Max)
 	if err != nil {
 		return nil, err
 	}
@@ -295,6 +301,7 @@ func (q *Queries) ListExpiredSnapshots(ctx context.Context, arg ListExpiredSnaps
 			&i.Log,
 			&i.Kept,
 			&i.Awaited,
+			&i.ReleasedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -310,13 +317,14 @@ func (q *Queries) ListExpiredSnapshots(ctx context.Context, arg ListExpiredSnaps
 }
 
 const listKeptSnapshots = `-- name: ListKeptSnapshots :many
-SELECT id, volumes, awaited FROM volume_snapshots WHERE service_id = +? AND kept ORDER BY id
+SELECT id, volumes, awaited, started_at FROM volume_snapshots WHERE service_id = +? AND kept ORDER BY id
 `
 
 type ListKeptSnapshotsRow struct {
-	ID      int64
-	Volumes string
-	Awaited bool
+	ID        int64
+	Volumes   string
+	Awaited   bool
+	StartedAt time.Time
 }
 
 // A service's snapshots that retention leaves, oldest first.
@@ -329,7 +337,12 @@ func (q *Queries) ListKeptSnapshots(ctx context.Context, serviceID int64) ([]Lis
 	var items []ListKeptSnapshotsRow
 	for rows.Next() {
 		var i ListKeptSnapshotsRow
-		if err := rows.Scan(&i.ID, &i.Volumes, &i.Awaited); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Volumes,
+			&i.Awaited,
+			&i.StartedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -471,7 +484,7 @@ func (q *Queries) ListServiceSnapshotRestores(ctx context.Context, arg ListServi
 }
 
 const listServiceSnapshots = `-- name: ListServiceSnapshots :many
-SELECT id, service_id, server_id, "trigger", status, volumes, size_bytes, paused_ms, note, error, created_by, started_at, finished_at, log, kept, awaited FROM volume_snapshots WHERE service_id = +? ORDER BY id DESC LIMIT +?
+SELECT id, service_id, server_id, "trigger", status, volumes, size_bytes, paused_ms, note, error, created_by, started_at, finished_at, log, kept, awaited, released_at FROM volume_snapshots WHERE service_id = +? ORDER BY id DESC LIMIT +?
 `
 
 type ListServiceSnapshotsParams struct {
@@ -506,6 +519,7 @@ func (q *Queries) ListServiceSnapshots(ctx context.Context, arg ListServiceSnaps
 			&i.Log,
 			&i.Kept,
 			&i.Awaited,
+			&i.ReleasedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -521,7 +535,7 @@ func (q *Queries) ListServiceSnapshots(ctx context.Context, arg ListServiceSnaps
 }
 
 const listVolumeReplacements = `-- name: ListVolumeReplacements :many
-SELECT volume_snapshots.id, volume_snapshots.service_id, volume_snapshots.server_id, volume_snapshots."trigger", volume_snapshots.status, volume_snapshots.volumes, volume_snapshots.size_bytes, volume_snapshots.paused_ms, volume_snapshots.note, volume_snapshots.error, volume_snapshots.created_by, volume_snapshots.started_at, volume_snapshots.finished_at, volume_snapshots.log, volume_snapshots.kept, volume_snapshots.awaited, volume_replacements.archive, volume_replacements.ran FROM volume_replacements
+SELECT volume_snapshots.id, volume_snapshots.service_id, volume_snapshots.server_id, volume_snapshots."trigger", volume_snapshots.status, volume_snapshots.volumes, volume_snapshots.size_bytes, volume_snapshots.paused_ms, volume_snapshots.note, volume_snapshots.error, volume_snapshots.created_by, volume_snapshots.started_at, volume_snapshots.finished_at, volume_snapshots.log, volume_snapshots.kept, volume_snapshots.awaited, volume_snapshots.released_at, volume_replacements.archive, volume_replacements.ran FROM volume_replacements
 JOIN volume_snapshots ON volume_snapshots.id = volume_replacements.safety_id
 `
 
@@ -559,6 +573,7 @@ func (q *Queries) ListVolumeReplacements(ctx context.Context) ([]ListVolumeRepla
 			&i.VolumeSnapshot.Log,
 			&i.VolumeSnapshot.Kept,
 			&i.VolumeSnapshot.Awaited,
+			&i.VolumeSnapshot.ReleasedAt,
 			&i.Archive,
 			&i.Ran,
 		); err != nil {
@@ -576,11 +591,16 @@ func (q *Queries) ListVolumeReplacements(ctx context.Context) ([]ListVolumeRepla
 }
 
 const releaseKeptSnapshot = `-- name: ReleaseKeptSnapshot :exec
-UPDATE volume_snapshots SET kept = FALSE WHERE id = +?
+UPDATE volume_snapshots SET kept = FALSE, released_at = +? WHERE id = +?
 `
 
-func (q *Queries) ReleaseKeptSnapshot(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, releaseKeptSnapshot, id)
+type ReleaseKeptSnapshotParams struct {
+	ReleasedAt *time.Time
+	ID         int64
+}
+
+func (q *Queries) ReleaseKeptSnapshot(ctx context.Context, arg ReleaseKeptSnapshotParams) error {
+	_, err := q.db.ExecContext(ctx, releaseKeptSnapshot, arg.ReleasedAt, arg.ID)
 	return err
 }
 
