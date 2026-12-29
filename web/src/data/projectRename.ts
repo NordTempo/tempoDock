@@ -21,7 +21,7 @@ type RenameRouter = {
 };
 
 /** Includes the independent stats, Data panel and audit cache trees. */
-export function projectQuery(key: QueryKey, name: string) {
+function projectQuery(key: QueryKey, name: string) {
   if ((key[0] === "project" || key[0] === "data") && key[1] === name) {
     return true;
   }

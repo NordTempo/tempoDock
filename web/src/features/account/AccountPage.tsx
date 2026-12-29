@@ -24,7 +24,8 @@ import { roleNote } from "../org/data";
 import { useOwnTokens } from "../tokens/data";
 import { TokenTable } from "../tokens/TokenTable";
 import { AgentSettings } from "./AgentSettings";
-import { myEmailQuery, useSetMyEmail, useUpdateName } from "./data";
+import { useSetMyEmail, useUpdateName } from "./actions";
+import { myEmailQuery } from "./data";
 import { TwoFactorSection } from "./TwoFactorSection";
 
 const MIN_PASSWORD = 12;

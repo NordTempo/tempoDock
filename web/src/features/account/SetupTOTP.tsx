@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { encode } from "uqr";
 import { CodeInput } from "../../ui/CodeInput";
 import { Button, CopyButton, ErrorText } from "../../ui/kit";
-import { type TOTPSetup, useConfirmTOTP } from "./data";
+import { useConfirmTOTP } from "./actions";
+import type { TOTPSetup } from "./data";
 
 /**
  * Adding an authenticator app: its key as a QR code and as text to type

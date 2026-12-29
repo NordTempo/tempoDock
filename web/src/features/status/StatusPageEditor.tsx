@@ -26,6 +26,16 @@ import {
 } from "../../ui/kit";
 import { checkState } from "../uptime/UptimePanel";
 import {
+  useAddOutsideCheck,
+  useAddStatusHook,
+  useCheckStatusHostname,
+  useDeleteStatusPage,
+  useRemoveStatusHook,
+  useSetStatusComponents,
+  useTestStatusHook,
+  useUpdateStatusPage,
+} from "./actions";
+import {
   incidentState,
   type OutsideCheck,
   publishState,
@@ -36,14 +46,6 @@ import {
   statusQueries,
   statusState,
   toInputs,
-  useAddOutsideCheck,
-  useAddStatusHook,
-  useCheckStatusHostname,
-  useDeleteStatusPage,
-  useRemoveStatusHook,
-  useSetStatusComponents,
-  useTestStatusHook,
-  useUpdateStatusPage,
 } from "./data";
 import {
   NewIncidentDialog,
