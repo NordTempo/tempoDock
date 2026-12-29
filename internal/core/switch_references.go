@@ -303,12 +303,16 @@ func (c *Core) moveIn(ctx context.Context, a Actor, es envScope, ss svcScope, re
 }
 
 // undoMoveIn ends the connection a move in made. What the new database
-// holds goes too, unless a service was started with it, which may have
-// written there.
+// holds goes too, now or once its server can be reached, unless a service
+// was started with it, which may have written there.
 func (c *Core) undoMoveIn(ctx context.Context, ss svcScope, row store.ListEnvironmentConnectionsRow, outcome moveOutcome) error {
-	err := c.shared.Disconnect(ctx, ss.public(), row.DatabaseConnection)
+	var err error
 	if outcome == moveUntried {
-		err = errors.Join(err, c.shared.DeleteData(ctx, ss.public(), row.Data))
+		// The move ends with the connection: until then no release starts
+		// with the copy (notStillCopied).
+		err = errors.Join(c.shared.Discard(ctx, ss.public(), row.DatabaseConnection, row.Data), c.store.EndDatabaseMove(ctx, row.DatabaseConnection.ID))
+	} else {
+		err = c.shared.Disconnect(ctx, ss.public(), row.DatabaseConnection)
 	}
 	if err != nil {
 		c.log.Error("remove what a failed move left in a shared database", "database", ss.String(), "data", row.Data, "err", err)
@@ -438,6 +442,9 @@ func (c *Core) moveData(ctx context.Context, a Actor, es envScope, move store.Da
 			return
 		}
 		ctx := context.WithoutCancel(ctx)
+		if outcome == moveUntried && !move.MovesOut {
+			return // undoMoveIn ends it
+		}
 		if outcome != moveOpen {
 			if derr := c.store.EndDatabaseMove(ctx, move.ConnectionID); derr != nil {
 				c.log.Error("end a database move", "environment", es.String(), "err", derr)
@@ -634,10 +641,13 @@ func (c *Core) settleMove(ctx context.Context, m store.ListDatabaseMovesRow) err
 		}
 		c.audit(ctx, System, "database.move", &es.project, &es.env, own.String(), what)
 	}
+	if !move.MovesOut && outcome == moveUntried {
+		return c.undoMoveIn(ctx, ss, row, outcome)
+	}
 	if err := c.store.EndDatabaseMove(ctx, move.ConnectionID); err != nil {
 		return err
 	}
-	if !move.MovesOut && outcome != moveDone {
+	if !move.MovesOut && outcome == moveBack {
 		_ = c.undoMoveIn(ctx, ss, row, outcome)
 	}
 	return nil
