@@ -68,11 +68,15 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 		if err != nil {
 			return err
 		}
-		masked := masks(c, tm)
+		m, err := e.marks(ctx, t, cn, c, cat)
+		if err != nil {
+			return err
+		}
+		masked := m.masks(c, tm)
 		if err := checkMaskedUse(req, masked); err != nil {
 			return err
 		}
-		if err := checkMaskedView(ctx, cn.Conn, c, tm); err != nil {
+		if err := checkMaskedView(ctx, cn.Conn, c, m, tm); err != nil {
 			return err
 		}
 		plan, err := planPage(tm, req, masked)
@@ -84,6 +88,9 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 			return err
 		}
 		page.EstimatedRows = tm.EstimatedRows
+		if !c.Masked {
+			page.Revealed = tm.marked(m)
+		}
 		if req.Count {
 			var n int64
 			err := cn.Conn.QueryRow(ctx, plan.countSQL, plan.countArgs...).Scan(&n)
@@ -112,7 +119,7 @@ func checkMaskedUse(req apitypes.DataPageRequest, masked map[string]bool) error 
 	return nil
 }
 
-func checkMaskedView(ctx context.Context, cn *pgx.Conn, c data.Call, tm *tableMeta) error {
+func checkMaskedView(ctx context.Context, cn *pgx.Conn, c data.Call, m marks, tm *tableMeta) error {
 	if !c.Masked || len(c.Sensitive) == 0 || tm.Kind != apitypes.TableKindView && tm.Kind != apitypes.TableKindMatView {
 		return nil
 	}
@@ -120,7 +127,7 @@ func checkMaskedView(ctx context.Context, cn *pgx.Conn, c data.Call, tm *tableMe
 	if err != nil {
 		return dbError(err)
 	}
-	if leakingViews(deps, markSet(c.Sensitive))[relRef{tm.Schema, tm.Name}] {
+	if leakingViews(deps, m)[tm.ref()] {
 		return fmt.Errorf("%w: %s.%s reads sensitive columns, which your access shows masked; read the tables it reads instead", data.ErrInvalid, tm.Schema, tm.Name)
 	}
 	return nil
@@ -482,7 +489,11 @@ func (e *Engine) References(ctx context.Context, t data.Target, c data.Call, req
 		if err := checkKey(tm, req.Key); err != nil {
 			return err
 		}
-		masked := masks(c, tm)
+		m, err := e.marks(ctx, t, cn, c, cat)
+		if err != nil {
+			return err
+		}
+		masked := m.masks(c, tm)
 		for _, k := range tm.PrimaryKey {
 			if masked[k] {
 				return fmt.Errorf("%w: can't look up references by sensitive column %s", data.ErrInvalid, k)
@@ -493,7 +504,7 @@ func (e *Engine) References(ctx context.Context, t data.Target, c data.Call, req
 			if len(fks) == maxReferenceFKs {
 				break
 			}
-			if !usesMasked(in, masked, masks(c, in.from)) {
+			if !usesMasked(in, masked, m.masks(c, in.from)) {
 				fks = append(fks, in)
 			}
 		}
@@ -513,7 +524,7 @@ func (e *Engine) References(ctx context.Context, t data.Target, c data.Call, req
 				filters[i] = apitypes.DataFilter{Column: col, Op: apitypes.FilterEq, Value: *v}
 			}
 			preq := apitypes.DataPageRequest{Table: in.from.Schema + "." + in.from.Name, Filters: filters, Limit: limit}
-			plan, err := planPage(in.from, preq, masks(c, in.from))
+			plan, err := planPage(in.from, preq, m.masks(c, in.from))
 			if err != nil {
 				return err
 			}

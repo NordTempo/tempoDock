@@ -112,8 +112,6 @@ type rawIndex struct {
 	Cols []string `json:"cols"`
 }
 
-type colRef struct{ schema, table, column string }
-
 type catalog struct {
 	readAt time.Time
 	tables []apitypes.DataTable
@@ -121,6 +119,9 @@ type catalog struct {
 	byName map[string]*tableMeta
 
 	incoming map[string][]incomingFK
+
+	// links are only in the whole catalog and in their own scope.
+	links links
 }
 
 type scope struct {
@@ -129,6 +130,8 @@ type scope struct {
 	referencing bool
 
 	whole bool
+
+	links bool
 }
 
 var whole = scope{whole: true}
@@ -141,6 +144,31 @@ type tableMeta struct {
 	key []string
 
 	sysKey []string
+}
+
+func (tm *tableMeta) ref() relRef { return relRef{tm.Schema, tm.Name} }
+
+// marked is the table's columns that marks cover.
+func (tm *tableMeta) marked(m marks) []string {
+	var out []string
+	for _, col := range tm.Columns {
+		if m.has(tm.ref(), col.Name) {
+			out = append(out, col.Name)
+		}
+	}
+	return out
+}
+
+// hidden is the table's columns a masked caller can't see: the marked ones
+// and, when there are any, every computed one, which may be made from them.
+func (tm *tableMeta) hidden(m marks) map[string]bool {
+	out := map[string]bool{}
+	for _, col := range tm.Columns {
+		if m.has(tm.ref(), col.Name) || col.Computed() && m.rels[tm.ref()] {
+			out[col.Name] = true
+		}
+	}
+	return out
 }
 
 type incomingFK struct {
@@ -165,10 +193,9 @@ func (cat *catalog) table(name string) (*tableMeta, error) {
 // SchemaTTL) with sensitive columns marked. A fresh cached one needs no
 // connection.
 func (e *Engine) Schema(ctx context.Context, t data.Target, c data.Call, sensitive []apitypes.DataColumnRef) (apitypes.DataSchema, error) {
-	marks := markSet(sensitive)
 	cat, _ := e.cached(t.ServiceID, whole)
 	if cat != nil {
-		return markSensitive(cat, marks), nil
+		return markSensitive(cat, cat.links.marks(sensitive)), nil
 	}
 	err := e.read(ctx, t, data.RoleReader, c, apitypes.DataQueryTimeout, func(cn *conn) error {
 		var err error
@@ -178,27 +205,24 @@ func (e *Engine) Schema(ctx context.Context, t data.Target, c data.Call, sensiti
 	if err != nil {
 		return apitypes.DataSchema{}, err
 	}
-	return markSensitive(cat, marks), nil
+	return markSensitive(cat, cat.links.marks(sensitive)), nil
 }
 
-func markSensitive(cat *catalog, marks map[colRef]bool) apitypes.DataSchema {
+func markSensitive(cat *catalog, m marks) apitypes.DataSchema {
 	out := apitypes.DataSchema{ReadAt: cat.readAt, Tables: slices.Clone(cat.tables)}
-	if len(marks) == 0 {
+	if len(m.cols) == 0 {
 		return out
 	}
 	for i := range out.Tables {
 		tb := &out.Tables[i]
-		var cols []apitypes.DataColumn
-		for j, col := range tb.Columns {
-			if marks[colRef{tb.Schema, tb.Name, col.Name}] {
-				if cols == nil {
-					cols = slices.Clone(tb.Columns)
-				}
-				cols[j].Sensitive = true
-			}
+		tm := cat.byName[tableKey(tb.Schema, tb.Name)]
+		marked := tm.marked(m)
+		if len(marked) == 0 {
+			continue
 		}
-		if cols != nil {
-			tb.Columns = cols
+		tb.Columns = slices.Clone(tb.Columns)
+		for _, name := range marked {
+			tb.Columns[tm.col[name]].Sensitive = true
 		}
 	}
 	return out
@@ -220,7 +244,7 @@ func (e *Engine) catalog(ctx context.Context, t data.Target, cn *conn) (*catalog
 	if cat != nil {
 		return cat, nil
 	}
-	cat, err := readCatalog(ctx, cn.Conn, catalogSQL, pgx.QueryExecModeExec)
+	cat, err := readWhole(ctx, cn.Conn)
 	if err != nil {
 		return nil, err
 	}
@@ -293,6 +317,19 @@ func (e *Engine) tables(ctx context.Context, t data.Target, cn *conn, referencin
 		e.keep(t.ServiceID, s, cat, forgets)
 	}
 	return cat, nil
+}
+
+func readWhole(ctx context.Context, pg *pgx.Conn) (*catalog, error) {
+	var tables, shared string
+	if err := pg.QueryRow(ctx, "SELECT ("+catalogSQL+"), ("+linksSQL+")", pgx.QueryExecModeExec).Scan(&tables, &shared); err != nil {
+		return nil, fmt.Errorf("read schema: %w", err)
+	}
+	cat, err := parseCatalog([]byte(tables), time.Now())
+	if err != nil {
+		return nil, err
+	}
+	cat.links, err = parseLinks([]byte(shared))
+	return cat, err
 }
 
 func readCatalog(ctx context.Context, pg *pgx.Conn, sql string, args ...any) (*catalog, error) {
@@ -457,55 +494,6 @@ func nonNil[T any](s []T) []T {
 		return []T{}
 	}
 	return s
-}
-
-func markSet(sensitive []apitypes.DataColumnRef) map[colRef]bool {
-	marks := make(map[colRef]bool, len(sensitive))
-	for _, s := range sensitive {
-		marks[colRef{s.Schema, s.Table, s.Column}] = true
-	}
-	return marks
-}
-
-// hiddenColumns is what the masked reader gets no grant for: the marked
-// columns and, in their tables, the computed ones, as masks has them.
-func hiddenColumns(cat *catalog, marks map[colRef]bool) map[colRef]bool {
-	hidden := maps.Clone(marks)
-	for m := range marks {
-		if tm := cat.byName[tableKey(m.schema, m.table)]; tm != nil {
-			for _, col := range tm.Columns {
-				if col.Computed() {
-					hidden[colRef{m.schema, m.table, col.Name}] = true
-				}
-			}
-		}
-	}
-	return hidden
-}
-
-// masks is the columns a call sees masked in tm: its sensitive ones and,
-// when there are any, every computed column, which may be made from them.
-func masks(c data.Call, tm *tableMeta) map[string]bool {
-	if !c.Masked {
-		return nil
-	}
-	var out map[string]bool
-	for _, s := range c.Sensitive {
-		if s.Schema == tm.Schema && s.Table == tm.Name {
-			if out == nil {
-				out = map[string]bool{}
-			}
-			out[s.Column] = true
-		}
-	}
-	if out != nil {
-		for _, col := range tm.Columns {
-			if col.Computed() {
-				out[col.Name] = true
-			}
-		}
-	}
-	return out
 }
 
 func noEquality(typeName string) bool {

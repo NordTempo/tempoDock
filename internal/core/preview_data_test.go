@@ -157,6 +157,38 @@ func TestPreviewMaskedCopy(t *testing.T) {
 	}
 }
 
+// A column marked in the base while its copy is made is marked in the copy.
+func TestPreviewCopyKeepsNewMarks(t *testing.T) {
+	t.Parallel()
+	h, appHook, cj := copyHarness(t, apitypes.PreviewDataCopy)
+	mark := func(service, column string) {
+		if err := h.store.AddSensitiveColumn(h.ctx, store.AddSensitiveColumnParams{ServiceID: h.serviceID(ServiceRef{"shop", service, "db"}), SchemaName: "public", TableName: "users", ColumnName: column}); err != nil {
+			t.Error(err)
+		}
+	}
+	cj.answer = func(spec node.JobSpec) *node.JobResult {
+		if strings.Contains(spec.Name, "_copy_load_") {
+			mark("staging", "name")
+			mark("pr-7", "born")
+		}
+		return nil
+	}
+	if _, err := h.deliver(appHook, "d1", prEvent{action: "opened", number: 7, sha: shaA, updated: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if d := h.waitData("pr-7"); d.Status != apitypes.PreviewDataCopied {
+		t.Fatalf("data %+v", d)
+	}
+	marks, err := h.store.ListSensitiveColumns(h.ctx, h.serviceID(ServiceRef{"shop", "pr-7", "db"}))
+	var names []string
+	for _, m := range marks {
+		names = append(names, m.ColumnName)
+	}
+	if err != nil || strings.Join(names, ",") != "born,email,name,phone" {
+		t.Errorf("the copy marks %v, %v; want the base's and the one it got itself", names, err)
+	}
+}
+
 // A pull request from a fork starts empty unless the database gives
 // forks the data: nothing of staging is read.
 func TestPreviewCopyFork(t *testing.T) {

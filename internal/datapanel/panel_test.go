@@ -3,6 +3,7 @@ package datapanel
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"slices"
@@ -184,6 +185,11 @@ type fakeEngine struct {
 	tables  []apitypes.DataTable
 	fresh   []apitypes.DataTable
 	rereads int
+	// tree are tables that share rows: a mark on a column of one covers it
+	// in all.
+	tree []string
+	// revealed is every page's Revealed.
+	revealed []string
 	// onCommit runs during a Commit.
 	onCommit func()
 	// onSync runs during a SyncGrants, for the columns it is given.
@@ -206,8 +212,17 @@ func (e *fakeEngine) SyncGrants(_ context.Context, _ data.Target, _ data.Credent
 	return "synced", nil
 }
 
-func (e *fakeEngine) Schema(context.Context, data.Target, data.Call, []apitypes.DataColumnRef) (apitypes.DataSchema, error) {
-	return apitypes.DataSchema{Tables: e.tables}, nil
+func (e *fakeEngine) Schema(_ context.Context, _ data.Target, _ data.Call, marks []apitypes.DataColumnRef) (apitypes.DataSchema, error) {
+	out := slices.Clone(e.tables)
+	for i, tb := range out {
+		out[i].Columns = slices.Clone(tb.Columns)
+		for j, col := range tb.Columns {
+			out[i].Columns[j].Sensitive = col.Sensitive || slices.Contains(e.tree, tb.Name) && slices.ContainsFunc(marks, func(m apitypes.DataColumnRef) bool {
+				return slices.Contains(e.tree, m.Table) && m.Column == col.Name
+			})
+		}
+	}
+	return apitypes.DataSchema{Tables: out}, nil
 }
 
 func (e *fakeEngine) RereadSchema(int64) bool {
@@ -235,7 +250,7 @@ func (e *fakeEngine) Page(_ context.Context, _ data.Target, _ data.Call, req api
 	if e.fresh != nil && !slices.ContainsFunc(e.tables, func(tb apitypes.DataTable) bool { return tb.Schema+"."+tb.Name == req.Table }) {
 		return apitypes.DataPage{}, fmt.Errorf("%w: %s", data.ErrNoTable, req.Table)
 	}
-	return apitypes.DataPage{}, nil
+	return apitypes.DataPage{Revealed: e.revealed}, nil
 }
 
 func (e *fakeEngine) References(context.Context, data.Target, data.Call, apitypes.DataReferencesRequest) ([]apitypes.DataReferences, error) {
@@ -385,7 +400,7 @@ func TestCommitOfAnExpiredChangesetIsAudited(t *testing.T) {
 	}
 }
 
-type masksItself struct{ data.Engine }
+type masksItself struct{ *fakeEngine }
 
 func (masksItself) MasksItself() {}
 
@@ -402,8 +417,12 @@ func TestChangesetMasked(t *testing.T) {
 		Conflicts: []apitypes.DataConflict{{Change: 0, Reason: "changed", Current: map[string]*string{"email": &cur, "name": &name}, Message: "m"}},
 		SQL:       "UPDATE customers SET email = 'new@x.io', name = 'b' WHERE id = '1' AND email = 'old@x.io' AND name = 'a'",
 	}
-	tg := &target[string]{db: testDB(apitypes.DataPermission{Sensitive: masked}), sensitive: []apitypes.DataColumnRef{{Schema: "public", Table: "customers", Column: "email"}}}
-	out := p.changesetFor(tg, cs)
+	eng.tables = []apitypes.DataTable{{Schema: "public", Name: "customers", Columns: []apitypes.DataColumn{
+		{Name: "id", Generated: true, Identity: true}, {Name: "email", Sensitive: true}, {Name: "email_lower", Generated: true}, {Name: "name"},
+	}}}
+	reached := data.Target{Dial: func(context.Context) (net.Conn, error) { return nil, errors.New("not dialled") }}
+	tg := &target[string]{eng: eng, t: reached, db: testDB(apitypes.DataPermission{Sensitive: masked}), sensitive: []apitypes.DataColumnRef{{Schema: "public", Table: "customers", Column: "email"}}}
+	out := p.changesetFor(t.Context(), agent, tg, cs)
 	ch := out.Changes[0]
 	if _, ok := ch.New["email"]; ok || len(ch.Old) != 1 || *ch.New["name"] != "b" || len(out.Conflicts[0].Current) != 1 {
 		t.Fatalf("masked changes: %+v %+v", ch, out.Conflicts)
@@ -414,25 +433,38 @@ func TestChangesetMasked(t *testing.T) {
 	if _, ok := cs.Changes[0].New["email"]; !ok {
 		t.Fatal("masking changed the host's changeset")
 	}
-	// A column only compared may be generated from the sensitive one.
+	// A column generated from the sensitive one tells its value.
 	lower := "old@x.io"
 	only := cs
 	only.Changes = []apitypes.DataChange{{Op: apitypes.DataChangeUpdate, Table: "public.customers", Key: map[string]string{"id": "1"},
 		Old: map[string]*string{"email_lower": &lower, "name": &name}, New: map[string]*string{"name": &newName}}}
 	only.Conflicts = []apitypes.DataConflict{{Change: 0, Reason: "changed", Current: map[string]*string{"email_lower": &cur, "name": &name}}}
-	if out := p.changesetFor(tg, only); len(out.Changes[0].Old) != 1 || len(out.Conflicts[0].Current) != 1 || strings.Contains(out.SQL, "@") {
+	if out := p.changesetFor(t.Context(), agent, tg, only); len(out.Changes[0].Old) != 1 || len(out.Conflicts[0].Current) != 1 || strings.Contains(out.SQL, "@") {
 		t.Fatalf("a compared column: %+v %+v %s", out.Changes[0], out.Conflicts, out.SQL)
 	}
 	// So it is on an engine that masks its pages itself.
-	lite := &target[string]{db: testDB(apitypes.DataPermission{Sensitive: masked}), eng: masksItself{eng}, sensitive: tg.sensitive}
+	lite := &target[string]{db: testDB(apitypes.DataPermission{Sensitive: masked}), eng: masksItself{eng}, t: reached, sensitive: tg.sensitive}
 	lite.db.Engine = apitypes.EngineLibSQL
-	if out := p.changesetFor(lite, only); len(out.Changes[0].Old) != 1 || len(out.Conflicts[0].Current) != 1 || out.SQL != redactedText {
+	if out := p.changesetFor(t.Context(), agent, lite, only); len(out.Changes[0].Old) != 1 || len(out.Conflicts[0].Current) != 1 || out.SQL != redactedText {
 		t.Fatalf("a compared column on libSQL: %+v %+v %s", out.Changes[0], out.Conflicts, out.SQL)
+	}
+	// So does a row's key.
+	keyed := cs
+	keyed.Changes = []apitypes.DataChange{{Op: apitypes.DataChangeUpdate, Table: "public.customers", Key: map[string]string{"email_lower": lower, "id": "1"},
+		New: map[string]*string{"name": &newName}}}
+	keyed.Conflicts = nil
+	if out := p.changesetFor(t.Context(), agent, tg, keyed); len(out.Changes[0].Key) != 1 || *out.Changes[0].New["name"] != "b" || strings.Contains(out.SQL, "@") {
+		t.Fatalf("a computed key: %+v %s", out.Changes[0], out.SQL)
+	}
+	// Without the schema nothing says which columns those are.
+	away := &target[string]{eng: eng, db: tg.db, sensitive: tg.sensitive}
+	if out := p.changesetFor(t.Context(), agent, away, keyed); len(out.Changes[0].Key) != 0 || len(out.Changes[0].New) != 0 || out.Changes[0].Table != "public.customers" {
+		t.Fatalf("without the schema: %+v", out.Changes[0])
 	}
 	refused := func(message string) string {
 		cs := cs
 		cs.Conflicts = []apitypes.DataConflict{{Reason: apitypes.ConflictFailed, Message: message}}
-		return p.changesetFor(tg, cs).Conflicts[0].Message
+		return p.changesetFor(t.Context(), agent, tg, cs).Conflicts[0].Message
 	}
 	const masked = "the database refused it; its message is masked for you, as it can quote a value"
 	const duplicate = "Duplicate entry '7-it's' for key 'b@x.io' for key 'customers.tenant_email'"
@@ -470,7 +502,7 @@ func TestChangesetMasked(t *testing.T) {
 	if got := refused(duplicate); got != duplicate {
 		t.Errorf("visible: %q", got)
 	}
-	if out := p.changesetFor(tg, cs); out.SQL != cs.SQL || *out.Changes[0].New["email"] != "new@x.io" {
+	if out := p.changesetFor(t.Context(), agent, tg, cs); out.SQL != cs.SQL || *out.Changes[0].New["email"] != "new@x.io" {
 		t.Fatalf("visible: %+v", out)
 	}
 }
@@ -581,6 +613,42 @@ func TestChangeSensitiveMarks(t *testing.T) {
 		if _, err := p.SetSensitiveColumns(t.Context(), a, db, req); err == nil {
 			t.Errorf("%+v went through", req)
 		}
+	}
+}
+
+// Tables that share rows share their marks: a change of a covered column is
+// refused, showing it is audited, and unmarking it in one table unmarks all.
+func TestMarksOfTablesThatShareRows(t *testing.T) {
+	p, h, eng := newTestPanel(t)
+	db := testDB(adminPerm)
+	if _, err := p.Setup(t.Context(), admin, db); err != nil {
+		t.Fatal(err)
+	}
+	ref := func(table string) apitypes.DataColumnRef {
+		return apitypes.DataColumnRef{Schema: "public", Table: table, Column: "ip"}
+	}
+	h.sensitive = []apitypes.DataColumnRef{ref("logs"), ref("users")}
+	eng.tree = []string{"logs", "logs_old"}
+	for _, table := range []string{"logs", "logs_old", "users"} {
+		eng.tables = append(eng.tables, apitypes.DataTable{Schema: "public", Name: table, Columns: []apitypes.DataColumn{{Name: "ip"}}})
+	}
+	eng.revealed = []string{"ip"}
+
+	ip := "10.0.0.1"
+	change := []apitypes.DataChange{{Op: apitypes.DataChangeUpdate, Table: "public.logs_old", Key: map[string]string{"id": "1"}, New: map[string]*string{"ip": &ip}}}
+	tg := &target[string]{eng: eng, db: testDB(apitypes.DataPermission{Sensitive: masked}), sensitive: h.sensitive}
+	if err := p.checkSensitiveChanges(t.Context(), agent, tg, change); CodeOf(err) != apitypes.CodeForbidden {
+		t.Errorf("a masked caller's change of a covered column: %v", err)
+	}
+	if _, err := p.Rows(t.Context(), admin, db, apitypes.DataPageRequest{Table: "public.logs_old", Reveal: true}); err != nil {
+		t.Fatal(err)
+	}
+	if last := h.audits[len(h.audits)-1]; last.Action != apitypes.AuditDataReveal || last.Summary != "revealed public.logs_old: ip" {
+		t.Errorf("audited %+v", last)
+	}
+	left, err := p.SetSensitiveColumns(t.Context(), admin, db, apitypes.SetSensitiveColumnsRequest{Remove: []apitypes.DataColumnRef{ref("logs_old")}})
+	if err != nil || !slices.Equal(left, []apitypes.DataColumnRef{ref("users")}) {
+		t.Errorf("after unmarking logs_old: %v, %v", left, err)
 	}
 }
 

@@ -1331,14 +1331,7 @@ see them; callers with visible reveal them with ` + "`dock db rows TABLE --revea
 				return nil
 			})
 		}
-		cols := []apitypes.DataColumnRef{}
-		for _, tb := range sc.Tables {
-			for _, c := range tb.Columns {
-				if c.Sensitive {
-					cols = append(cols, apitypes.DataColumnRef{Schema: tb.Schema, Table: tb.Name, Column: c.Name})
-				}
-			}
-		}
+		cols := sensitiveColumns(sc)
 		return g.io.Print(cols, func() error { return printColumns(g.io, cols) })
 	})
 
@@ -1350,11 +1343,13 @@ see them; callers with visible reveal them with ` + "`dock db rows TABLE --revea
 up, Postgres's public schema first), or empty it with --clear. On Redis, --keys takes key patterns (globs such as
 session:*): matching keys are masked for callers who see sensitive values
 masked, and read only with an audited --reveal by the others. The patterns
-given replace the list: ` + "`dock db sensitive list`" + ` shows the current one.`,
+given replace the list: ` + "`dock db sensitive list`" + ` shows the current one.
+What was sensitive before and no longer is gets a warning.`,
 		Example: `  dock db sensitive set users.password_hash users.email
   dock db sensitive set --keys 'session:*' 'auth:*'
   dock db sensitive set --clear`,
 	}, func(ctx context.Context, s *session, _ target, data string, args []string) error {
+		before, beforeErr := schemaOf(ctx, s, data, "")
 		if keys {
 			patterns, err := send[[]string](ctx, s, http.MethodPut, data+"/sensitive-keys", apitypes.SetSensitiveKeysRequest{Patterns: append([]string{}, args...)})
 			if err != nil {
@@ -1365,6 +1360,7 @@ given replace the list: ` + "`dock db sensitive list`" + ` shows the current one
 				for _, p := range patterns {
 					g.io.Detail(p)
 				}
+				warnUnmarked(g.io, before.SensitiveKeys, patterns, beforeErr)
 				return nil
 			})
 		}
@@ -1394,7 +1390,12 @@ given replace the list: ` + "`dock db sensitive list`" + ` shows the current one
 		}
 		return g.io.Print(cols, func() error {
 			g.io.Successf("%s marked sensitive", plural(len(cols), "column"))
-			return printColumns(g.io, cols)
+			if err := printColumns(g.io, cols); err != nil {
+				return err
+			}
+			after, err := schemaOf(ctx, s, data, "")
+			warnUnmarked(g.io, columnNames(sensitiveColumns(before)), columnNames(sensitiveColumns(after)), errors.Join(beforeErr, err))
+			return nil
 		})
 	})
 	set.Flags().BoolVar(&clearAll, "clear", false, "mark no columns sensitive")
@@ -1403,9 +1404,40 @@ given replace the list: ` + "`dock db sensitive list`" + ` shows the current one
 	return cmd
 }
 
+func warnUnmarked(o *output.IO, before, after []string, err error) {
+	if err != nil {
+		o.Warnf("couldn't read what was marked before (%v); anything not named here is no longer sensitive", err)
+		return
+	}
+	gone := slices.DeleteFunc(slices.Clone(before), func(name string) bool { return slices.Contains(after, name) })
+	if len(gone) > 0 {
+		o.Warnf("no longer sensitive: %s", strings.Join(gone, ", "))
+	}
+}
+
+func sensitiveColumns(sc apitypes.DataSchema) []apitypes.DataColumnRef {
+	cols := []apitypes.DataColumnRef{}
+	for _, tb := range sc.Tables {
+		for _, c := range tb.Columns {
+			if c.Sensitive {
+				cols = append(cols, apitypes.DataColumnRef{Schema: tb.Schema, Table: tb.Name, Column: c.Name})
+			}
+		}
+	}
+	return cols
+}
+
+func columnNames(cols []apitypes.DataColumnRef) []string {
+	names := make([]string, len(cols))
+	for i, c := range cols {
+		names[i] = c.Schema + "." + c.Table + "." + c.Column
+	}
+	return names
+}
+
 func printColumns(o *output.IO, cols []apitypes.DataColumnRef) error {
-	for _, c := range cols {
-		_, _ = fmt.Fprintf(o.Out, "%s.%s.%s\n", c.Schema, c.Table, c.Column)
+	for _, name := range columnNames(cols) {
+		_, _ = fmt.Fprintln(o.Out, name)
 	}
 	return nil
 }

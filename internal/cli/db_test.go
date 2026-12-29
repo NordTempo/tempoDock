@@ -262,6 +262,37 @@ func TestDBSensitiveListKeys(t *testing.T) {
 	}
 }
 
+// `sensitive set` replaces the list and says what it left out of it.
+func TestDBSensitiveSetSaysWhatItUnmarks(t *testing.T) {
+	setup(t)
+	marked := map[string]bool{"email": true, "phone": true}
+	newFakeAPI(t, map[string]http.HandlerFunc{
+		"GET " + dbPath + "/schema": func(w http.ResponseWriter, r *http.Request) {
+			columns := []apitypes.DataColumn{{Name: "email", Sensitive: marked["email"]}, {Name: "phone", Sensitive: marked["phone"]}}
+			jsonReply(apitypes.DataSchema{Tables: []apitypes.DataTable{{Schema: "public", Name: "users", Columns: columns}}, SensitiveKeys: []string{"session:*", "auth:*"}})(w, r)
+		},
+		"PUT " + dbPath + "/sensitive-columns": func(w http.ResponseWriter, r *http.Request) {
+			var req apitypes.SetSensitiveColumnsRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			clear(marked)
+			for _, c := range req.Columns {
+				marked[c.Column] = true
+			}
+			jsonReply(req.Columns)(w, r)
+		},
+		"PUT " + dbPath + "/sensitive-keys": jsonReply([]string{"auth:*"}),
+	})
+	if code, _, stderr := exec(t, dbArgs("db", "sensitive", "set", "public.users.email", "public.users.phone")...); code != 0 || strings.Contains(stderr, "no longer") {
+		t.Errorf("the same list: exit %d\n%s", code, stderr)
+	}
+	if code, _, stderr := exec(t, dbArgs("db", "sensitive", "set", "public.users.email")...); code != 0 || !strings.Contains(stderr, "no longer sensitive: public.users.phone\n") {
+		t.Errorf("a shorter list: exit %d\n%s", code, stderr)
+	}
+	if code, _, stderr := exec(t, dbArgs("db", "sensitive", "set", "--keys", "auth:*")...); code != 0 || !strings.Contains(stderr, "no longer sensitive: session:*\n") {
+		t.Errorf("a shorter list of keys: exit %d\n%s", code, stderr)
+	}
+}
+
 // `db schema TABLE` names the table it looks for, so the server reads a
 // cached schema that lacks it (a migration's new table) again.
 func TestDBSchemaNamesTheTable(t *testing.T) {

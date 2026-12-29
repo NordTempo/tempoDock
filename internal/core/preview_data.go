@@ -228,6 +228,11 @@ func (c *Core) fillPreviewDB(ctx context.Context, a Actor, dst envScope, pv stor
 	if ctx.Err() != nil {
 		return
 	}
+	if err == nil {
+		if err = c.addMarks(ctx, pc.from.svc.ID, pc.to.svc.ID); err != nil {
+			err = fmt.Errorf("copy the sensitive marks: %w", err)
+		}
+	}
 
 	if err != nil && (pc.dirty || refresh) {
 		up, rerr := c.emptyPreviewDB(ctx, pc.to)
@@ -598,12 +603,20 @@ func (c *Core) copyMarks(ctx context.Context, from, to int64) error {
 		if err := q.DeleteSensitiveKeys(ctx, to); err != nil {
 			return err
 		}
-		p := store.CopySensitiveMarksParams{ToService: to, FromService: from}
-		if err := q.CopySensitiveMarks(ctx, p); err != nil {
-			return err
-		}
-		return q.CopySensitiveKeys(ctx, store.CopySensitiveKeysParams(p))
+		return addMarks(ctx, q, from, to)
 	})
+}
+
+func (c *Core) addMarks(ctx context.Context, from, to int64) error {
+	return c.store.Tx(ctx, func(q *store.Queries) error { return addMarks(ctx, q, from, to) })
+}
+
+func addMarks(ctx context.Context, q *store.Queries, from, to int64) error {
+	p := store.CopySensitiveMarksParams{ToService: to, FromService: from}
+	if err := q.CopySensitiveMarks(ctx, p); err != nil {
+		return err
+	}
+	return q.CopySensitiveKeys(ctx, store.CopySensitiveKeysParams(p))
 }
 
 func (c *Core) runCopyJob(ctx context.Context, ss svcScope, spec node.JobSpec) (string, error) {

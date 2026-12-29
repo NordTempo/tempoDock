@@ -152,14 +152,14 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 		return "", fmt.Errorf("read schemas: %w", err)
 	}
 	_, forgets := e.cached(t.ServiceID, whole)
-	cat, err := readCatalog(ctx, pg, catalogSQL)
+	cat, err := readWhole(ctx, pg)
 	if err != nil {
 		return "", err
 	}
-	marks := markSet(sensitive)
+	marks := cat.links.marks(sensitive)
 	schema := markSensitive(cat, marks)
 	var leaks map[relRef]bool
-	if len(marks) > 0 {
+	if len(sensitive) > 0 {
 		deps, err := viewDeps(ctx, pg)
 		if err != nil {
 			return "", fmt.Errorf("read views: %w", err)
@@ -168,7 +168,7 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 	}
 	stmts := membershipSQL(existing)
 	stmts = append(stmts, grantsSQL(schemas)...)
-	stmts = append(stmts, maskedGrantsSQL(schema.Tables, hiddenColumns(cat, marks), leaks)...)
+	stmts = append(stmts, maskedGrantsSQL(schemas, cat, marks, leaks)...)
 	if err := simpleExec(ctx, pg, "BEGIN;\n"+strings.Join(stmts, ";\n")+";\nCOMMIT"); err != nil {
 		return "", fmt.Errorf("grant %s, %s and %s their privileges as %s: %w", data.RoleReader, data.RoleWriter, data.RoleReaderMasked, owner.User, err)
 	}
@@ -219,15 +219,13 @@ func membershipSQL(existing map[string]existingRole) []string {
 	return out
 }
 
-type relRef struct{ schema, name string }
-
 type viewDep struct {
 	view, rel relRef
 	column    string
 	computed  bool
 }
 
-const viewDepsSQL = `SELECT DISTINCT vn.nspname, vc.relname, rn.nspname, rc.relname, coalesce(a.attname, ''), coalesce(a.attgenerated <> '', false)
+const viewDepsSQL = `SELECT vn.nspname, vc.relname, rn.nspname, rc.relname, coalesce(a.attname, ''), coalesce(a.attgenerated <> '', false)
 FROM pg_rewrite r
 JOIN pg_class vc ON vc.oid = r.ev_class AND vc.relkind IN ('v', 'm')
 JOIN pg_namespace vn ON vn.oid = vc.relnamespace
@@ -249,11 +247,7 @@ func viewDeps(ctx context.Context, pg *pgx.Conn) ([]viewDep, error) {
 	})
 }
 
-func leakingViews(deps []viewDep, marks map[colRef]bool) map[relRef]bool {
-	hasSensitive := map[relRef]bool{}
-	for m := range marks {
-		hasSensitive[relRef{m.schema, m.table}] = true
-	}
+func leakingViews(deps []viewDep, m marks) map[relRef]bool {
 	leaks := map[relRef]bool{}
 	for changed := true; changed; {
 		changed = false
@@ -261,31 +255,34 @@ func leakingViews(deps []viewDep, marks map[colRef]bool) map[relRef]bool {
 			if leaks[d.view] {
 				continue
 			}
-			derived := (d.column == "" || d.computed) && hasSensitive[d.rel]
-			if derived || leaks[d.rel] || marks[colRef{d.rel.schema, d.rel.name, d.column}] {
-				leaks[d.view], hasSensitive[d.view], changed = true, true, true
+			if leaks[d.rel] || m.has(d.rel, d.column) || (d.column == "" || d.computed) && m.rels[d.rel] {
+				leaks[d.view], changed = true, true
 			}
 		}
 	}
 	return leaks
 }
 
-func maskedGrantsSQL(tables []apitypes.DataTable, hidden map[colRef]bool, leaks map[relRef]bool) []string {
+func maskedGrantsSQL(schemas []string, cat *catalog, m marks, leaks map[relRef]bool) []string {
 	role := pgx.Identifier{string(data.RoleReaderMasked)}.Sanitize()
 	var out []string
+	// Every schema: a table listed before may be a partition now.
+	for _, name := range schemas {
+		out = append(out, "REVOKE ALL ON ALL TABLES IN SCHEMA "+pgx.Identifier{name}.Sanitize()+" FROM "+role)
+	}
 	var schema string
-	for _, t := range tables {
+	for _, t := range cat.tables {
 		if t.Schema != schema {
 			schema = t.Schema
-			s := pgx.Identifier{schema}.Sanitize()
-			out = append(out, "REVOKE ALL ON ALL TABLES IN SCHEMA "+s+" FROM "+role, "GRANT USAGE ON SCHEMA "+s+" TO "+role)
+			out = append(out, "GRANT USAGE ON SCHEMA "+pgx.Identifier{schema}.Sanitize()+" TO "+role)
 		}
 		if leaks[relRef{t.Schema, t.Name}] {
 			continue
 		}
+		hidden := cat.byName[tableKey(t.Schema, t.Name)].hidden(m)
 		var cols []string
 		for _, c := range t.Columns {
-			if !hidden[colRef{t.Schema, t.Name, c.Name}] {
+			if !hidden[c.Name] {
 				cols = append(cols, c.Name)
 			}
 		}
