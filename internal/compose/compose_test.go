@@ -549,6 +549,197 @@ func TestCommandSecretsStayOutOfTheFile(t *testing.T) {
 	}
 }
 
+// A warning names a secret variable instead of showing its value, or any
+// part or form of it. An ordinary variable's value shows.
+func TestWarningsNameSecretVariables(t *testing.T) {
+	const env = `API_TOKEN=Hunter2_hunter2.xyz
+MIXED_TOKEN=80:Hunter2hunter2
+QUOTED_TOKEN='Hunter2"hunter2'
+SPLIT_TOKEN=12-34-56-78-90
+CACHE=/srv/${API_TOKEN}
+CF=hunter2hunter2
+SHORT_TOKEN=a
+COUNT=3
+DATABASE_URL=postgres://app:hunter2@postgres:5432/app?sslkey=hunter2
+QUEUE_URL=redis://:hunter2@cache:6379/0
+REPO=https://hunter2:x-oauth-basic@git.example/a
+CHECK=http://localhost/health?token=hunter2
+AUTH_PORT=3001
+SECRETS_DIR=./secrets
+QUEUES=redis://:hunter2@cache:6379,redis://:hunter2@cache2:6379
+`
+	for name, tc := range map[string]struct{ service, want string }{
+		"port":                {"ports: ['80:${API_TOKEN}']", `Port "80:${API_TOKEN}": "${API_TOKEN}" isn't a port number`},
+		"part of a port":      {"ports: ['${MIXED_TOKEN}']", `"${MIXED_TOKEN}" isn't a port number`},
+		"a port in pieces":    {"ports: ['${SPLIT_TOKEN}']", `Port "${SPLIT_TOKEN}"`},
+		"protocol":            {"ports: ['80/${API_TOKEN}']", "Port 80/${API_TOKEN} is ${API_TOKEN}, and Dock routes only HTTP"},
+		"long port":           {"ports: [{target: '${QUOTED_TOKEN}', published: 80}]", `"${QUOTED_TOKEN}" isn't a port number`},
+		"memory":              {"mem_limit: '${API_TOKEN}'", `Memory "${API_TOKEN}" isn't a size`},
+		"replicas":            {"deploy: {replicas: '${API_TOKEN}'}", "so replicas: ${API_TOKEN} isn't applied"},
+		"a default":           {"deploy: {replicas: '${OTHER_TOKEN:-hunter2}'}", "so replicas: ${OTHER_TOKEN} isn't applied"},
+		"bind mount":          {"volumes: ['/srv/${API_TOKEN}:/data']", "The bind mount /srv/${API_TOKEN}:/data isn't mounted"},
+		"made of a secret":    {"volumes: ['${CACHE}:/data']", "The bind mount /srv/${API_TOKEN}:/data isn't mounted"},
+		"volume":              {"volumes: ['${API_TOKEN}:/data']", `Volume "${API_TOKEN}" is named "api-token"`},
+		"a proxy's host":      {"labels: {traefik.http.routers.a.rule: 'Host(`${QUOTED_TOKEN}`)'}", "Add ${QUOTED_TOKEN} with"},
+		"beside other text":   {"labels: {caddy: '${SHORT_TOKEN}.example.com'}", "`dock domain add ${SHORT_TOKEN}.example.com -s app`"},
+		"a URL's path":        {"environment: {U: 'redis://cache:6379/${API_TOKEN}'}", "${{cache.REDIS_URL}}/${API_TOKEN}"},
+		"a URL":               {"environment: {U: '${DATABASE_URL}'}", "points at postgres, so it now uses the postgres template's DATABASE_URL: ${{postgres.DATABASE_URL}}?..."},
+		"a URL's database":    {"environment: {U: '${QUEUE_URL}'}", "${{cache.REDIS_URL}}/0"},
+		"given to a secret":   {"environment: {DB_PASSWORD: '${CF}'}\n    deploy: {mode: '${CF}'}", "so mode: ${CF} isn't applied"},
+		"no secret":           {"deploy: {replicas: '${COUNT}'}", "so replicas: 3 isn't applied"},
+		"a URL with a token":  {"deploy: {mode: '${REPO}'}", "so mode: https://${REPO}@git.example/a isn't applied"},
+		"a health check":      {"ports: ['80:80']\n    healthcheck: {test: [CMD, curl, '${CHECK}']}", "The health check (curl '${CHECK}') isn't used"},
+		"a port's number":     {"ports: ['${AUTH_PORT}:${AUTH_PORT}']\n    environment: {PORT: '${AUTH_PORT}'}", "HTTP reaches port 3001"},
+		"a secret's file":     {"environment: {DB_PASSWORD_FILE: /run/secrets/db}", "points at a Compose secret file"},
+		"another value":       {"environment: {API_TOKEN: other}\n    command: [serve, --token, '${API_TOKEN}']", "secret variable API_TOKEN_2"},
+		"a written value":     {"env_file: app.env", "now references ${{postgres.POSTGRES_PASSWORD}}"},
+		"a list of URLs":      {"environment: {U: '${QUEUES}'}", "U holds more than one URL, so it isn't rewritten"},
+		"a folder":            {"volumes: ['${SECRETS_DIR}:/keys']", "The bind mount ./secrets:/keys isn't mounted"},
+		"a database's name":   {"environment: {AUTH_DB_NAME: shop}", "now references ${{postgres.POSTGRES_DB}}"},
+		"a number that works": {"ports: ['80:80']\n    expose: ['${COUNT}']", "3 isn't. Other services"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := Convert(Input{
+				Compose: []byte("name: ${CF}\nservices:\n  cache: {image: redis}\n  postgres: {image: postgres:17, environment: {POSTGRES_USER: 'u:${API_TOKEN}', POSTGRES_PASSWORD: hunter2, POSTGRES_DB: shop}}\n" +
+					"  mongo: {image: mongo:8, environment: {MONGO_INITDB_ROOT_USERNAME: 'u:${API_TOKEN}'}}\n" +
+					"  app:\n    image: acme/app\n    " + tc.service + "\n"),
+				EnvFiles: map[string]string{".env": env, "app.env": "DB_PASSWORD=hunter2\n"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			app := res.File.Environments[0].Services[0]
+			if app.HealthCheckPath != "" || strings.Contains(app.Values["U"], ":hunter2") {
+				t.Errorf("a secret's value is in the file: %+v", app)
+			}
+			found := false
+			for _, w := range res.Warnings {
+				if text := strings.ToLower(w.Message); strings.Contains(text, "hunter2") || strings.Contains(text, "34-56") {
+					t.Errorf("a secret's value is in a warning: %s", w.Message)
+				}
+				found = found || strings.Contains(w.Message, tc.want)
+			}
+			if !found {
+				t.Errorf("no warning %q in %+v", tc.want, res.Warnings)
+			}
+		})
+	}
+}
+
+// A warning that only a secret's value causes says so without the value.
+func TestWarningsThatDependOnASecret(t *testing.T) {
+	res, err := Convert(Input{
+		Compose:  []byte("services:\n  app:\n    image: acme/app\n    ports: ['${API_TOKEN}']\n"),
+		EnvFiles: map[string]string{".env": "API_TOKEN=80-90\n"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range res.Warnings {
+		if strings.Contains(w.Message, "80") {
+			t.Errorf("a secret's value is in a warning: %s", w.Message)
+		}
+	}
+	if len(res.Warnings) == 0 || !strings.Contains(res.Warnings[0].Message, "uses a secret variable") {
+		t.Errorf("warnings %+v", res.Warnings)
+	}
+}
+
+// A project named after a secret is named after its variable.
+func TestAProjectsNameHoldsNoSecret(t *testing.T) {
+	res, err := Convert(Input{
+		Compose:  []byte("name: shop-${API_TOKEN}\nservices:\n  app: {image: acme/app}\n"),
+		EnvFiles: map[string]string{".env": "API_TOKEN=hunter2\n"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.File.Project != "shop-api-token" {
+		t.Errorf("the project is named %q", res.File.Project)
+	}
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0].Message, `"shop-${API_TOKEN}" is named "shop-api-token"`) {
+		t.Errorf("warnings %+v", res.Warnings)
+	}
+}
+
+// A variable in .env that was made of a secret is one, also when the
+// secret's own variable is set to something else further down.
+func TestValuesMadeOfASecretStayOut(t *testing.T) {
+	res, err := Convert(Input{
+		Compose:  []byte("services:\n  app:\n    image: acme/app\n    environment: {FOLDER: '${FOLDER}', KIND: '${KIND}'}\n"),
+		EnvFiles: map[string]string{".env": "API_TOKEN=hunter2\nBASE=x${API_TOKEN}\nFOLDER=/srv/${BASE}\nKIND=${API_TOKEN:+token}\nAPI_TOKEN=\nBASE=\n"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := res.File.Environments[0].Services[0]
+	if len(res.Secrets) != 1 || res.Secrets[0] != (Secret{"app", "FOLDER", "/srv/xhunter2"}) || app.Values["KIND"] != "token" {
+		t.Errorf("secrets %+v, values %v", res.Secrets, app.Values)
+	}
+}
+
+// The warning about a secret in a command names the variable the command
+// reads.
+func TestCommandWarningNamesItsVariable(t *testing.T) {
+	const url = "postgres://u:hunter2@db.example/app"
+	res, err := Convert(Input{
+		Compose:  []byte("services:\n  app:\n    image: acme/app\n    environment: {DSN: '" + url + "'}\n    command: [serve, --dsn, '${DSN}']\n"),
+		EnvFiles: map[string]string{".env": "DSN=" + url + "\n"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(res.Warnings, func(w Warning) bool { return strings.Contains(w.Message, "secret variable DSN.") }) {
+		t.Errorf("warnings %+v", res.Warnings)
+	}
+}
+
+// Nothing says whether a variable inside a JSON argument is a secret, so
+// each one is named, without its value.
+func TestVariablesInJSONArguments(t *testing.T) {
+	for name, tc := range map[string]struct{ service, want string }{
+		"one":                     {`command: [serve, --config, '{"key": "${CF}"}']`, "${CF}"},
+		"in a flag":               {`command: [serve, '--config={"key": "${CF}", "port": ${LISTEN}}']`, "${CF}, ${LISTEN}"},
+		"in a text":               {`command: "serve --config '{\"key\": \"${CF}\"}'"`, "${CF}"},
+		"the whole argument":      {`command: [serve, --config, '${CONFIG}']`, "${CONFIG}"},
+		"after an entrypoint":     {`entrypoint: [serve, '["${CF}"]']`, "${CF}"},
+		"a shell test":            {`command: [sh, -c, '[ "${LISTEN}" ] && [[ "${CF}" ]] && serve']`, ""},
+		"a known secret":          {`command: [serve, --config, '{"key": "${API_KEY}"}']`, ""},
+		"after a shell operator":  {`entrypoint: "migrate && serve --config '{\"key\": \"${CF}\"}'"`, "${CF}"},
+		"a list over lines":       {`command: [serve, "[\n  \"${CF}\"\n]"]`, "${CF}"},
+		"alone in a list":         {`command: [serve, '[ "${CF}" ]']`, "${CF}"},
+		"a number in a list":      {`command: [serve, '--ports=[${LISTEN}]']`, "${LISTEN}"},
+		"beside a bare secret":    {`command: [serve, '[${LISTEN}, ${API_KEY}]']`, "${LISTEN}"},
+		"a test that isn't one":   {`command: [serve, '[ ${LISTEN} -gt 1 ]']`, ""},
+		"beside split words":      {`command: "serve ${ARGS}'{\"key\": \"${CF}\"}'"`, "${ARGS}, ${CF}"},
+		"beside JSON in a script": {`command: [sh, -c, "echo '{\"a\": 1}' > /c && serve --port ${LISTEN}"]`, ""},
+		"beside JSON in a string": {`command: "sh -c 'echo {\"a\":1} > /c && serve --port ${LISTEN}'"`, ""},
+		"outside the JSON's word": {`command: [serve, '--port=${LISTEN}', --config, '{"a": 1}']`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := Convert(Input{
+				Compose:  []byte("services:\n  app:\n    image: acme/app\n    " + tc.service + "\n"),
+				EnvFiles: map[string]string{".env": "CF=hunter2hunter2\nAPI_KEY=hunter2hunter2\nLISTEN=8080\nARGS=--v --c=\nCONFIG='{\"key\": \"hunter2hunter2\"}'\n"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			for _, w := range res.Warnings {
+				if strings.Contains(w.Message, "hunter2") {
+					t.Errorf("a value is in a warning: %s", w.Message)
+				}
+				if _, after, ok := strings.Cut(w.Message, "inside a JSON argument: "); ok {
+					got, _, _ = strings.Cut(after, ". ")
+				}
+			}
+			if got != tc.want {
+				t.Errorf("warned about %q, want %q in %+v", got, tc.want, res.Warnings)
+			}
+		})
+	}
+}
+
 // A URL to a template database becomes its reference whatever characters
 // the old password has, and the old one shows up nowhere.
 func TestRewrittenURLsDropTheOldPassword(t *testing.T) {

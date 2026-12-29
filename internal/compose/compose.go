@@ -85,16 +85,23 @@ func Convert(in Input) (Result, error) {
 	if len(f.Services) == 0 {
 		return Result{}, errors.New("the Compose file has no services; add at least one under `services:`")
 	}
-	c := newConverter(in)
-	c.topLevel(&f)
+	c := newConverter(in, nil)
 	c.findSecrets(f.Services)
+	c.convert(&f)
+	masked := newConverter(in, c)
+	masked.convert(&f)
+	c.warnings = maskedWarnings(c.warnings, masked.warnings)
+	return c.result(), nil
+}
+
+func (c *converter) convert(f *file) {
+	c.topLevel(f)
 	c.services = c.newServices(f.Services)
 	for _, s := range c.services {
 		c.convertService(s)
 	}
 	c.sharedVolumes()
 	c.references()
-	return c.result(), nil
 }
 
 type converter struct {
@@ -105,11 +112,24 @@ type converter struct {
 	services []*svc
 	byName   map[string]*svc
 	volumes  map[string]map[string]any
-	warnings []Warning
+	warnings []warning
 
 	missing []string
 
 	given map[string]bool
+	// made are the ones of given only made of a secret, like /srv/${TOKEN}.
+	made map[string]bool
+
+	// masks are what the secret values read as while converting for the
+	// warnings, by value; nil while converting for the result.
+	masks map[string]string
+	// masked counts the values masked by the name of their variable.
+	masked map[string]int
+}
+
+type warning struct {
+	Warning
+	format string
 }
 
 type svc struct {
@@ -130,13 +150,18 @@ type svc struct {
 	build *Build
 }
 
-func newConverter(in Input) *converter {
-	c := &converter{in: in, dotenv: map[string]string{}, files: map[string]string{}, given: map[string]bool{}}
+// newConverter reads in's env files. With one that found the secrets, every
+// secret value reads as its ${NAME} (see mask).
+func newConverter(in Input, found *converter) *converter {
+	c := &converter{in: in, dotenv: map[string]string{}, files: map[string]string{}, given: map[string]bool{}, made: map[string]bool{}}
+	if found != nil {
+		c.given, c.made, c.masks, c.masked = found.given, found.made, map[string]string{}, map[string]int{}
+	}
 	for p, content := range in.EnvFiles {
 		c.files[path.Clean(p)] = content
 	}
 	if content, ok := c.files[".env"]; ok {
-		lines, bad := parseEnvFile(content, nil)
+		lines, bad := parseEnvFile(content, nil, c.mask)
 		for _, l := range lines {
 			if !l.bare {
 				c.dotenv[l.key] = l.value
@@ -154,16 +179,20 @@ func (c *converter) lookup(name string) (string, bool) {
 	return v, ok
 }
 
+func (c *converter) interpolate(text string) (out string, missing []string) {
+	return interpolateHiding(text, c.lookup, c.mask)
+}
+
 func (c *converter) warn(s *svc, key, format string, args ...any) {
 	w := Warning{Key: key, Message: fmt.Sprintf(format, args...)}
 	if s != nil {
 		w.Service = s.name
 	}
-	c.warnings = append(c.warnings, w)
+	c.warnings = append(c.warnings, warning{w, format})
 }
 
 func (c *converter) str(s *svc, key string, v scalar) string {
-	out, missing := interpolate(v.text, c.lookup)
+	out, missing := c.interpolate(v.text)
 	c.warnMissing(s, key, v.text, missing)
 	return out
 }
@@ -198,6 +227,10 @@ func (c *converter) topLevel(f *file) {
 	c.project = c.in.Project
 	if c.project == "" && f.Name.set {
 		name := c.str(nil, "name", f.Name)
+		if c.holdsOne(f.Name.text) {
+			safe, _ := c.hideSecrets([]string{f.Name.text})
+			name = showHidden(safe[0])
+		}
 		c.project = normalizeName(name, "app")
 		if c.project != name {
 			c.warn(nil, "name", "The Compose project %q is named %q in Dock: project names are 1-32 lowercase letters, digits or dashes.", name, c.project)
@@ -342,7 +375,9 @@ func (c *converter) result() Result {
 		}
 	}
 	sorted.By(r.Builds, func(a, b Build) int { return cmp.Compare(a.Service, b.Service) })
-	r.Warnings = c.warnings
+	for _, w := range c.warnings {
+		r.Warnings = append(r.Warnings, w.Warning)
+	}
 	r.MissingFiles = slices.Sorted(slices.Values(c.missing))
 	sorted.StableBy(r.Warnings, func(a, b Warning) int {
 		return cmp.Or(cmp.Compare(a.Service, b.Service), cmp.Compare(a.Key, b.Key))

@@ -236,11 +236,12 @@ func (c *converter) templateSettings(s *svc) {
 		words = composeWords(s.def.Command.text)
 	}
 	for i, w := range words {
-		w, _ = interpolate(w, c.lookup)
+		w, _ = c.interpolate(w)
 		if v, ok := strings.CutPrefix(w, "--requirepass="); ok {
-			s.password = v
+			s.password = c.literal("REDIS_PASSWORD", v)
 		} else if w == "--requirepass" && i+1 < len(words) {
-			s.password, _ = interpolate(words[i+1], c.lookup)
+			v, _ := c.interpolate(words[i+1])
+			s.password = c.literal("REDIS_PASSWORD", v)
 		}
 	}
 }
@@ -542,7 +543,7 @@ func (c *converter) healthcheck(s *svc) {
 		if shell != "" {
 			words = shellWords(shell)
 		}
-		if len(words) == 3 && slices.Contains([]string{"sh", "/bin/sh", "bash", "/bin/bash"}, words[0]) && words[1] == "-c" {
+		if isScript(words) {
 			shell = words[2]
 			words = shellWords(shell)
 		}
@@ -551,7 +552,7 @@ func (c *converter) healthcheck(s *svc) {
 	texts := append([]string{shell}, words...)
 	safe, _ := c.hideSecrets(texts)
 	for i, t := range texts {
-		texts[i], _ = interpolate(t, c.lookup)
+		texts[i], _ = c.interpolate(t)
 		safe[i] = showHidden(safe[i])
 	}
 	_, words = parse(texts[0], texts[1:])
@@ -561,7 +562,7 @@ func (c *converter) healthcheck(s *svc) {
 		desc = shellJoin(safeWords)
 	}
 	checkPath, port, ok := httpCheck(words)
-	if safePath, _, _ := httpCheck(safeWords); !ok || safePath != checkPath {
+	if safePath, _, _ := httpCheck(safeWords); !ok || safePath != checkPath || c.masks != nil && strings.Contains(safePath, "${") {
 		c.warn(s, "healthcheck", "The health check (%s) isn't used: Dock checks an HTTP path on the service's port. Set one with `dock service update --health-check-path` if the service has one.", desc)
 		return
 	}
@@ -695,6 +696,9 @@ func (c *converter) commandWords(s *svc, key string, cmd command) (words []strin
 	texts := cmd.texts()
 	words, missing := c.hideSecrets(texts)
 	c.warnMissing(s, key, strings.Join(texts, " "), missing)
+	if names := c.namesInJSON(cmd); len(names) > 0 {
+		c.warn(s, key, "%s writes the values of these variables into the start command, inside a JSON argument: %s. Dock can't tell there whether one is a secret. If one is, set it as a secret variable with `dock env set -s %s NAME=...`, have the service read it from its environment and take it out of the start command.", key, strings.Join(names, ", "), s.name)
+	}
 	if !cmd.isList {
 		words = composeWords(words[0])
 	}
@@ -709,7 +713,7 @@ func (c *converter) commandLine(s *svc, key string, cmd command) string {
 	if all, _ := c.hideSecrets(cmd.texts()); cmd.isList || holdHidden(all) {
 		return c.secretLine(s, key, words)
 	}
-	line, _ := interpolate(cmd.text, c.lookup)
+	line, _ := c.interpolate(cmd.text)
 	return line
 }
 
@@ -807,7 +811,7 @@ func (c *converter) labels(s *svc) {
 	all := labelsOf(s.def.Labels)
 	var proxies, hosts []string
 	for _, k := range slices.Sorted(maps.Keys(all)) {
-		v, _ := interpolate(all[k], c.lookup)
+		v, _ := c.interpolate(all[k])
 		switch {
 		case strings.HasPrefix(k, "traefik."):
 			if !slices.Contains(proxies, "Traefik") {

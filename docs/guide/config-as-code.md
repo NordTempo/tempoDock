@@ -91,6 +91,8 @@ in the environment for review: nothing runs until someone applies them
 kept, unless an admin follows with `--prune`; then their archive is staged,
 and an admin applies it. `--auto-apply` applies a sync by itself when it
 only adds and changes, nothing else is staged and no secret needs a value.
+A sync sets a secret only while it has no value in Dock; later changes to
+it are made in Dock (`dock env set`).
 Services built from source still deploy as before. In the UI: the
 environment's Settings › Compose.
 
@@ -101,7 +103,7 @@ environment's Settings › Compose.
 | `environment`, `env_file`, `.env` | Variables. Passwords, tokens and keys are secrets: kept out of the file, their values staged from the Compose file (or asked for with `--apply` on a terminal) |
 | `ports`, `expose` | The service's port; a published HTTP port gets a generated domain |
 | Named and anonymous volumes | Named Dock volumes. Bind mounts and tmpfs aren't mounted (warned) |
-| `depends_on`, `healthcheck`, `command`, `entrypoint`, resource limits | Start order, HTTP health check path, start command, memory and CPU limits. A command that uses a secret from `.env` reads it from a secret variable, through a shell |
+| `depends_on`, `healthcheck`, `command`, `entrypoint`, resource limits | Start order, HTTP health check path, start command, memory and CPU limits. A command that uses a secret from `.env` reads it from a secret variable, through a shell; values inside a JSON argument are written out, with a warning that names their variables |
 
 Anything Dock can't run as written (privileged mode, host networking,
 capabilities, devices, extra ports, replicas, ...) is printed as a

@@ -2,6 +2,7 @@ package compose
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -35,9 +36,21 @@ func TestInterpolate(t *testing.T) {
 	}
 }
 
+// Each default is expanded once, however deep it is.
+func TestInterpolateNestedDefaults(t *testing.T) {
+	const depth = 200
+	lookups := 0
+	lookup := func(name string) (string, bool) { lookups++; return "x", name == "SET" }
+	keep := func(string, string) (string, bool) { return "", false }
+	got, _ := interpolateHiding(strings.Repeat("${UNSET:-", depth)+"$SET"+strings.Repeat("}", depth), lookup, keep)
+	if got != "x" || lookups != depth+1 {
+		t.Errorf("got %q after %d lookups, want x after %d", got, lookups, depth+1)
+	}
+}
+
 func TestParseEnvFile(t *testing.T) {
 	content := "# comment\n\nexport A=1\nB = two words # comment\nC='lit $A'\nD=\"x\\n$A\"\nE=\"multi\nline\"\nF\nnot a variable\nG=${A}${H:-h}\nI=#notcomment\n"
-	lines, bad := parseEnvFile(content, nil)
+	lines, bad := parseEnvFile(content, nil, nil)
 	got := map[string]string{}
 	for _, l := range lines {
 		if l.bare {
