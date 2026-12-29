@@ -308,8 +308,8 @@ func (c *Core) moveIn(ctx context.Context, a Actor, es envScope, ss svcScope, re
 func (c *Core) undoMoveIn(ctx context.Context, ss svcScope, row store.ListEnvironmentConnectionsRow, outcome moveOutcome) error {
 	var err error
 	if outcome == moveUntried {
-		// The move ends with the connection: until then no release starts
-		// with the copy (notStillCopied).
+		// The move ends with the connection: before a switch, no release
+		// starts with the copy until then (notStillCopied).
 		err = errors.Join(c.shared.Discard(ctx, ss.public(), row.DatabaseConnection, row.Data), c.store.EndDatabaseMove(ctx, row.DatabaseConnection.ID))
 	} else {
 		err = c.shared.Disconnect(ctx, ss.public(), row.DatabaseConnection)
@@ -642,7 +642,8 @@ func (c *Core) settleMove(ctx context.Context, m store.ListDatabaseMovesRow) err
 		c.audit(ctx, System, "database.move", &es.project, &es.env, own.String(), what)
 	}
 	if !move.MovesOut && outcome == moveUntried {
-		return c.undoMoveIn(ctx, ss, row, outcome)
+		_ = c.undoMoveIn(ctx, ss, row, outcome)
+		return c.store.EndDatabaseMove(ctx, move.ConnectionID)
 	}
 	if err := c.store.EndDatabaseMove(ctx, move.ConnectionID); err != nil {
 		return err
