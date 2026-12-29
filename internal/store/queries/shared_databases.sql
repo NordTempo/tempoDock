@@ -72,6 +72,14 @@ RETURNING *;
 -- name: DeleteDatabaseConnection :exec
 DELETE FROM database_connections WHERE id = +?;
 
+-- name: CreateConnectionPlace :exec
+-- Notes a name a connection that ends now had in its environment.
+INSERT INTO connection_places (environment_id, name, since, left_at) VALUES (?, ?, ?, ?);
+
+-- name: ListConnectionPlaces :many
+-- The names connections had that an environment has no more, oldest first.
+SELECT * FROM connection_places WHERE environment_id = +? ORDER BY id;
+
 -- name: RenewDatabaseLogin :execrows
 -- Gives a connection a new login beside the one it has, unless there is an
 -- old one already.

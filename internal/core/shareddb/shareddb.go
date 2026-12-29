@@ -932,7 +932,14 @@ func (s *Service) Disconnect(ctx context.Context, svc scope.Service, c store.Dat
 	if err != nil {
 		return err
 	}
-	if err := s.Store.DeleteDatabaseConnection(ctx, c.ID); err != nil {
+	if err := s.Store.Tx(ctx, func(q *store.Queries) error {
+		for _, name := range slices.Compact([]string{c.Name, c.Host}) {
+			if err := q.CreateConnectionPlace(ctx, store.CreateConnectionPlaceParams{EnvironmentID: c.EnvironmentID, Name: name, Since: c.CreatedAt, LeftAt: time.Now().UTC()}); err != nil {
+				return err
+			}
+		}
+		return q.DeleteDatabaseConnection(ctx, c.ID)
+	}); err != nil {
 		return err
 	}
 	i := slices.IndexFunc(databases, func(d store.SharedDatabase) bool { return d.ID == c.DatabaseID })

@@ -377,6 +377,14 @@ type ComposeSource struct {
 	CreatedAt      time.Time
 }
 
+type ConnectionPlace struct {
+	ID            int64
+	EnvironmentID int64
+	Name          string
+	Since         time.Time
+	LeftAt        time.Time
+}
+
 type ControlPlaneBackup struct {
 	ID          int64
 	Trigger     string

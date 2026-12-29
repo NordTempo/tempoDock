@@ -37,6 +37,28 @@ func (q *Queries) CountDataConnections(ctx context.Context, databaseID int64) (i
 	return count, err
 }
 
+const createConnectionPlace = `-- name: CreateConnectionPlace :exec
+INSERT INTO connection_places (environment_id, name, since, left_at) VALUES (?, ?, ?, ?)
+`
+
+type CreateConnectionPlaceParams struct {
+	EnvironmentID int64
+	Name          string
+	Since         time.Time
+	LeftAt        time.Time
+}
+
+// Notes a name a connection that ends now had in its environment.
+func (q *Queries) CreateConnectionPlace(ctx context.Context, arg CreateConnectionPlaceParams) error {
+	_, err := q.db.ExecContext(ctx, createConnectionPlace,
+		arg.EnvironmentID,
+		arg.Name,
+		arg.Since,
+		arg.LeftAt,
+	)
+	return err
+}
+
 const createDatabaseConnection = `-- name: CreateDatabaseConnection :one
 INSERT INTO database_connections (database_id, environment_id, name, host, access, login, password, connection_limit, created_by)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -250,6 +272,40 @@ func (q *Queries) ListConnectedProjects(ctx context.Context, orgID int64) ([]Lis
 			&i.Project.CreatedAt,
 			&i.Project.ArchivedAt,
 			&i.Project.Kind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listConnectionPlaces = `-- name: ListConnectionPlaces :many
+SELECT id, environment_id, name, since, left_at FROM connection_places WHERE environment_id = +? ORDER BY id
+`
+
+// The names connections had that an environment has no more, oldest first.
+func (q *Queries) ListConnectionPlaces(ctx context.Context, environmentID int64) ([]ConnectionPlace, error) {
+	rows, err := q.db.QueryContext(ctx, listConnectionPlaces, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ConnectionPlace
+	for rows.Next() {
+		var i ConnectionPlace
+		if err := rows.Scan(
+			&i.ID,
+			&i.EnvironmentID,
+			&i.Name,
+			&i.Since,
+			&i.LeftAt,
 		); err != nil {
 			return nil, err
 		}

@@ -1402,6 +1402,16 @@ func (c *Core) renamedSince(ctx context.Context, q *store.Queries, ss svcScope, 
 	}
 	// before says that t came after r, whose time is in whole seconds.
 	before := func(t time.Time) bool { return r.CreatedAt.Before(t.Truncate(time.Second)) }
+	gone, err := q.ListConnectionPlaces(ctx, ss.env.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, g := range gone {
+		now, taken := holders[g.Name]
+		if taken && now.service != 0 && now.service != ss.svc.ID && !before(g.Since) && before(g.LeftAt) && calls(cfg, g.Name) {
+			return g.Name + " was a shared database, disconnected", nil
+		}
+	}
 	meant, last := map[string]store.ServicePlace{}, map[string]store.ServicePlace{}
 	for _, p := range places {
 		if !here(p) {
