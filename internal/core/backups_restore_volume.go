@@ -203,8 +203,9 @@ func snapshotNumbers(snaps []store.ListKeptSnapshotsRow) string {
 }
 
 // releaseKept gives the snapshots keepToRestore kept back to retention, once
-// volumes hold restored data and the service is as it was. One that holds
-// another volume too stays: that volume may still be half replaced.
+// volumes hold restored data and the service is as it was. They stay for
+// snapshot_days more, as what was restored may be the wrong one. One that
+// holds another volume too stays: that volume may still be half replaced.
 func (c *Core) releaseKept(ctx context.Context, ss svcScope, volumes []string) {
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
 		if _, err := q.UseVolumes(ctx, ss.svc.ID); err != nil {
@@ -218,7 +219,7 @@ func (c *Core) releaseKept(ctx context.Context, ss svcScope, volumes []string) {
 			if slices.ContainsFunc(strings.Fields(s.Volumes), func(v string) bool { return !slices.Contains(volumes, v) }) {
 				continue
 			}
-			if err := q.ReleaseKeptSnapshot(ctx, s.ID); err != nil {
+			if err := q.ReleaseKeptSnapshot(ctx, store.ReleaseKeptSnapshotParams{ReleasedAt: new(now()), ID: s.ID}); err != nil {
 				return err
 			}
 		}

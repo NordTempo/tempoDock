@@ -115,9 +115,9 @@ After an import that failed into MySQL, MariaDB or MongoDB, its snapshot
 is kept until a restore in place or an import succeeds, or you delete it.
 With five of them (`[backup] snapshot_keep`) the next import is refused:
 restore the one with the data you want in place, or delete one you don't
-need. Each is from before its own failure, so later ones can include what
-an earlier failure left. Once a restore succeeds, the usual cleanup may
-delete the others.
+need. Each holds what the database had just before a failure, so a later
+one may hold half of an earlier dump. Once a restore succeeds, the others
+stay for `snapshot_days` more (7), in case it was the wrong one.
 
 Any of them may be gzipped; the format is read from the file itself.
 Not taken: `pg_dumpall` files, pg_dump's tar and directory formats,

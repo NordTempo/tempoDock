@@ -1267,7 +1267,7 @@ func (c *Core) pruneSnapshots(ctx context.Context, ss svcScope, taken int64) {
 	ready, failed := 0, 0
 	byServer := map[int64][]store.VolumeSnapshot{}
 	for _, r := range rows {
-		if r.Kept {
+		if r.Kept || r.ReleasedAt != nil && !r.ReleasedAt.Before(cutoff) {
 			continue
 		}
 		status := r.Status
@@ -1302,7 +1302,7 @@ func (c *Core) pruneSnapshots(ctx context.Context, ss svcScope, taken int64) {
 
 func (c *Core) pruneExpiredSnapshots(ctx context.Context) {
 	_, days := c.snapshotKeep()
-	rows, err := c.store.ListExpiredSnapshots(ctx, store.ListExpiredSnapshotsParams{StartedAt: now().AddDate(0, 0, -days), Limit: snapshotListLimit})
+	rows, err := c.store.ListExpiredSnapshots(ctx, store.ListExpiredSnapshotsParams{Before: now().AddDate(0, 0, -days), Max: snapshotListLimit})
 	if err != nil || len(rows) == 0 {
 		if err != nil {
 			c.log.Warn("list expired snapshots", "err", err)

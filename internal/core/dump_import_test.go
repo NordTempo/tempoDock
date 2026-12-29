@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -118,7 +119,13 @@ func TestFailedImportKeepsItsSnapshot(t *testing.T) {
 	if _, err := load(0); err != nil {
 		t.Fatal(err)
 	}
-	h.until("retention to have it again", func() bool { return !kept() })
+	if !kept() {
+		t.Fatal("retention deleted the snapshot right after the import that freed it")
+	}
+	h.exec("UPDATE volume_snapshots SET released_at = ?", time.Now().AddDate(0, -1, 0))
+	if kept() {
+		t.Fatal("retention left the snapshot for good")
+	}
 }
 
 // Failed imports keep their snapshots up to the number retention keeps.
@@ -162,10 +169,9 @@ func TestFailedImportsKeepALimitedNumberOfSnapshots(t *testing.T) {
 	}
 	before := ids(db)
 	dump, err := load(db)
-	want := fmt.Sprintf("(%d, %d), the most at once", before[1], before[0])
-	restore := fmt.Sprintf("restore %d --in-place -p shop -e production -s db`", before[1])
-	if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), restore) || dump.Len() != int(dump.Size()) {
-		t.Fatalf("an import past the limit read %d bytes: %v, want it to list %s and say to %s", int(dump.Size())-dump.Len(), err, want, restore)
+	want := regexp.MustCompile(fmt.Sprintf(`keeps 2 snapshots .* Oldest first: %d \(20[^)]* UTC\), %d \(.* --in-place -p shop -e production -s db`, before[1], before[0]))
+	if CodeOf(err) != apitypes.CodeConflict || !want.MatchString(err.Error()) || dump.Len() != int(dump.Size()) {
+		t.Fatalf("an import past the limit read %d bytes: %v, want it to say %s", int(dump.Size())-dump.Len(), err, want)
 	}
 	if after := ids(db); !slices.Equal(after, before) {
 		t.Fatalf("snapshots %v, want %v as before", after, before)
