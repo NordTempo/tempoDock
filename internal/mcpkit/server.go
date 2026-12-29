@@ -214,9 +214,10 @@ func (e *rpcError) Error() string { return e.Message }
 
 // ServeHTTP handles one POST: authenticate, decode one JSON-RPC message,
 // answer it. Requests get a JSON response, or an event stream when the
-// call sends progress notifications first or takes over 25 seconds. Notifications and responses
-// from the client are acknowledged with 202. There are no sessions, so GET
-// (a server-to-client stream) and DELETE (ending a session) are 405.
+// call sends progress notifications first or takes over 25 seconds.
+// Notifications and responses from the client are acknowledged with 202.
+// There are no sessions, so GET (a server-to-client stream) and DELETE
+// (ending a session) are 405.
 func (s *Server[A]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -265,7 +266,8 @@ func (s *Server[A]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.build()
 	out := &responder{w: w, id: msg.ID, streams: acceptsStream(r)}
 	result, err := func() (any, error) {
-		defer out.keepAlive()()
+		out.keepAlive()
+		defer out.stop()
 		return s.dispatch(r.Context(), out, actor, msg)
 	}()
 	resp := rpcResponse{JSONRPC: "2.0", ID: msg.ID, Result: result}
@@ -382,40 +384,42 @@ type responder struct {
 	id      json.RawMessage
 	streams bool
 
-	mu     sync.Mutex
-	rc     *http.ResponseController
-	failed bool
+	mu      sync.Mutex
+	rc      *http.ResponseController
+	failed  bool
+	waiting *time.Timer
 }
 
 const keepAliveEvery = 25 * time.Second
 
-// keepAlive sends a comment line every keepAliveEvery until the function it
-// returns is called, so a proxy doesn't cut a call that waits. Such a call
-// is answered as a stream, when the client takes one.
-func (o *responder) keepAlive() (stop func()) {
+// keepAlive sends a comment line every keepAliveEvery until stop, so a proxy
+// doesn't cut a call that waits. Such a call is answered as a stream, when
+// the client takes one.
+func (o *responder) keepAlive() {
 	if !o.streams {
-		return func() {}
+		return
 	}
-	done, ended := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(ended)
-		t := time.NewTicker(keepAliveEvery)
-		defer t.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-t.C:
-				o.mu.Lock()
-				o.start()
-				o.write([]byte(": waiting\n\n"))
-				o.mu.Unlock()
-			}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.waiting = time.AfterFunc(keepAliveEvery, func() {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		if o.waiting == nil {
+			return
 		}
-	}()
-	return func() {
-		close(done)
-		<-ended
+		o.start()
+		o.write([]byte(": waiting\n\n"))
+		o.waiting.Reset(keepAliveEvery)
+	})
+}
+
+// stop ends keepAlive: nothing of it is written once stop returned.
+func (o *responder) stop() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.waiting != nil {
+		o.waiting.Stop()
+		o.waiting = nil
 	}
 }
 
