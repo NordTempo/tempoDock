@@ -5,6 +5,7 @@ package dbcopy
 import (
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -188,6 +189,35 @@ func TestPostgresCopy(t *testing.T) {
 			t.Parallel()
 			testPostgresCopy(t, template.Image)
 		})
+	}
+}
+
+// A row the preview's database refuses fails the load, which says why, and
+// stays out of the database's log.
+func TestPostgresRefusedCopy(t *testing.T) {
+	t.Parallel()
+	l := pgLab(t, pgImage)
+	// The copy goes into another database, so each table's check fails there.
+	l.docker("exec", l.prefix+"-base", "psql", "-U", "postgres", "-d", "app", "-Xqc", `CREATE TABLE people (name text CHECK (current_database() = 'app'), ssn text);
+INSERT INTO people VALUES ('kept-out', 'x')`)
+	for _, marks := range [][]Column{nil, {{"public", "people", "ssn"}}} {
+		dump, _ := DumpScript(Postgres)
+		if out, code := l.job(pgImage, dump, DumpEnv(Postgres, Source{Host: "base", Port: 5432, User: "postgres", Password: "base-pw", Database: "app", Masked: marks, MaxBytes: 1 << 30})); code != 0 {
+			t.Fatalf("dump exit %d:\n%s", code, out)
+		}
+		database := fmt.Sprintf("copy%d", len(marks))
+		l.docker("exec", l.prefix+"-preview", "psql", "-U", "postgres", "-Xqc", "CREATE DATABASE "+database)
+		load, _ := LoadScript(Postgres)
+		if out, code := l.job(pgImage, load, LoadEnv(Postgres, Target{Host: "preview", Port: 5432, User: "postgres", Password: "preview-pw", Database: database})); code == 0 || !strings.Contains(out, "violates check constraint") {
+			t.Errorf("load with marks %v: exit %d:\n%s", marks, code, out)
+		}
+	}
+	// It stops once all is logged.
+	l.docker("stop", l.prefix+"-preview")
+	for line := range strings.Lines(l.docker("logs", l.prefix+"-preview")) {
+		if strings.Contains(line, "kept-out") {
+			t.Errorf("the preview's log has a refused row: %s", line)
+		}
 	}
 }
 

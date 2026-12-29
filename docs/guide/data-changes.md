@@ -147,12 +147,13 @@ of a database (`dock backup restore`, a snapshot restored as a new
 service) keeps the source's marks.
 
 Marks cover the Data panel, not logs. When PostgreSQL refuses a changeset,
-whoever made it sees why, and the row stays out of the database's log.
-That takes an owner that is a superuser, as in Dock's template. Anything
-else is logged as the app and the database write it, values included, for
-everyone who may read the service's logs: errors from an app's own queries
-and from the panel's SQL, and every statement when the server is set to log
-them (`log_statement`).
+SQL in the panel, or a row of an import, a restore or a preview's copy, Dock
+says why, and the row stays out of the database's log. That takes an owner
+that is a superuser, as in Dock's template. Anything else is logged as the
+app and the database write it, values included, for everyone who may read
+the service's logs: errors from an app's own queries and from a move into a
+shared database, and every statement when the server is set to log them
+(`log_statement`).
 
 ## Agents
 

@@ -16,9 +16,9 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data"
 )
 
-// A change PostgreSQL refuses says why to who made it, and leaves neither
-// the row nor what was typed in the server's log.
-func TestRefusedChangesStayOutOfTheLog(t *testing.T) {
+// A change PostgreSQL refuses and SQL that fails say why to who ran them,
+// and leave neither the row nor what was typed in the server's log.
+func TestErrorsStayOutOfTheLog(t *testing.T) {
 	ctx := ctxT(t)
 	e := newEngine(t)
 	tg := target(1)
@@ -30,15 +30,24 @@ func TestRefusedChangesStayOutOfTheLog(t *testing.T) {
 	defer func() { _ = pg.Close(ctx) }()
 	if err := simpleExec(ctx, pg, `CREATE TABLE people (id int PRIMARY KEY, email text NOT NULL UNIQUE, age int CHECK (age > 0), ssn text,
   boss int REFERENCES people DEFERRABLE INITIALLY DEFERRED);
-INSERT INTO people VALUES (1, 'stored-email-1', 30, 'stored-ssn-1'), (2, 'stored-email-2', 40, 'stored-ssn-2')`); err != nil {
+INSERT INTO people VALUES (1, 'stored-email-1', 30, 'stored-ssn-1'), (2, 'stored-email-2', 40, 'stored-ssn-2');
+CREATE FUNCTION people_stop() RETURNS bool LANGUAGE sql AS 'SELECT pg_terminate_backend(pg_backend_pid())'`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		if pg, err := connect(context.Background(), tg, owner); err == nil {
-			_ = simpleExec(context.Background(), pg, "DROP TABLE people")
+			_ = simpleExec(context.Background(), pg, "DROP TABLE people; DROP FUNCTION people_stop")
 			_ = pg.Close(context.Background())
 		}
 	})
+
+	if _, err := e.Setup(ctx, tg, owner, tg.Reader, tg.Writer); err != nil {
+		t.Fatal(err)
+	}
+	sensitive := []apitypes.DataColumnRef{{Schema: "public", Table: "people", Column: "ssn"}}
+	if _, err := e.SyncGrants(ctx, tg, owner, sensitive); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, reach := range []struct {
 		name string
@@ -49,15 +58,32 @@ INSERT INTO people VALUES (1, 'stored-email-1', 30, 'stored-ssn-1'), (2, 'stored
 			return err
 		}},
 		{"set up before", func() error {
-			_, err := e.SyncGrants(ctx, tg, owner, nil)
+			_, err := e.SyncGrants(ctx, tg, owner, sensitive)
 			return err
 		}},
 	} {
 		t.Run(reach.name, func(t *testing.T) {
-			if err := simpleExec(ctx, pg, "ALTER ROLE dock_writer RESET log_min_messages"); err != nil {
-				t.Fatal(err)
+			for _, role := range []data.Role{data.RoleReader, data.RoleWriter, data.RoleReaderMasked} {
+				if err := simpleExec(ctx, pg, "ALTER ROLE "+string(role)+" RESET log_min_messages; ALTER ROLE "+string(role)+" RESET log_min_error_statement"); err != nil {
+					t.Fatal(err)
+				}
 			}
+			// What is connected already doesn't keep logging either.
 			e.Forget(tg.ServiceID)
+			query := func(call data.Call, sql string) (last apitypes.DataQueryFrame) {
+				t.Helper()
+				if _, err := e.Query(ctx, tg, call, apitypes.DataQueryRequest{SQL: sql}, func(f apitypes.DataQueryFrame) error {
+					last = f
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return last
+			}
+			readers := []data.Call{{}, {Masked: true, Sensitive: sensitive}}
+			for _, call := range readers {
+				query(call, "SELECT 1")
+			}
 			if err := reach.run(); err != nil {
 				t.Fatal(err)
 			}
@@ -82,8 +108,16 @@ INSERT INTO people VALUES (1, 'stored-email-1', 30, 'stored-ssn-1'), (2, 'stored
 					t.Errorf("%s to %q: %+v %v, want %q", tc.column, tc.to, res.Conflicts, err, tc.want)
 				}
 			}
+			for _, call := range readers {
+				if f := query(call, "SELECT email::int FROM people WHERE email <> 'typed-email'"); f.Error == nil || f.Error.Message != `invalid input syntax for type integer: "stored-email-1"` {
+					t.Errorf("SQL that fails on a stored value, masked %t: %+v", call.Masked, f)
+				}
+				if f := query(call, "SELECT 'typed-end', people_stop()"); f.Error == nil {
+					t.Errorf("SQL whose session is ended, masked %t: %+v", call.Masked, f)
+				}
+			}
 			for line := range strings.SplitSeq(serverLog(ctx, t, pg), "\n") {
-				for _, value := range []string{"stored-", "typed-age", "-987654"} {
+				for _, value := range []string{"stored-", "typed-", "-987654"} {
 					if strings.Contains(line, value) {
 						t.Errorf("the server's log holds %q: %s", value, line)
 					}

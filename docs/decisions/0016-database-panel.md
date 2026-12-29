@@ -209,12 +209,15 @@ privileges cover what the owner creates. The sync also revokes any
 membership, so databases set up with the predefined roles are fixed on
 their next use.
 
-Setup and the sync also set `log_min_messages = log` on `dock_writer`: the
-errors of a refused change quote the row, and belong with whoever made the
-change, not in the server's log. Statement logging an operator turned on
-still works. Only a superuser may set it, so it is
-skipped for another owner. A restore in place can bring back the roles as
-they were, so it makes the next use sync them again.
+Setup and the sync also set `log_min_messages = log` and
+`log_min_error_statement = panic` on the three roles: errors quote rows and
+what was typed, and belong with whoever ran the SQL or made the change, not
+in the server's log. Statement logging an operator turned on still works.
+Only a superuser may set it, so it is skipped for another owner. Imports,
+restores and preview copies, which load rows as the owner, ask for the same
+in their own sessions only, as an app may log in as the owner too. A restore
+in place can bring back the roles as they were, so it makes the next use
+sync them again.
 
 - **Setup** creates them with the owner credentials: automatically for
   template databases, otherwise one admin action ("Set up data access",
