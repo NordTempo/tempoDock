@@ -66,7 +66,7 @@ func (c *Core) createFromTemplate(ctx context.Context, a Actor, es envScope, nam
 	if src := opts.from; src != nil {
 		image, memory = src.Image, src.MemoryMb
 		if !opts.templateCmd && (image != "" || opts.built != nil) {
-			command = src.StartCommand
+			command = t.CopyCmd(src.StartCommand)
 		}
 		var err error
 		if vars, err = c.ownValues(ctx, svcScope{es, *src}); err != nil {

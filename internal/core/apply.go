@@ -782,7 +782,7 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 			// image of it (ADR 0074) is where the file wants it.
 			want.Image = cur.Image
 		}
-		if tmpl != nil && fs.StartCommand == "" && cur.StartCommand == dbtemplates.OldMongoCmd {
+		if tmpl != nil && fs.StartCommand == "" && slices.Contains(tmpl.OldCmds, cur.StartCommand) {
 			want.StartCommand = cur.StartCommand
 		}
 		diff := settingChanges(name, cur, want)

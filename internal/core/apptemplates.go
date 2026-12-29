@@ -180,9 +180,10 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 	for _, v := range ex.Values {
 		values[varKey{v.Environment, v.Service, v.Key}] = v.Value
 	}
-	for _, s := range ex.Services {
+	for i, s := range ex.Services {
 		out.Services = append(out.Services, s.Name)
 		deps[s.Name] = s.DependsOn
+		ex.Services[i].StartCommand = dbtemplates.All[s.Template].CopyCmd(s.StartCommand)
 	}
 	plan := func(q *store.Queries, week *weekMemory) (*liveEnv, envPlan, error) {
 		if envs != nil {
