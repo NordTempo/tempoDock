@@ -36,12 +36,24 @@ type Template struct {
 	MemoryMB  int
 
 	Cmd string
+	// OldCmds are the start commands it had before. A service made then
+	// keeps its own, also when a project file names none.
+	OldCmds []string
 
 	Database apitypes.DatabaseSetting
 	Backup   apitypes.BackupKind
 
 	Vars    func(service, password string) map[string]string
 	Exports []string
+}
+
+// CopyCmd is the start command of a new service made from one that has cmd:
+// the template's own one when cmd is an older one of it.
+func (t Template) CopyCmd(cmd string) string {
+	if slices.Contains(t.OldCmds, cmd) {
+		return t.Cmd
+	}
+	return cmd
 }
 
 // Volume is the name of a template database's one volume.
@@ -84,6 +96,8 @@ var All = map[apitypes.Template]Template{
 }
 
 func postgresTemplate(name apitypes.Template, title, description, image string) Template {
+	const cmd = "exec docker-entrypoint.sh postgres -c shared_buffers=128MB -c effective_cache_size=384MB" +
+		" -c work_mem=4MB -c maintenance_work_mem=64MB -c max_connections=50 -c random_page_cost=1.1"
 	return Template{
 		Name: name, Title: title, License: "PostgreSQL", Description: description, Image: image,
 		Port:      PostgresPort,
@@ -93,8 +107,8 @@ func postgresTemplate(name apitypes.Template, title, description, image string) 
 		// QueryStatsFlags: pg_stat_statements for the Data panel's Health
 		// tab (ADR 0069); Dock creates the extension once the release is
 		// active (afterActive).
-		Cmd: "exec docker-entrypoint.sh postgres -c shared_buffers=128MB -c effective_cache_size=384MB" +
-			" -c work_mem=4MB -c maintenance_work_mem=64MB -c max_connections=50 -c random_page_cost=1.1 " + QueryStatsFlags,
+		Cmd:      cmd + " " + QueryStatsFlags,
+		OldCmds:  []string{cmd},
 		Database: apitypes.DatabasePostgres,
 		Backup:   apitypes.BackupPostgres,
 		Vars: func(svc, password string) map[string]string {
@@ -163,10 +177,6 @@ const MongoCmd = `exec bash -c 'mongod() { command mongod "$@"; ` +
 	`if [ "${!#}" = --shutdown ]; then while ps "$(<"$pidfile")" >/dev/null; do sleep 0.1; done; fi; }; ` +
 	`export -f mongod; exec docker-entrypoint.sh mongod --wiredTigerCacheSizeGB 0.25'`
 
-// OldMongoCmd is the start command of a MongoDB service made before
-// MongoCmd. A project file that names no command keeps it.
-const OldMongoCmd = "exec docker-entrypoint.sh mongod --wiredTigerCacheSizeGB 0.25"
-
 // mongoTemplate is the MongoDB template (ADR 0110) running image, the
 // official one: its entrypoint creates the root user from the
 // MONGO_INITDB_ROOT_* variables on a new volume and then turns
@@ -183,6 +193,7 @@ func mongoTemplate(image string) Template {
 		MountPath:   "/data/db",
 		MemoryMB:    512,
 		Cmd:         MongoCmd,
+		OldCmds:     []string{"exec docker-entrypoint.sh mongod --wiredTigerCacheSizeGB 0.25"},
 		Backup:      apitypes.BackupMongoDB,
 		Database:    apitypes.DatabaseMongoDB,
 		Vars: func(svc, password string) map[string]string {

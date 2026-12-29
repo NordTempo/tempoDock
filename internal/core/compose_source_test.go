@@ -190,7 +190,8 @@ func TestApplyKeepsTheOldMongoDBCommand(t *testing.T) {
     name = "db"
     template = "mongodb"
 `
-	setCommand(dbtemplates.OldMongoCmd)
+	oldMongoCmd := dbtemplates.All[apitypes.TemplateMongoDB].OldCmds[0]
+	setCommand(oldMongoCmd)
 	plan, err := h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file})
 	if err != nil || len(plan.Changes) != 0 {
 		t.Fatalf("plan for the old command: %v, %v", lines(plan.Changes), err)
@@ -201,7 +202,7 @@ func TestApplyKeepsTheOldMongoDBCommand(t *testing.T) {
 		t.Fatalf("plan for another command: %v, %v", lines(plan.Changes), err)
 	}
 
-	setCommand(dbtemplates.OldMongoCmd)
+	setCommand(oldMongoCmd)
 	compose := func(webImage string) {
 		gh.mu.Lock()
 		gh.files["compose.yaml"] = "services:\n  web:\n    image: " + webImage + "\n  db:\n    image: mongo:8.0\n    volumes: [data:/data/db]\nvolumes:\n  data:\n"
@@ -229,7 +230,7 @@ func TestApplyKeepsTheOldMongoDBCommand(t *testing.T) {
 		last = *got.Source.Last
 		return true
 	})
-	if last.Outcome != apitypes.ComposeApplied || command("db") != dbtemplates.OldMongoCmd {
+	if last.Outcome != apitypes.ComposeApplied || command("db") != oldMongoCmd {
 		t.Errorf("sync %+v, db starts with %q", last, command("db"))
 	}
 	if rels, err := h.c.ListReleases(h.ctx, testSystem, db, 10); err != nil || len(rels) != 1 {

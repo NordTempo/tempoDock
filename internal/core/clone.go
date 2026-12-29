@@ -343,10 +343,11 @@ func (c *Core) reachShared(connection string, vars []store.Variable, names map[i
 }
 
 func copyService(ctx context.Context, q *store.Queries, dst envScope, s store.Service, name string) (store.Service, error) {
+	command := dbtemplates.All[apitypes.Template(s.Template)].CopyCmd(s.StartCommand)
 	ns, err := q.CreateService(ctx, store.CreateServiceParams{
 		EnvironmentID: dst.env.ID, Name: name, Image: s.Image, Port: s.Port,
 		HealthCheckPath: s.HealthCheckPath, HealthCheckTimeoutSeconds: s.HealthCheckTimeoutSeconds,
-		StartCommand: s.StartCommand, DockerfilePath: s.DockerfilePath, BuildCommand: s.BuildCommand,
+		StartCommand: command, DockerfilePath: s.DockerfilePath, BuildCommand: s.BuildCommand,
 		MemoryMb: s.MemoryMb, Cpus: s.Cpus,
 		HealthCheckIntervalSeconds: s.HealthCheckIntervalSeconds, HealthCheckProbeTimeoutSeconds: s.HealthCheckProbeTimeoutSeconds,
 		HealthCheckRetries: s.HealthCheckRetries, HealthCheckStartPeriodSeconds: s.HealthCheckStartPeriodSeconds,

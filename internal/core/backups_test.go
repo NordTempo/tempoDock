@@ -4,7 +4,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -436,6 +438,74 @@ func (e *forgetEngine) Forget(id int64) {
 }
 
 func (e *forgetEngine) Close() {}
+
+// A copy of a MongoDB made before its template's start command changed
+// starts with the new one. The MongoDB itself keeps its own.
+func TestCopiesOfAnOldMongoDB(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	db := h.templateDB("db", apitypes.TemplateMongoDB)
+	mongo := dbtemplates.All[apitypes.TemplateMongoDB]
+	h.exec("UPDATE services SET start_command = ?", mongo.OldCmds[0])
+	snap := "dddd4444dddd4444"
+	h.rt.OnJob(func(node.JobSpec) (node.JobResult, error) {
+		return node.JobResult{Output: resticOutput(snap, 100, snap)}, nil
+	})
+	h.runBackup(db)
+	res, err := h.c.RestoreBackup(h.ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: snap[:8], As: "db-old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitRun(db, res.Restore.ID)
+	if _, err := h.c.CloneEnvironment(h.ctx, testSystem, db.Env(), apitypes.CloneEnvironmentRequest{Name: "staging"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SaveAppTemplateFrom(h.ctx, testSystem, db.Env(), apitypes.SaveTemplateFromRequest{Name: "stack", Services: []string{"db"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.UseAppTemplate(h.ctx, testSystem, db.Env(), "stack", apitypes.UseTemplateRequest{Name: "db-new"}); err != nil {
+		t.Fatal(err)
+	}
+	for ref, want := range map[ServiceRef]string{
+		db:                               mongo.OldCmds[0],
+		{"shop", "production", "db-new"}: mongo.Cmd,
+		{"shop", "production", "db-old"}: mongo.Cmd,
+		{"shop", "staging", "db"}:        mongo.Cmd,
+	} {
+		if s, err := h.c.GetService(h.ctx, testSystem, ref); err != nil || s.StartCommand != want {
+			t.Errorf("%s starts with %q, %v", ref, s.StartCommand, err)
+		}
+	}
+}
+
+// Applying a project file that names no start command leaves a database
+// made with an earlier one of its template as it is, so it doesn't restart.
+func TestApplyKeepsAnEarlierStartCommand(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile("dbtemplates/testdata/commands.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var commands map[apitypes.Template][]string
+	if err := json.Unmarshal(b, &commands); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t)
+	for name, had := range commands {
+		if len(had) == 1 {
+			continue
+		}
+		h.templateDB(string(name), name)
+		file := fmt.Sprintf("version = 1\n[[environments]]\n  name = \"production\"\n  [[environments.services]]\n    name = %q\n    template = %q\n", name, name)
+		for _, old := range had {
+			h.exec("UPDATE services SET start_command = ? WHERE name = ?", old, string(name))
+			plan, err := h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file})
+			if err != nil || len(plan.Changes) != 0 {
+				t.Errorf("%s with %q: %v, %v", name, old, lines(plan.Changes), err)
+			}
+		}
+	}
+}
 
 func TestRestorePostgresIntoNewService(t *testing.T) {
 	t.Parallel()

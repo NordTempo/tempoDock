@@ -1,0 +1,31 @@
+{
+  "clickhouse": [
+    "printf '%s' '<clickhouse><logger><level>warning</level><log remove=\"1\"/><errorlog remove=\"1\"/><console>1</console></logger><trace_log remove=\"1\"/><metric_log remove=\"1\"/><asynchronous_metric_log remove=\"1\"/><text_log remove=\"1\"/><processors_profile_log remove=\"1\"/><background_schedule_pool_log remove=\"1\"/><error_log remove=\"1\"/><part_log remove=\"1\"/><query_metric_log remove=\"1\"/><latency_log remove=\"1\"/><query_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_log><backups><allowed_path>/var/lib/clickhouse/dock-backups/</allowed_path></backups></clickhouse>' > /etc/clickhouse-server/config.d/dock.xml && exec /entrypoint.sh"
+  ],
+  "libsql": [
+    "exec /bin/sqld --db-path iku.db --http-listen-addr 0.0.0.0:8080 --no-welcome"
+  ],
+  "mariadb": [
+    "exec docker-entrypoint.sh mariadbd --innodb-buffer-pool-size=128M --max-connections=50"
+  ],
+  "mongodb": [
+    "exec docker-entrypoint.sh mongod --wiredTigerCacheSizeGB 0.25",
+    "exec bash -c 'mongod() { command mongod \"$@\"; if [ \"${!#}\" = --shutdown ]; then while ps \"$(<\"$pidfile\")\" >/dev/null; do sleep 0.1; done; fi; }; export -f mongod; exec docker-entrypoint.sh mongod --wiredTigerCacheSizeGB 0.25'"
+  ],
+  "mysql": [
+    "exec docker-entrypoint.sh mysqld --innodb-buffer-pool-size=128M --max-connections=50"
+  ],
+  "pgvector": [
+    "exec docker-entrypoint.sh postgres -c shared_buffers=128MB -c effective_cache_size=384MB -c work_mem=4MB -c maintenance_work_mem=64MB -c max_connections=50 -c random_page_cost=1.1 -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track_utility=off"
+  ],
+  "postgres": [
+    "exec docker-entrypoint.sh postgres -c shared_buffers=128MB -c effective_cache_size=384MB -c work_mem=4MB -c maintenance_work_mem=64MB -c max_connections=50 -c random_page_cost=1.1",
+    "exec docker-entrypoint.sh postgres -c shared_buffers=128MB -c effective_cache_size=384MB -c work_mem=4MB -c maintenance_work_mem=64MB -c max_connections=50 -c random_page_cost=1.1 -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track_utility=off"
+  ],
+  "redis": [
+    "exec docker-entrypoint.sh redis-server --requirepass \"$REDIS_PASSWORD\" --appendonly yes --maxmemory 200mb --maxmemory-policy noeviction"
+  ],
+  "valkey": [
+    "exec docker-entrypoint.sh valkey-server --requirepass \"$REDIS_PASSWORD\" --appendonly yes --maxmemory 200mb --maxmemory-policy noeviction"
+  ]
+}
