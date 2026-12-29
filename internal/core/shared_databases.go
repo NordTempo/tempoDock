@@ -135,6 +135,10 @@ func (h sharedHost) NameFree(ctx context.Context, q *store.Queries, env scope.En
 	return h.c.notAnswered(ctx, q, env.Env.ID, 0, name)
 }
 
+func (h sharedHost) Deleted(ctx context.Context, svc scope.Service, name string) {
+	h.c.audit(ctx, System, "database.delete_data", &svc.Project, &svc.Env, svc.String(), fmt.Sprintf("deleted %s, which nothing used any more, from the shared database %s", name, svc.Svc.Name))
+}
+
 func (h sharedHost) Open(ctx context.Context, svc scope.Service) (shareddb.Server, error) {
 	conn, err := h.c.dbConnection(ctx, svcScope{envScope{svc.Project, svc.Env}, svc.Svc})
 	if err != nil {

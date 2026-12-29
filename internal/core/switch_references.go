@@ -298,17 +298,22 @@ func (c *Core) moveIn(ctx context.Context, a Actor, es envScope, ss svcScope, re
 		c.audit(ctx, a, "database.move", &es.project, &es.env, from.ss.String(), fmt.Sprintf("moved into the shared database %s as %s, in part: %v", ss.svc.Name, row.Data, err))
 	case outcome == moveBack, outcome == moveUntried:
 		err = errors.Join(err, c.undoMoveIn(ctx, ss, row, outcome))
+		c.settleLater(ctx, conn.ID)
 	}
 	return none, conflict("%v", err)
 }
 
 // undoMoveIn ends the connection a move in made. What the new database
-// holds goes too, unless a service was started with it, which may have
-// written there.
+// holds goes too, now or once its server can be reached, unless a service
+// was started with it, which may have written there.
 func (c *Core) undoMoveIn(ctx context.Context, ss svcScope, row store.ListEnvironmentConnectionsRow, outcome moveOutcome) error {
-	err := c.shared.Disconnect(ctx, ss.public(), row.DatabaseConnection)
+	var err error
 	if outcome == moveUntried {
-		err = errors.Join(err, c.shared.DeleteData(ctx, ss.public(), row.Data))
+		// The move ends with the connection: before a switch, no release
+		// starts with the copy until then (notStillCopied).
+		err = c.shared.Discard(ctx, ss.public(), row.DatabaseConnection, row.Data)
+	} else {
+		err = c.shared.Disconnect(ctx, ss.public(), row.DatabaseConnection)
 	}
 	if err != nil {
 		c.log.Error("remove what a failed move left in a shared database", "database", ss.String(), "data", row.Data, "err", err)
@@ -438,16 +443,16 @@ func (c *Core) moveData(ctx context.Context, a Actor, es envScope, move store.Da
 			return
 		}
 		ctx := context.WithoutCancel(ctx)
+		if outcome == moveUntried && !move.MovesOut {
+			return // undoMoveIn ends it
+		}
 		if outcome != moveOpen {
 			if derr := c.store.EndDatabaseMove(ctx, move.ConnectionID); derr != nil {
 				c.log.Error("end a database move", "environment", es.String(), "err", derr)
 			}
 			return
 		}
-		if rows, lerr := c.store.ListDatabaseMoves(ctx); lerr == nil {
-			rows = slices.DeleteFunc(rows, func(r store.ListDatabaseMovesRow) bool { return r.DatabaseMove.ConnectionID != move.ConnectionID })
-			c.goCounted("settling a database that was moving", func() { c.settleMoves(rows) })
-		}
+		c.settleLater(ctx, move.ConnectionID)
 	}()
 	stays := func(err error) error { return fmt.Errorf("%s stays on %s: %w", es, from.name, err) }
 	// No release can start with it from here on (notStillCopied).
@@ -561,6 +566,19 @@ func (c *Core) settle(ctx context.Context, es envScope, from, to dataPlace, sinc
 	return moveBack, nil
 }
 
+// settleLater has settleMoves end the move of a connection, if it is open.
+func (c *Core) settleLater(ctx context.Context, connectionID int64) {
+	moves, err := c.store.ListDatabaseMoves(ctx)
+	if err != nil {
+		c.log.Error("settle a database move", "connection", connectionID, "err", err)
+		return
+	}
+	moves = slices.DeleteFunc(moves, func(m store.ListDatabaseMovesRow) bool { return m.DatabaseMove.ConnectionID != connectionID })
+	if len(moves) > 0 {
+		c.goCounted("settling a database that was moving", func() { c.settleMoves(moves) })
+	}
+}
+
 // settleMoves ends the moves that nothing knows the outcome of, because
 // Dock stopped or a database didn't answer.
 func (c *Core) settleMoves(moves []store.ListDatabaseMovesRow) {
@@ -634,10 +652,17 @@ func (c *Core) settleMove(ctx context.Context, m store.ListDatabaseMovesRow) err
 		}
 		c.audit(ctx, System, "database.move", &es.project, &es.env, own.String(), what)
 	}
+	if !move.MovesOut && outcome == moveUntried {
+		_ = c.undoMoveIn(ctx, ss, row, outcome)
+		if _, err := c.store.GetDatabaseMove(ctx, move.ConnectionID); !store.IsNotFound(err) {
+			return cmp.Or(err, conflict("%s is still connected", row.DatabaseConnection.Name))
+		}
+		return nil
+	}
 	if err := c.store.EndDatabaseMove(ctx, move.ConnectionID); err != nil {
 		return err
 	}
-	if !move.MovesOut && outcome != moveDone {
+	if !move.MovesOut && outcome == moveBack {
 		_ = c.undoMoveIn(ctx, ss, row, outcome)
 	}
 	return nil

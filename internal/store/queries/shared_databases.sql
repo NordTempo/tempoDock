@@ -6,12 +6,19 @@ SELECT * FROM shared_databases WHERE service_id = +? ORDER BY name;
 INSERT INTO shared_databases (service_id, name, preview) VALUES (?, ?, ?) RETURNING *;
 
 -- name: ListEndedPreviewDatabases :many
--- The databases inside shared ones whose preview is closed.
+-- The databases inside shared ones whose preview is closed, or that are
+-- discarded.
 SELECT * FROM shared_databases
 WHERE preview = 1 AND NOT EXISTS (
     SELECT 1 FROM database_connections JOIN environments ON environments.id = database_connections.environment_id
     WHERE database_connections.database_id = shared_databases.id AND environments.archived_at IS NULL
 );
+
+-- name: DiscardSharedDatabase :exec
+-- Has a database deleted like a closed preview's, unless an environment is
+-- connected to it.
+UPDATE shared_databases SET preview = 1
+WHERE shared_databases.id = +? AND NOT EXISTS (SELECT 1 FROM database_connections WHERE database_connections.database_id = shared_databases.id);
 
 -- name: DeletePreviewDatabase :exec
 DELETE FROM shared_databases WHERE id = +? AND preview = 1;

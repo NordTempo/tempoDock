@@ -65,6 +65,9 @@ type Host interface {
 	// NameFree refuses a name that a service of the environment answers to,
 	// though it is called something else.
 	NameFree(ctx context.Context, q *store.Queries, env scope.Env, name string) error
+	// Deleted records that a database nothing used any more is gone from
+	// svc.
+	Deleted(ctx context.Context, svc scope.Service, name string)
 }
 
 // Deps is what New needs.
@@ -94,7 +97,7 @@ type Service struct {
 	mu        sync.Mutex
 	locks     map[int64]*sync.Mutex
 	failing   map[int64]error
-	taken     map[place]int
+	taken     map[place]bool
 	restoring map[int64]bool
 	kick      chan struct{}
 	ended     chan struct{}
@@ -103,7 +106,7 @@ type Service struct {
 // New returns a Service. Every shared database is brought up to date once
 // Run starts.
 func New(d Deps) *Service {
-	return &Service{Deps: d, locks: map[int64]*sync.Mutex{}, failing: map[int64]error{}, taken: map[place]int{}, restoring: map[int64]bool{}, kick: make(chan struct{}, 1), ended: make(chan struct{}, 1)}
+	return &Service{Deps: d, locks: map[int64]*sync.Mutex{}, failing: map[int64]error{}, taken: map[place]bool{}, restoring: map[int64]bool{}, kick: make(chan struct{}, 1), ended: make(chan struct{}, 1)}
 }
 
 // Run brings every shared database up to date, and tries again those that
@@ -221,15 +224,18 @@ func (s *Service) sync(ctx context.Context, serviceID int64) error {
 	return errors.Join(settled, s.share(ctx, svc, conns))
 }
 
-// DropPreviews deletes the databases of closed previews, and tries again
-// those it can't, until ctx ends. It isn't part of Sync, as one may take
-// minutes, which nobody else should wait for.
+// DropPreviews deletes what Discard couldn't and the databases of closed
+// previews, and tries again those it can't, until ctx ends. It isn't part
+// of Sync, as one may take minutes, which nobody else should wait for.
 func (s *Service) DropPreviews(ctx context.Context) {
 	wait := retryMin
 	for {
 		var again <-chan time.Time
-		if err := s.dropPreviews(ctx); err != nil && ctx.Err() == nil {
-			s.Log.Warn("delete the data of closed previews", "err", err)
+		later, err := s.dropPreviews(ctx)
+		if err != nil && ctx.Err() == nil {
+			s.Log.Warn("delete databases that nothing uses any more", "err", err)
+		}
+		if err != nil || later {
 			again = time.After(wait)
 			wait = min(wait*2, retryMax)
 		}
@@ -243,27 +249,36 @@ func (s *Service) DropPreviews(ctx context.Context) {
 	}
 }
 
-func (s *Service) dropPreviews(ctx context.Context) error {
+// dropPreviews reports as later that someone else is deleting or restoring
+// one now, which may fail.
+func (s *Service) dropPreviews(ctx context.Context) (later bool, err error) {
 	ended, err := s.Store.ListEndedPreviewDatabases(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var errs []error
 	for _, d := range ended {
-		// Its next Sync comes back to one that is being restored, or whose
-		// server doesn't run.
-		if s.Busy(d.ServiceID, d.Name) {
+		release, ok := s.take(d.ServiceID, d.Name)
+		if !ok {
+			later = true
 			continue
 		}
-		if err := s.dropPreview(ctx, d); err != nil && !errors.Is(err, datapanel.ErrNotRunning) {
+		err := func() error {
+			defer release()
+			return s.dropPreview(ctx, d)
+		}()
+		if errors.Is(err, datapanel.ErrNotRunning) {
+			// Run tries that until the server runs, which comes back here.
+			_ = s.Sync(ctx, d.ServiceID)
+		} else if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", d.Name, err))
 		}
 	}
-	return errors.Join(errs...)
+	return later, errors.Join(errs...)
 }
 
+// dropPreview deletes d, whose name the caller took.
 func (s *Service) dropPreview(ctx context.Context, d store.SharedDatabase) error {
-	defer s.busy(d.ServiceID, d.Name)()
 	svc, err := s.Host.Service(ctx, d.ServiceID)
 	if err != nil {
 		return err
@@ -275,10 +290,21 @@ func (s *Service) dropPreview(ctx context.Context, d store.SharedDatabase) error
 	// After a share that began while the preview was open, and would make
 	// the database again; later ones leave it out.
 	s.hold(d.ServiceID)()
+	// Someone else may have deleted it since, and the name be another's. As
+	// long as its row is there, nobody else can have the name.
+	ended, err := s.Store.ListEndedPreviewDatabases(ctx)
+	if err != nil || !slices.ContainsFunc(ended, func(e store.SharedDatabase) bool { return e.ID == d.ID }) {
+		return err
+	}
 	if err := server.Engine.DropShared(ctx, server.Target, server.Owner, d.Name); err != nil {
 		return err
 	}
-	return s.Store.DeletePreviewDatabase(ctx, d.ID)
+	ctx = context.WithoutCancel(ctx)
+	if err := s.Store.DeletePreviewDatabase(ctx, d.ID); err != nil {
+		return err
+	}
+	s.Host.Deleted(ctx, svc, d.Name)
+	return nil
 }
 
 // share makes svc's server and networks what conns say.
@@ -292,12 +318,6 @@ func (s *Service) share(ctx context.Context, svc scope.Service, conns []store.Li
 	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
 	if err != nil {
 		return err
-	}
-	if len(ended) > 0 {
-		select {
-		case s.ended <- struct{}{}:
-		default:
-		}
 	}
 	databases = slices.DeleteFunc(databases, func(d store.SharedDatabase) bool {
 		return slices.ContainsFunc(ended, func(e store.SharedDatabase) bool { return e.ID == d.ID })
@@ -328,6 +348,12 @@ func (s *Service) share(ctx context.Context, svc scope.Service, conns []store.Li
 	server, err := s.Host.Open(ctx, svc)
 	if err != nil {
 		return err
+	}
+	if len(ended) > 0 {
+		select {
+		case s.ended <- struct{}{}:
+		default:
+		}
 	}
 	return errors.Join(
 		server.Engine.Share(ctx, server.Target, server.Owner, plan),
@@ -549,7 +575,7 @@ func (s *Service) Add(ctx context.Context, q *store.Queries, svc scope.Service, 
 			return c, "", refuse(apitypes.CodeNotFound, "%s holds no database named %s (`dock db connections %s` lists them)", svc.Svc.Name, req.Data, svc.Svc.Name)
 		}
 		if db = databases[i]; db.Preview {
-			return c, "", refuse(apitypes.CodeConflict, "%s is a pull request's: it goes when that closes", req.Data)
+			return c, "", refuse(apitypes.CodeConflict, "%s is a pull request's or what a failed move left: Dock deletes it", req.Data)
 		}
 		for _, o := range conns {
 			if o.DatabaseConnection.DatabaseID != db.ID {
@@ -713,12 +739,23 @@ func (s *Service) Current(ctx context.Context, q *store.Queries, environmentID i
 // DeleteData deletes a database of a shared one that no project is
 // connected to.
 func (s *Service) DeleteData(ctx context.Context, svc scope.Service, name string) error {
+	release, ok := s.take(svc.Svc.ID, name)
+	if !ok {
+		return beingChanged(name)
+	}
+	defer release()
+	return s.deleteData(ctx, svc, name, func(store.SharedDatabase) bool { return true })
+}
+
+// deleteData deletes the database called name, which the caller took, if
+// it is the one meant.
+func (s *Service) deleteData(ctx context.Context, svc scope.Service, name string, is func(store.SharedDatabase) bool) error {
 	defer s.hold(svc.Svc.ID)()
 	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(databases, func(d store.SharedDatabase) bool { return d.Name == name })
+	i := slices.IndexFunc(databases, func(d store.SharedDatabase) bool { return d.Name == name && is(d) })
 	if i < 0 {
 		return refuse(apitypes.CodeNotFound, "%s holds no database named %s (`dock db connections %s` lists them)", svc.Svc.Name, name, svc.Svc.Name)
 	}
@@ -729,10 +766,6 @@ func (s *Service) DeleteData(ctx context.Context, svc scope.Service, name string
 	if err != nil {
 		return err
 	}
-	if s.Busy(svc.Svc.ID, name) {
-		return beingChanged(name)
-	}
-	defer s.busy(svc.Svc.ID, name)()
 	// After whoever is connecting now.
 	err = s.Store.Tx(ctx, func(q *store.Queries) error {
 		n, err := q.CountDataConnections(ctx, databases[i].ID)
@@ -750,31 +783,52 @@ func (s *Service) DeleteData(ctx context.Context, svc scope.Service, name string
 	return s.Store.DeleteUnusedSharedDatabase(context.WithoutCancel(ctx), databases[i].ID)
 }
 
+// Discard ends c, the only connection to the database called name, and
+// deletes that. What fails here is in its error, and DropPreviews tries
+// again, also after a restart. Nobody can connect to the database or
+// restore it meanwhile, and one that is being restored stays, as data no
+// project uses.
+func (s *Service) Discard(ctx context.Context, svc scope.Service, c store.DatabaseConnection, name string) error {
+	release, ok := s.take(svc.Svc.ID, name)
+	if !ok {
+		return errors.Join(beingChanged(name), s.disconnect(ctx, svc, c, false))
+	}
+	defer release()
+	err := s.disconnect(ctx, svc, c, true)
+	if derr := s.deleteData(ctx, svc, name, func(d store.SharedDatabase) bool { return d.ID == c.DatabaseID }); derr != nil {
+		// It has DropPreviews try again, now or once the server runs.
+		return errors.Join(err, derr, s.Sync(ctx, svc.Svc.ID))
+	}
+	s.Host.Deleted(context.WithoutCancel(ctx), svc, name)
+	return err
+}
+
 func beingChanged(name string) error {
 	return refuse(apitypes.CodeConflict, "%s is being restored or deleted; try again when that is done", name)
 }
 
-// busy marks a database that is being deleted or restored: nobody can
-// connect to it until release.
-func (s *Service) busy(serviceID int64, name string) (release func()) {
+// take marks a database that is being deleted or restored: nobody can
+// connect to it until release. It isn't ok while another has it.
+func (s *Service) take(serviceID int64, name string) (release func(), ok bool) {
 	at := place{serviceID, name}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.taken[at]++
+	if s.taken[at] {
+		return nil, false
+	}
+	s.taken[at] = true
 	return func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.taken[at]--; s.taken[at] == 0 {
-			delete(s.taken, at)
-		}
-	}
+		delete(s.taken, at)
+	}, true
 }
 
 // Busy reports whether a database is nobody's to use now.
 func (s *Service) Busy(serviceID int64, name string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.taken[place{serviceID, name}] > 0
+	return s.taken[place{serviceID, name}]
 }
 
 // Restore replaces what database name of a shared one holds. load fills
@@ -806,7 +860,11 @@ func (s *Service) Restore(ctx context.Context, svc scope.Service, name string, l
 
 func (s *Service) replace(ctx context.Context, svc scope.Service, name string, load func(ctx context.Context, into, role string) error) (kept string, err error) {
 	defer s.restore(svc.Svc.ID)()
-	defer s.busy(svc.Svc.ID, name)()
+	release, ok := s.take(svc.Svc.ID, name)
+	if !ok {
+		return "", beingChanged(name)
+	}
+	defer release()
 	server, err := s.Host.Open(ctx, svc)
 	if err != nil {
 		return "", err
@@ -815,9 +873,9 @@ func (s *Service) replace(ctx context.Context, svc scope.Service, name string, l
 	if !ok {
 		return "", fmt.Errorf("%s can't restore one database of several", svc)
 	}
-	release := s.hold(svc.Svc.ID)
+	let := s.hold(svc.Svc.ID)
 	into, role, err := restorer.BeginRestore(ctx, server.Target, server.Owner, data.SharedDatabase{Name: name, Extensions: extensions[apitypes.Template(svc.Svc.Template)]})
-	release()
+	let()
 	if err != nil {
 		return "", fmt.Errorf("make a database to restore %s into: %w", name, err)
 	}
@@ -928,6 +986,10 @@ func (s *Service) undo(ctx context.Context, svc scope.Service, c store.DatabaseC
 // leaves the project's network. The data stays. When the server can't be
 // reached now, both happen once it is.
 func (s *Service) Disconnect(ctx context.Context, svc scope.Service, c store.DatabaseConnection) error {
+	return s.disconnect(ctx, svc, c, false)
+}
+
+func (s *Service) disconnect(ctx context.Context, svc scope.Service, c store.DatabaseConnection, discard bool) error {
 	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
 	if err != nil {
 		return err
@@ -938,7 +1000,10 @@ func (s *Service) Disconnect(ctx context.Context, svc scope.Service, c store.Dat
 				return err
 			}
 		}
-		return q.DeleteDatabaseConnection(ctx, c.ID)
+		if err := q.DeleteDatabaseConnection(ctx, c.ID); err != nil || !discard {
+			return err
+		}
+		return q.DiscardSharedDatabase(ctx, c.DatabaseID)
 	}); err != nil {
 		return err
 	}

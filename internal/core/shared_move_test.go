@@ -7,12 +7,15 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/shareddb"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // heldDatabase is a shareEngine's data.Hold, which writes down what happens.
@@ -420,11 +423,22 @@ func TestMoveOutlivesDock(t *testing.T) {
 		t.Run(during, func(t *testing.T) {
 			h := newSharedHarness(t)
 			web, _ := h.movable()
+			var down atomic.Bool
+			var tries atomic.Int64
+			down.Store(true)
 			at, goOn := make(chan struct{}), make(chan struct{})
 			t.Cleanup(func() { close(goOn) })
 			stop := func() { close(at); <-goOn }
 			if during == "the copy" {
 				h.moves(stop)
+				h.engine.drop = func() {
+					var err error
+					if down.Load() {
+						err = errors.New("not reachable")
+					}
+					h.engine.fail(err)
+					tries.Add(1)
+				}
 			} else {
 				h.moves(nil)
 				h.engine.readOnly = func() (data.Rest, error) { stop(); return data.Rest{}, nil }
@@ -436,10 +450,20 @@ func TestMoveOutlivesDock(t *testing.T) {
 			if _, err := h.moveIn("db"); CodeOf(err) != apitypes.CodeConflict {
 				t.Errorf("move what is moving: %v", err)
 			}
+			// A process that died brings no database up to date any more.
+			h.c.cancel()
+			_ = h.c.shared.Sync(h.c.ctx, h.id)
 			h.crash()
-			want, does := "", []string{"hold app"}
+			if during == "the copy" {
+				// The new database can't be deleted before Dock stops again.
+				h.until("a try to delete the copy", func() bool { return tries.Load() > 0 })
+				h.c.Close()
+				down.Store(false)
+				h.c = h.start()
+			}
+			want, gone, does := "", []string{"shop"}, []string{"hold app"}
 			if during == "the switch" {
-				want, does = "shop:", append(does, "read only app", "writable app")
+				want, gone, does = "shop:", nil, append(does, "read only app", "writable app")
 			}
 			t.Cleanup(func() {
 				if t.Failed() {
@@ -449,13 +473,130 @@ func TestMoveOutlivesDock(t *testing.T) {
 			})
 			eventually(t, during+" is undone", func() bool {
 				moves, err := h.store.ListDatabaseMoves(h.ctx)
-				return err == nil && len(moves) == 0 && h.engine.logins(h.id) == want
+				return err == nil && len(moves) == 0 && h.engine.logins(h.id) == want && slices.Equal(h.engine.deleted(), gone)
 			})
 			h.did(does...)
 			if got := h.revealed(web)["DATABASE_URL"]; got != "${{db.DATABASE_URL}}" {
 				t.Errorf("web uses %s", got)
 			}
+			h.until("the delete to be in Activity", func() bool {
+				evs, err := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: "database.delete_data"})
+				return err == nil && len(evs) == len(gone)
+			})
 		})
+	}
+}
+
+// A failed move whose undo can't be saved stays open until it can.
+func TestMoveWhoseUndoFails(t *testing.T) {
+	t.Parallel()
+	h := newSharedHarness(t)
+	h.movable()
+	h.rt.OnJobContext(func(_ context.Context, spec node.JobSpec) (node.JobResult, error) {
+		if spec.Stream == nil {
+			return node.JobResult{}, fake.ErrDefault
+		}
+		return node.JobResult{ExitCode: 1}, nil
+	})
+	h.exec("CREATE TRIGGER stuck BEFORE DELETE ON database_connections BEGIN SELECT RAISE(ABORT, 'the disk is full'); END")
+	if _, err := h.moveIn("db"); CodeOf(err) != apitypes.CodeConflict {
+		t.Errorf("a move that fails: %v", err)
+	}
+	if moves, err := h.store.ListDatabaseMoves(h.ctx); err != nil || len(moves) != 1 {
+		t.Errorf("the move was forgotten: %+v, %v", moves, err)
+	}
+	h.exec("DROP TRIGGER stuck")
+	h.until("the move to be undone", func() bool {
+		moves, err := h.store.ListDatabaseMoves(h.ctx)
+		return err == nil && len(moves) == 0 && h.engine.logins(h.id) == "" && slices.Equal(h.engine.deleted(), []string{"shop"})
+	})
+}
+
+// What someone restores where a failed move's copy was is theirs.
+func TestFailedMoveKeepsWhatIsBeingRestored(t *testing.T) {
+	t.Parallel()
+	h := newSharedHarness(t)
+	h.app("shop")
+	h.connect(apitypes.ConnectDatabaseRequest{Project: "shop"})
+	main, err := h.c.loadService(h.ctx, testSystem.OrgID, h.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := h.store.ListDatabaseConnections(h.ctx, h.id)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("%+v, %v", rows, err)
+	}
+	if _, err := h.c.shared.Restore(h.ctx, main.public(), "shop", func(context.Context, string, string) error {
+		if err := h.c.shared.Discard(h.ctx, main.public(), rows[0].DatabaseConnection, "shop"); CodeOf(err) != apitypes.CodeConflict {
+			t.Errorf("discard what is being restored: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ended, err := h.store.ListEndedPreviewDatabases(h.ctx); err != nil || len(ended) != 0 {
+		t.Errorf("the restored data is to be deleted: %+v, %v", ended, err)
+	}
+}
+
+// Dock deletes what it still has to, never a newer database that got the
+// name meanwhile.
+func TestDeletingLaterKeepsNewerData(t *testing.T) {
+	t.Parallel()
+	h := newSharedHarness(t)
+	main, err := h.c.loadService(h.ctx, testSystem.OrgID, h.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connect := func(project, want string) store.DatabaseConnection {
+		es, err := h.c.loadEnv(h.ctx, testSystem.OrgID, EnvRef{project, "production"})
+		if err != nil {
+			t.Error(err)
+			return store.DatabaseConnection{}
+		}
+		conn, err := h.c.shared.Connect(h.ctx, main.public(), es.public(), shareddb.Request{})
+		if err != nil {
+			t.Error(err)
+			return conn
+		}
+		if row, err := h.c.connectionRow(h.ctx, conn); err != nil || row.Data != want {
+			t.Errorf("%s got the database %q, %v, want %s", project, row.Data, err, want)
+		}
+		return conn
+	}
+	for _, p := range []string{"alpha", "beta", "gamma"} {
+		if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: p}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.c.shared.Disconnect(h.ctx, main.public(), connect(p, p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var drops atomic.Int64
+	h.engine.drop = func() {
+		switch drops.Add(1) {
+		case 1: // alpha
+			if err := h.c.DeleteSharedData(h.ctx, testSystem, "main", "", "alpha"); CodeOf(err) != apitypes.CodeConflict {
+				t.Errorf("delete what is being deleted: %v", err)
+			}
+			if err := h.c.DeleteSharedData(h.ctx, testSystem, "main", "", "beta"); err != nil {
+				t.Error(err)
+			}
+			connect("beta", "beta")
+		case 3: // gamma, which is still there
+			connect("gamma", "gamma_production")
+		}
+	}
+	h.exec("UPDATE shared_databases SET preview = 1")
+	if err := h.c.shared.Sync(h.ctx, h.id); err != nil {
+		t.Fatal(err)
+	}
+	h.until("all three to be deleted", func() bool { return len(h.engine.deleted()) == 3 })
+	if got := h.engine.deleted(); !slices.Equal(got, []string{"beta", "alpha", "gamma"}) {
+		t.Errorf("deleted %q", got)
+	}
+	if got := h.engine.logins(h.id); got != "beta: owner, gamma_production: owner" {
+		t.Errorf("logins %q", got)
 	}
 }
 

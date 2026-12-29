@@ -159,6 +159,18 @@ func (q *Queries) DeleteUnusedSharedDatabase(ctx context.Context, id int64) erro
 	return err
 }
 
+const discardSharedDatabase = `-- name: DiscardSharedDatabase :exec
+UPDATE shared_databases SET preview = 1
+WHERE shared_databases.id = +? AND NOT EXISTS (SELECT 1 FROM database_connections WHERE database_connections.database_id = shared_databases.id)
+`
+
+// Has a database deleted like a closed preview's, unless an environment is
+// connected to it.
+func (q *Queries) DiscardSharedDatabase(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, discardSharedDatabase, id)
+	return err
+}
+
 const endDatabaseMove = `-- name: EndDatabaseMove :exec
 DELETE FROM database_moves WHERE connection_id = +?
 `
@@ -468,7 +480,8 @@ WHERE preview = 1 AND NOT EXISTS (
 )
 `
 
-// The databases inside shared ones whose preview is closed.
+// The databases inside shared ones whose preview is closed, or that are
+// discarded.
 func (q *Queries) ListEndedPreviewDatabases(ctx context.Context) ([]SharedDatabase, error) {
 	rows, err := q.db.QueryContext(ctx, listEndedPreviewDatabases)
 	if err != nil {
