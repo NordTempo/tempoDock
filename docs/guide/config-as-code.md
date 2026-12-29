@@ -91,6 +91,8 @@ in the environment for review: nothing runs until someone applies them
 kept, unless an admin follows with `--prune`; then their archive is staged,
 and an admin applies it. `--auto-apply` applies a sync by itself when it
 only adds and changes, nothing else is staged and no secret needs a value.
+A sync sets a secret only while it has no value in Dock; later changes to
+it are made in Dock (`dock env set`).
 Services built from source still deploy as before. In the UI: the
 environment's Settings › Compose.
 

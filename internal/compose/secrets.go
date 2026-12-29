@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -63,9 +64,12 @@ func (c *converter) findSecrets(services map[string]*service) {
 			c.findGiven([]string{"--" + e.key, c.marked(e.value.text)})
 		}
 	}
-	lines, _ := parseEnvFile(c.files[".env"], nil, nil)
+	lines, _ := parseEnvFile(c.files[".env"], nil, func(name, value string) (string, bool) {
+		return hiddenMark + value, !strings.Contains(value, hiddenMark) && c.isSecret(name, value) && !c.isPlain(name, value)
+	})
 	for _, l := range lines {
-		if l.value != l.raw && !c.isSecret(l.key, l.value) && c.holdsOne(l.raw) {
+		value := strings.ReplaceAll(l.value, hiddenMark, "")
+		if value != l.value && !c.isSecret(l.key, value) {
 			c.given[l.key], c.made[l.key] = true, true
 		}
 	}
@@ -156,6 +160,9 @@ func maskedWarnings(warnings, masked []warning) []warning {
 	var changed []int
 	left, texts := map[about]int{}, map[about][]string{}
 	for i, w := range warnings {
+		if w.format == readsSecret {
+			continue
+		}
 		if same[w] > 0 {
 			same[w]--
 			continue
@@ -288,6 +295,19 @@ func (c *converter) secretParts(text string) []string {
 	return parts
 }
 
+// holdsJSON reports whether an argument is JSON, --flag= before it or not,
+// or has some in it.
+func holdsJSON(arg string) bool {
+	if jsonRe.MatchString(arg) {
+		return true
+	}
+	if _, value, ok := strings.Cut(arg, "="); ok && strings.HasPrefix(arg, "-") {
+		arg = value
+	}
+	arg = strings.TrimSpace(arg)
+	return (strings.HasPrefix(arg, "[") || strings.HasPrefix(arg, "{")) && json.Valid([]byte(arg))
+}
+
 // namesInJSON are the variables, as ${NAME}, whose values a command writes
 // into an argument that holds JSON, but for the ones known to be secret.
 func (c *converter) namesInJSON(cmd command) []string {
@@ -316,12 +336,14 @@ func (c *converter) namesInJSON(cmd command) []string {
 				variable = part
 				continue
 			}
-			plain.WriteString(part)
-			if state == value && part != "" && !c.isSecret(variable, part) {
+			if state == value && c.isSecret(variable, part) {
+				part = "0" // valid in and out of quotes
+			} else if state == value && part != "" {
 				open = append(open, "${"+variable+"}")
 			}
+			plain.WriteString(part)
 		}
-		if !jsonRe.MatchString(plain.String()) {
+		if !holdsJSON(plain.String()) {
 			continue
 		}
 		for _, n := range open {
@@ -371,6 +393,9 @@ func (c *converter) secretLine(s *svc, key string, words []string) string {
 	return strings.Join(lines, " ")
 }
 
+// readsSecret is a warning that is given names only, no values.
+const readsSecret = "%s uses the secret ${%s}, so its value isn't written into the start command: the command runs in a shell and reads it from the service's secret variable %s. If the image has no shell, or its entrypoint doesn't run its arguments as a command, set the variable the image itself reads for it and take it out of the start command."
+
 // secretVariable is the service's secret variable that holds value: name,
 // or name with a number when the service has another value for it.
 func (c *converter) secretVariable(s *svc, key, name, value string) string {
@@ -386,6 +411,6 @@ func (c *converter) secretVariable(s *svc, key, name, value string) string {
 		s.vars[free] = &variable{value: value, raw: "${" + name + "}"}
 	}
 	s.vars[free].secret = true
-	c.warn(s, key, "%s uses the secret ${%s}, so its value isn't written into the start command: the command runs in a shell and reads it from the service's secret variable %s. If the image has no shell, or its entrypoint doesn't run its arguments as a command, set the variable the image itself reads for it and take it out of the start command.", key, name, free)
+	c.warn(s, key, readsSecret, key, name, free)
 	return free
 }

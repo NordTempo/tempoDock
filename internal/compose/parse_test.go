@@ -2,6 +2,7 @@ package compose
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -32,6 +33,18 @@ func TestInterpolate(t *testing.T) {
 		if got != tc.want || !slices.Equal(missing, tc.missing) {
 			t.Errorf("interpolate(%q) = %q, %v; want %q, %v", tc.in, got, missing, tc.want, tc.missing)
 		}
+	}
+}
+
+// Each default is expanded once, however deep it is.
+func TestInterpolateNestedDefaults(t *testing.T) {
+	const depth = 200
+	lookups := 0
+	lookup := func(name string) (string, bool) { lookups++; return "x", name == "SET" }
+	keep := func(string, string) (string, bool) { return "", false }
+	got, _ := interpolateHiding(strings.Repeat("${UNSET:-", depth)+"$SET"+strings.Repeat("}", depth), lookup, keep)
+	if got != "x" || lookups != depth+1 {
+		t.Errorf("got %q after %d lookups, want x after %d", got, lookups, depth+1)
 	}
 }
 

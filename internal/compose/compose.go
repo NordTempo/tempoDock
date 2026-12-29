@@ -227,6 +227,10 @@ func (c *converter) topLevel(f *file) {
 	c.project = c.in.Project
 	if c.project == "" && f.Name.set {
 		name := c.str(nil, "name", f.Name)
+		if c.holdsOne(f.Name.text) {
+			safe, _ := c.hideSecrets([]string{f.Name.text})
+			name = showHidden(safe[0])
+		}
 		c.project = normalizeName(name, "app")
 		if c.project != name {
 			c.warn(nil, "name", "The Compose project %q is named %q in Dock: project names are 1-32 lowercase letters, digits or dashes.", name, c.project)

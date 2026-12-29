@@ -645,6 +645,55 @@ func TestWarningsThatDependOnASecret(t *testing.T) {
 	}
 }
 
+// A project named after a secret is named after its variable.
+func TestAProjectsNameHoldsNoSecret(t *testing.T) {
+	res, err := Convert(Input{
+		Compose:  []byte("name: shop-${API_TOKEN}\nservices:\n  app: {image: acme/app}\n"),
+		EnvFiles: map[string]string{".env": "API_TOKEN=hunter2\n"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.File.Project != "shop-api-token" {
+		t.Errorf("the project is named %q", res.File.Project)
+	}
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0].Message, `"shop-${API_TOKEN}" is named "shop-api-token"`) {
+		t.Errorf("warnings %+v", res.Warnings)
+	}
+}
+
+// A variable in .env that was made of a secret is one, also when the
+// secret's own variable is set to something else further down.
+func TestValuesMadeOfASecretStayOut(t *testing.T) {
+	res, err := Convert(Input{
+		Compose:  []byte("services:\n  app:\n    image: acme/app\n    environment: {FOLDER: '${FOLDER}', KIND: '${KIND}'}\n"),
+		EnvFiles: map[string]string{".env": "API_TOKEN=hunter2\nBASE=x${API_TOKEN}\nFOLDER=/srv/${BASE}\nKIND=${API_TOKEN:+token}\nAPI_TOKEN=\nBASE=\n"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := res.File.Environments[0].Services[0]
+	if len(res.Secrets) != 1 || res.Secrets[0] != (Secret{"app", "FOLDER", "/srv/xhunter2"}) || app.Values["KIND"] != "token" {
+		t.Errorf("secrets %+v, values %v", res.Secrets, app.Values)
+	}
+}
+
+// The warning about a secret in a command names the variable the command
+// reads.
+func TestCommandWarningNamesItsVariable(t *testing.T) {
+	const url = "postgres://u:hunter2@db.example/app"
+	res, err := Convert(Input{
+		Compose:  []byte("services:\n  app:\n    image: acme/app\n    environment: {DSN: '" + url + "'}\n    command: [serve, --dsn, '${DSN}']\n"),
+		EnvFiles: map[string]string{".env": "DSN=" + url + "\n"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(res.Warnings, func(w Warning) bool { return strings.Contains(w.Message, "secret variable DSN.") }) {
+		t.Errorf("warnings %+v", res.Warnings)
+	}
+}
+
 // Nothing says whether a variable inside a JSON argument is a secret, so
 // each one is named, without its value.
 func TestVariablesInJSONArguments(t *testing.T) {
@@ -658,6 +707,10 @@ func TestVariablesInJSONArguments(t *testing.T) {
 		"a known secret":          {`command: [serve, --config, '{"key": "${API_KEY}"}']`, ""},
 		"after a shell operator":  {`entrypoint: "migrate && serve --config '{\"key\": \"${CF}\"}'"`, "${CF}"},
 		"a list over lines":       {`command: [serve, "[\n  \"${CF}\"\n]"]`, "${CF}"},
+		"alone in a list":         {`command: [serve, '[ "${CF}" ]']`, "${CF}"},
+		"a number in a list":      {`command: [serve, '--ports=[${LISTEN}]']`, "${LISTEN}"},
+		"beside a bare secret":    {`command: [serve, '[${LISTEN}, ${API_KEY}]']`, "${LISTEN}"},
+		"a test that isn't one":   {`command: [serve, '[ ${LISTEN} -gt 1 ]']`, ""},
 		"beside split words":      {`command: "serve ${ARGS}'{\"key\": \"${CF}\"}'"`, "${ARGS}, ${CF}"},
 		"beside JSON in a script": {`command: [sh, -c, "echo '{\"a\": 1}' > /c && serve --port ${LISTEN}"]`, ""},
 		"beside JSON in a string": {`command: "sh -c 'echo {\"a\":1} > /c && serve --port ${LISTEN}'"`, ""},

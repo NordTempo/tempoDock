@@ -28,32 +28,46 @@ type hideFunc func(name, value string) (replacement string, ok bool)
 // interpolateHiding is interpolate with the values hide picks replaced,
 // a variable's default included.
 func interpolateHiding(s string, lookup lookupFunc, hide hideFunc) (out string, missing []string) {
+	t, missing := interpolateText(s, lookup, hide)
+	return t.shown, missing
+}
+
+// expanded is an interpolated text: shown with hidden values replaced,
+// plain with every value.
+type expanded struct{ shown, plain string }
+
+func interpolateText(s string, lookup lookupFunc, hide hideFunc) (out expanded, missing []string) {
 	if !strings.Contains(s, "$") {
-		return s, nil
+		return expanded{s, s}, nil
 	}
-	var b strings.Builder
+	var shown, plain strings.Builder
+	write := func(t expanded) {
+		shown.WriteString(t.shown)
+		plain.WriteString(t.plain)
+	}
+	literal := func(s string) { write(expanded{s, s}) }
 	for i := 0; i < len(s); {
 		c := s[i]
 		if c != '$' || i+1 == len(s) {
-			b.WriteByte(c)
+			literal(s[i : i+1])
 			i++
 			continue
 		}
 		switch next := s[i+1]; {
 		case next == '$':
-			b.WriteByte('$')
+			literal("$")
 			i += 2
 		case next == '{':
 			end := closingBrace(s, i+2)
 			if end < 0 {
-				b.WriteString(s[i:])
-				return b.String(), missing
+				literal(s[i:])
+				return expanded{shown.String(), plain.String()}, missing
 			}
 			v, miss, ok := expand(s[i+2:end], lookup, hide)
 			if !ok {
-				b.WriteString(s[i : end+1])
+				literal(s[i : end+1])
 			} else {
-				b.WriteString(v)
+				write(v)
 				missing = append(missing, miss...)
 			}
 			i = end + 1
@@ -64,17 +78,17 @@ func interpolateHiding(s string, lookup lookupFunc, hide hideFunc) (out string, 
 			}
 			name := s[i+1 : j]
 			if v, ok := lookup(name); ok {
-				b.WriteString(hidden(name, v, hide))
+				write(expanded{hidden(name, v, hide), v})
 			} else {
 				missing = append(missing, name)
 			}
 			i = j
 		default:
-			b.WriteByte('$')
+			literal("$")
 			i++
 		}
 	}
-	return b.String(), missing
+	return expanded{shown.String(), plain.String()}, missing
 }
 
 // closingBrace returns the index of the } that closes a ${ whose body
@@ -98,57 +112,56 @@ func closingBrace(s string, from int) int {
 
 // expand evaluates the body of a ${...} form. ok is false when the body
 // isn't a valid form.
-func expand(body string, lookup lookupFunc, hide hideFunc) (string, []string, bool) {
+func expand(body string, lookup lookupFunc, hide hideFunc) (out expanded, missing []string, ok bool) {
 	n := 0
 	for n < len(body) && isNameChar(body[n]) {
 		n++
 	}
 	if n == 0 || !isNameStart(body[0]) {
-		return "", nil, false
+		return expanded{}, nil, false
 	}
 	name, rest := body[:n], body[n:]
 	v, set := lookup(name)
 	if rest == "" {
 		if !set {
-			return "", []string{name}, true
+			return expanded{}, []string{name}, true
 		}
-		return hidden(name, v, hide), nil, true
+		return expanded{hidden(name, v, hide), v}, nil, true
 	}
 	colon := strings.HasPrefix(rest, ":")
 	if colon {
 		rest = rest[1:]
 	}
 	if rest == "" {
-		return "", nil, false
+		return expanded{}, nil, false
 	}
 	op, word := rest[0], rest[1:]
 	present := set && (!colon || v != "")
 	switch op {
 	case '-':
 		if present {
-			return hidden(name, v, hide), nil, true
+			return expanded{hidden(name, v, hide), v}, nil, true
 		}
+		w, miss := interpolateText(word, lookup, hide)
 		if hide != nil {
-			plain, miss := interpolate(word, lookup)
-			if w, ok := hide(name, plain); ok {
-				return w, miss, true
+			if h, ok := hide(name, w.plain); ok {
+				w.shown = h
 			}
 		}
-		w, miss := interpolateHiding(word, lookup, hide)
 		return w, miss, true
 	case '?':
 		if present {
-			return hidden(name, v, hide), nil, true
+			return expanded{hidden(name, v, hide), v}, nil, true
 		}
-		return "", []string{name}, true
+		return expanded{}, []string{name}, true
 	case '+':
 		if !present {
-			return "", nil, true
+			return expanded{}, nil, true
 		}
-		w, miss := interpolateHiding(word, lookup, hide)
+		w, miss := interpolateText(word, lookup, hide)
 		return w, miss, true
 	}
-	return "", nil, false
+	return expanded{}, nil, false
 }
 
 // hidden returns what hide replaces a variable's value with, or the value.
