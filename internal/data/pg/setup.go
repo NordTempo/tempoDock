@@ -41,7 +41,9 @@ type roleSpec struct {
 //
 //   - dock_writer: LOGIN, statement and idle-in-transaction timeouts of a
 //     commit; SELECT, INSERT, UPDATE and DELETE on the relations of every
-//     user schema and USAGE on their sequences (DML, no DDL).
+//     user schema and USAGE on their sequences (DML, no DDL). With a
+//     superuser owner, the changes the server refuses it stay out of the
+//     server's log (quietWriterSQL).
 //
 //   - dock_reader_masked (with t.ReaderMasked set): LOGIN, read-only like
 //     dock_reader; SyncGrants grants its columns.
@@ -79,6 +81,7 @@ func (e *Engine) Setup(ctx context.Context, t data.Target, owner, reader, writer
 		return info, fmt.Errorf("read schemas: %w", err)
 	}
 	stmts := append(setupSQL(specs, existing, t.Database), grantsSQL(schemas)...)
+	stmts = append(stmts, quietWriterSQL(pg)...)
 	err = pgx.BeginFunc(ctx, pg, func(tx pgx.Tx) error {
 		for _, s := range stmts {
 			if _, err := tx.Exec(ctx, s); err != nil {
@@ -136,7 +139,8 @@ func (e *Engine) ownerConnWith(ctx context.Context, t data.Target, owner data.Cr
 // invisible to the roles until the next sync (the owner's get
 // dock_reader's and dock_writer's grants through default privileges). The
 // owner's fresh catalog replaces the cached one, so the returned hash
-// matches what Schema reports.
+// matches what Schema reports. It also gives dock_writer the log setting
+// Setup does.
 func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Credentials, sensitive []apitypes.DataColumnRef) (string, error) {
 	pg, _, err := e.ownerConn(ctx, t, owner)
 	if err != nil {
@@ -169,6 +173,7 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 	stmts := membershipSQL(existing)
 	stmts = append(stmts, grantsSQL(schemas)...)
 	stmts = append(stmts, maskedGrantsSQL(schemas, cat, marks, leaks)...)
+	stmts = append(stmts, quietWriterSQL(pg)...)
 	if err := simpleExec(ctx, pg, "BEGIN;\n"+strings.Join(stmts, ";\n")+";\nCOMMIT"); err != nil {
 		return "", fmt.Errorf("grant %s, %s and %s their privileges as %s: %w", data.RoleReader, data.RoleWriter, data.RoleReaderMasked, owner.User, err)
 	}
@@ -217,6 +222,18 @@ func membershipSQL(existing map[string]existingRole) []string {
 		}
 	}
 	return out
+}
+
+// quietWriterSQL keeps dock_writer's errors, which quote the row and the
+// values of a refused change, out of the server's log; Commit returns them
+// to who made the change. Statements a server is set to log (log_statement)
+// still are. Only a superuser may set it: for another owner there is
+// nothing to run.
+func quietWriterSQL(owner *pgx.Conn) []string {
+	if owner.PgConn().ParameterStatus("is_superuser") != "on" {
+		return nil
+	}
+	return []string{"ALTER ROLE " + ident(string(data.RoleWriter)) + " SET log_min_messages = 'log'"}
 }
 
 type viewDep struct {

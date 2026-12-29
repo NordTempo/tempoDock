@@ -361,14 +361,14 @@ type CancelResult struct {
 	Running time.Duration
 }
 
-const grantsVersion = 2
+const grantsVersion = 3
 
 // GrantsHash identifies what the roles' grants were synced for:
 // every table's columns and which of them are hidden from the masked
 // reader: the sensitive ones, as Schema marks them, and the generated ones
 // beside them. Core compares it with the hash SyncGrants returned to tell when
 // the grants are out of date. grantsVersion is part of it: raise it when
-// SyncGrants starts granting less for the same schema.
+// SyncGrants starts granting less, or setting more, for the same schema.
 func GrantsHash(tables []apitypes.DataTable) string {
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "%d\n", grantsVersion)

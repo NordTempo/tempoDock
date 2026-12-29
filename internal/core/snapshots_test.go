@@ -370,6 +370,15 @@ func TestSnapshotRestoreInPlace(t *testing.T) {
 	// While the copy runs, deploys wait, and changes proposed against the
 	// data it replaces can't be approved anymore.
 	proposed, elsewhere := proposeChange(t, h.c, app), proposeChange(t, h.c, h.volumeService("other"))
+	id := proposed.ServiceID
+	if _, err := h.c.store.UpsertDataAccess(h.ctx, store.UpsertDataAccessParams{
+		ServiceID: id, Engine: "postgres", ReaderSecret: []byte("r"), WriterSecret: []byte("w"), SetUpAt: now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.c.store.SetDataGrantsSyncedHash(h.ctx, store.SetDataGrantsSyncedHashParams{ServiceID: id, GrantsSyncedHash: "before"}); err != nil {
+		t.Fatal(err)
+	}
 	copying, release := make(chan struct{}), make(chan struct{})
 	h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {
 		if spec.Script == snapshotRestoreScript {
@@ -388,6 +397,11 @@ func TestSnapshotRestoreInPlace(t *testing.T) {
 	}
 	if cs := readProposal(t, h.c, elsewhere); cs.Status != "pending" {
 		t.Errorf("another service's proposed change = %+v", cs)
+	}
+	// The snapshot can hold the panel's roles as they were: they are synced
+	// again before anyone reads through them.
+	if acc, err := h.c.store.GetDataAccess(h.ctx, id); err != nil || acc.GrantsSyncedHash != "" {
+		t.Errorf("the panel's roles count as synced with the data before the restore: %+v, %v", acc, err)
 	}
 	close(release)
 	r := h.waitRestore(app, res.Restore.ID)

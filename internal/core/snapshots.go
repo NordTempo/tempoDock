@@ -790,7 +790,7 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 		c.markReplaced(ctx, ss)
 		return settle(start)
 	}
-	if err := c.expireProposals(ctx, ss.svc.ID); err != nil {
+	if err := c.dataReplaced(ctx, ss.svc.ID); err != nil {
 		return errors.Join(fmt.Errorf("expire the changes proposed against the data it replaces, so nothing was restored: %w", err), settleTaken(ran))
 	}
 	if err := c.pitr.Renew(ctx, ss.public()); err != nil {

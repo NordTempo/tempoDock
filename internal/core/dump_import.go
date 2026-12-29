@@ -88,11 +88,6 @@ func (c *Core) importDump(ctx context.Context, a Actor, ss svcScope, name string
 		return res, err
 	}
 	actx := context.WithoutCancel(ctx)
-	// The Data panel's roles are granted what the database held before;
-	// its next use grants them what it holds now.
-	if gerr := c.store.SetDataGrantsSyncedHash(actx, store.SetDataGrantsSyncedHashParams{ServiceID: ss.svc.ID}); gerr != nil {
-		c.log.Warn("reset data grants after an import", "service", ss.svc.ID, "err", gerr)
-	}
 	c.panel.Forget(ss.svc.ID)
 	what := fmt.Sprintf("%s (%s, %s)", name, d.Format.Title(), humanBytes(d.Size()))
 	if err != nil {
@@ -212,7 +207,7 @@ func (c *Core) importLive(ctx context.Context, a Actor, ss svcScope, t dbtemplat
 	} else {
 		c.releaseKept(context.WithoutCancel(ctx), ss, safety.ID, []string{dbtemplates.Volume})
 	}
-	expired := c.expireProposals(context.WithoutCancel(ctx), ss.svc.ID)
+	expired := c.dataReplaced(context.WithoutCancel(ctx), ss.svc.ID)
 	if expired != nil {
 		expired = fmt.Errorf("the changes proposed against the data before the import are still open: reject them, don't approve them: %w", expired)
 	}
