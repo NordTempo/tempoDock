@@ -37,7 +37,7 @@ func TestInterpolate(t *testing.T) {
 
 func TestParseEnvFile(t *testing.T) {
 	content := "# comment\n\nexport A=1\nB = two words # comment\nC='lit $A'\nD=\"x\\n$A\"\nE=\"multi\nline\"\nF\nnot a variable\nG=${A}${H:-h}\nI=#notcomment\n"
-	lines, bad := parseEnvFile(content, nil)
+	lines, bad := parseEnvFile(content, nil, nil)
 	got := map[string]string{}
 	for _, l := range lines {
 		if l.bare {

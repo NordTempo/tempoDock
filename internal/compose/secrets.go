@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -25,10 +26,13 @@ var (
 	// notInPasswordRe is what ends a URL's password, unless a variable
 	// holds it.
 	notInPasswordRe = regexp.MustCompile(`[\s/?#]`)
-	hiddenRe        = regexp.MustCompile(hiddenMark + `(\w+)` + hiddenMark + `[^` + hiddenMark + `]*` + hiddenMark)
+	// jsonRe matches where a JSON object or list starts, and no shell test.
+	jsonRe   = regexp.MustCompile(`\{\s*"|\[["{]|(?:\[\s*\n|=\[)\s*["{]`)
+	hiddenRe = regexp.MustCompile(hiddenMark + `(\w+)` + hiddenMark + `[^` + hiddenMark + `]*` + hiddenMark)
 )
 
-func mark(name, value string) (string, bool) {
+func (c *converter) mark(name, value string) (string, bool) {
+	value = hidden(name, value, c.mask)
 	return hiddenMark + name + hiddenMark + strings.ReplaceAll(value, hiddenMark, "") + hiddenMark, true
 }
 
@@ -42,6 +46,7 @@ func namesSecret(name string) bool {
 // findSecrets notes in c.given the variables the file gives to something
 // secret, whatever their own names say: a flag or a variable that names a
 // secret, or the password in a URL.
+// It also notes the ones in .env that are made of a secret.
 func (c *converter) findSecrets(services map[string]*service) {
 	for _, d := range services {
 		if d == nil {
@@ -58,11 +63,127 @@ func (c *converter) findSecrets(services map[string]*service) {
 			c.findGiven([]string{"--" + e.key, c.marked(e.value.text)})
 		}
 	}
+	lines, _ := parseEnvFile(c.files[".env"], nil, nil)
+	for _, l := range lines {
+		if l.value != l.raw && !c.isSecret(l.key, l.value) && c.holdsOne(l.raw) {
+			c.given[l.key], c.made[l.key] = true, true
+		}
+	}
+}
+
+// numberRe matches the number after a mask whose name has a mask for
+// another value already, also as %q writes it.
+var numberRe = regexp.MustCompile(`(?:\x01|\\x01)\d+(?:\x01|\\x01)`)
+
+// holdsOne reports whether a text has a secret variable in it, not one
+// that only its name makes one (isPlain).
+func (c *converter) holdsOne(text string) bool {
+	found := false
+	interpolateHiding(text, c.lookup, func(name, value string) (string, bool) {
+		found = found || c.isSecret(name, value) && !c.isPlain(name, value)
+		return "", false
+	})
+	return found
+}
+
+// mask is what a secret variable's value reads as in the conversion that
+// the warnings are from: ${NAME}, one of its own for each value. A URL with
+// a password keeps the parts that aren't secret. It is a hideFunc.
+func (c *converter) mask(name, value string) (string, bool) {
+	if c.masks == nil || c.made[name] || c.masks[value] == value || !c.isSecret(name, value) || c.isPlain(name, value) {
+		return "", false
+	}
+	if m, ok := c.masks[value]; ok {
+		return m, true
+	}
+	m := "${" + name + "}"
+	if n := c.masked[name]; n > 0 {
+		m += "\x01" + strconv.Itoa(n) + "\x01"
+	}
+	c.masked[name]++
+	if u, ok := splitURL(value); ok {
+		if u.password != "" && !isSecretKey(name) {
+			_, address, _ := strings.Cut(value, ":"+u.password+"@")
+			address = urlPasswordRe.ReplaceAllString(address, "://:...@")
+			m = u.scheme + "://" + m + "@" + queryRe.ReplaceAllString(address, "?...")
+		} else {
+			m = u.scheme + "://" + u.host + "/" + m
+		}
+	}
+	c.masks[value], c.masks[m] = m, m
+	return m, true
+}
+
+// plainRe matches the names of variables that hold no secret, whatever
+// else they say: AUTH_DB_USER, SECRETS_DIR.
+var plainRe = regexp.MustCompile(`(?i)_(?:USER|USERNAME|NAME|DB|DIR)$`)
+
+// isPlain reports whether a value is no secret, though its variable's name
+// says so: the path of a Compose secret, a port, or what plainRe matches.
+func (c *converter) isPlain(name, value string) bool {
+	switch {
+	case strings.HasPrefix(value, "/run/secrets/"):
+		return true
+	case c.given[name] || isSecretValue(value):
+		return false
+	case strings.HasSuffix(strings.ToUpper(name), "PORT"):
+		_, err := parsePortNumber(value)
+		return err == nil
+	}
+	return plainRe.MatchString(name)
+}
+
+// literal is a value the file gives name as written: masked like the same
+// value from a variable, so the two still match.
+func (c *converter) literal(name, value string) string {
+	if _, isURL := splitURL(value); isURL {
+		return value
+	}
+	return hidden(name, value, c.mask)
+}
+
+// maskedWarnings gives each warning the text it has with every secret
+// masked. One that depends on a secret's value has none, and says only what
+// it is about.
+func maskedWarnings(warnings, masked []warning) []warning {
+	type about struct{ service, key, format string }
+	of := func(w warning) about { return about{w.Service, w.Key, w.format} }
+	same := map[warning]int{}
+	for i := range masked {
+		masked[i].Message = numberRe.ReplaceAllString(masked[i].Message, "")
+		same[masked[i]]++
+	}
+	var changed []int
+	left, texts := map[about]int{}, map[about][]string{}
+	for i, w := range warnings {
+		if same[w] > 0 {
+			same[w]--
+			continue
+		}
+		changed = append(changed, i)
+		left[of(w)]++
+	}
+	for _, w := range masked {
+		if same[w] > 0 {
+			same[w]--
+			texts[of(w)] = append(texts[of(w)], w.Message)
+		}
+	}
+	for _, i := range changed {
+		w := &warnings[i]
+		if a := of(*w); len(texts[a]) == left[a] {
+			w.Message, texts[a] = texts[a][0], texts[a][1:]
+			left[a]--
+		} else {
+			w.Message = "This uses a secret variable, and Dock doesn't take it over as written. Its value isn't shown here: compare it with the Compose file after importing."
+		}
+	}
+	return warnings
 }
 
 // marked is a text with every variable in it marked.
 func (c *converter) marked(text string) string {
-	out, _ := interpolateHiding(text, c.lookup, mark)
+	out, _ := interpolateHiding(text, c.lookup, c.mark)
 	return out
 }
 
@@ -133,7 +254,7 @@ func (c *converter) findGiven(words []string) {
 // isSecret reports whether a variable's value stays out of the file: the
 // name or the value says so, or what the file gives it to (findSecrets).
 func (c *converter) isSecret(name, value string) bool {
-	return value != "" && (c.given[name] || isSecretKey(name) || isSecretValue(value))
+	return value != "" && (c.given[name] || isSecretKey(name) || isSecretValue(value) || c.masks[value] == value)
 }
 
 // hideSecrets interpolates words and marks the secret variables in them.
@@ -144,7 +265,7 @@ func (c *converter) hideSecrets(words []string) (out, missing []string) {
 		if !c.isSecret(name, value) {
 			return "", false
 		}
-		return mark(name, value)
+		return c.mark(name, value)
 	}
 	out = make([]string, len(words))
 	for i, w := range words {
@@ -165,6 +286,51 @@ func (c *converter) secretParts(text string) []string {
 		}
 	}
 	return parts
+}
+
+// namesInJSON are the variables, as ${NAME}, whose values a command writes
+// into an argument that holds JSON, but for the ones known to be secret.
+func (c *converter) namesInJSON(cmd command) []string {
+	words := cmd.texts()
+	for i, w := range words {
+		words[i] = c.marked(w)
+	}
+	if cmd.set && !cmd.isList {
+		words = splitWords(words[0], "")
+	}
+	if isScript(words) {
+		words = splitWords(words[2], "")
+	}
+	const name, value = 1, 2
+	state, variable := 0, ""
+	var names []string
+	named := map[string]bool{}
+	for _, w := range words {
+		var plain strings.Builder
+		var open []string
+		for i, part := range strings.Split(w, hiddenMark) {
+			if i > 0 {
+				state = (state + 1) % 3
+			}
+			if state == name {
+				variable = part
+				continue
+			}
+			plain.WriteString(part)
+			if state == value && part != "" && !c.isSecret(variable, part) {
+				open = append(open, "${"+variable+"}")
+			}
+		}
+		if !jsonRe.MatchString(plain.String()) {
+			continue
+		}
+		for _, n := range open {
+			if !named[n] {
+				names, named[n] = append(names, n), true
+			}
+		}
+	}
+	return names
 }
 
 // holdHidden reports whether hideSecrets hid anything in words.

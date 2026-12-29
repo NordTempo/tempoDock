@@ -83,7 +83,7 @@ func (c *converter) environment(s *svc) {
 			}
 			continue
 		}
-		lines, bad := parseEnvFile(content, c.lookup)
+		lines, bad := parseEnvFile(content, c.lookup, c.mask)
 		for _, n := range bad {
 			c.warn(s, "env_file", "Line %d of %s isn't a KEY=VALUE variable, so it is skipped.", n, p)
 		}
@@ -104,7 +104,10 @@ func (c *converter) environment(s *svc) {
 			continue
 		}
 		v := &variable{raw: e.value.text, parts: c.secretParts(e.value.text)}
-		v.value, v.missing = interpolate(e.value.text, c.lookup)
+		v.value, v.missing = c.interpolate(e.value.text)
+		if v.value == v.raw {
+			v.value = c.literal(e.key, v.value)
+		}
 		s.vars[e.key] = v
 	}
 	for _, key := range slices.Sorted(maps.Keys(s.vars)) {
@@ -431,6 +434,9 @@ func (c *converter) rewriteURL(value string, u urlParts) (string, string) {
 	t := c.byHost(u.host)
 	if t == nil {
 		return "", ""
+	}
+	if urlPasswordRe.MatchString(":" + u.rest) {
+		return value, fmt.Sprintf("holds more than one URL, so it isn't rewritten and keeps the old passwords. One of them points at %s, which gets its own: set the variable to the URLs it uses in Dock.", t.compose)
 	}
 	query := ""
 	if i := strings.IndexAny(u.rest, "?#"); i >= 0 {

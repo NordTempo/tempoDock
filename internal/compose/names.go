@@ -112,13 +112,14 @@ func isSecretKey(k string) bool {
 }
 
 // isSecretValue reports whether a value holds a secret Dock can see: a
-// URL with a password that isn't a reference, or a password= as in a
-// connection string.
+// URL with a password that isn't a reference, also after other text, or a
+// password= as in a connection string.
 func isSecretValue(v string) bool {
 	if u, ok := splitURL(v); ok && u.password != "" && !refOnlyRe.MatchString(u.password) {
 		return true
 	}
-	return slices.ContainsFunc(passwordFieldRe.FindAllStringSubmatch(v, -1), func(m []string) bool { return !refOnlyRe.MatchString(m[1]) })
+	found := append(urlPasswordRe.FindAllStringSubmatch(v, -1), passwordFieldRe.FindAllStringSubmatch(v, -1)...)
+	return slices.ContainsFunc(found, func(m []string) bool { return !refOnlyRe.MatchString(m[1]) })
 }
 
 var passwordFieldRe = regexp.MustCompile(`(?i)(?:^|[\s;?&])(?:password|passwd|pwd)\s*=\s*([^\s;&]+)`)

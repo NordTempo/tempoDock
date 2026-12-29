@@ -3,6 +3,7 @@ package compose
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -183,8 +184,8 @@ type envLine struct {
 // lines), double quotes (escapes and interpolation, may span lines) and
 // unquoted values (interpolation, a " #" starts a comment). Values may use
 // the file's earlier variables, then lookup. bad lists the line numbers
-// that aren't variables.
-func parseEnvFile(content string, lookup lookupFunc) (lines []envLine, bad []int) {
+// that aren't variables. hide replaces values, as in interpolateHiding.
+func parseEnvFile(content string, lookup lookupFunc, hide hideFunc) (lines []envLine, bad []int) {
 	seen := map[string]string{}
 	local := func(name string) (string, bool) {
 		if v, ok := seen[name]; ok {
@@ -231,15 +232,16 @@ func parseEnvFile(content string, lookup lookupFunc) (lines []envLine, bad []int
 			if q == '\'' {
 				l.value = l.raw
 			} else {
-				l.value, l.missing = interpolate(unescape(l.raw), local)
+				l.value, l.missing = interpolateHiding(unescape(l.raw), local, hide)
 			}
 		} else {
 			if j := strings.Index(value, " #"); j >= 0 {
 				value = value[:j]
 			}
 			l.raw = strings.TrimSpace(value)
-			l.value, l.missing = interpolate(l.raw, local)
+			l.value, l.missing = interpolateHiding(l.raw, local, hide)
 		}
+		l.value = hidden(key, l.value, hide)
 		seen[key] = l.value
 		lines = append(lines, l)
 	}
@@ -441,6 +443,11 @@ func shellWords(line string) []string { return splitWords(line, ";|&\n") }
 // composeWords splits a command or entrypoint into words as Compose does:
 // like shellWords, but a newline is a space.
 func composeWords(text string) []string { return splitWords(text, ";|&") }
+
+// isScript reports whether words run one shell script: sh -c SCRIPT.
+func isScript(words []string) bool {
+	return len(words) == 3 && slices.Contains([]string{"sh", "/bin/sh", "bash", "/bin/bash"}, words[0]) && words[1] == "-c"
+}
 
 func splitWords(line, stops string) []string {
 	var words []string
