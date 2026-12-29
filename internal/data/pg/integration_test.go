@@ -37,7 +37,7 @@ const (
 	monitorPassword = "monitor-pw"
 )
 
-var pgAddr string
+var pgAddr, pgName string
 
 func TestMain(m *testing.M) {
 	name := "dock-pgtest-" + rand.Text()
@@ -55,7 +55,7 @@ func TestMain(m *testing.M) {
 			fmt.Fprintf(os.Stderr, "docker port: %v\n", err)
 			return 1
 		}
-		pgAddr = strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
+		pgAddr, pgName = strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0]), name
 		if err := seed(); err != nil {
 			fmt.Fprintf(os.Stderr, "seed: %v\n", err)
 			return 1

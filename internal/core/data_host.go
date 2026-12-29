@@ -327,14 +327,20 @@ func (h dataHost) ExpireChangesets(ctx context.Context, at time.Time) error {
 	return err
 }
 
-// expireProposals expires a service's pending changesets. Call it when a
-// restore or an import replaces the service's data: they were written
-// against rows that are gone.
-func (c *Core) expireProposals(ctx context.Context, serviceID int64) error {
-	_, err := c.store.ExpireServiceChangesets(ctx, store.ExpireServiceChangesetsParams{
-		ServiceID: serviceID, Now: new(now()), Reason: "a restore or an import replaced the database's data; propose the change again",
+// dataReplaced drops what was known about a service's data. Call it when a
+// restore or an import replaces it: pending changesets expire, as the rows
+// they were written against are gone, and the Data panel syncs its roles
+// on the next use, as the data can bring back the roles it had.
+func (c *Core) dataReplaced(ctx context.Context, serviceID int64) error {
+	return c.store.Tx(ctx, func(q *store.Queries) error {
+		if err := q.SetDataGrantsSyncedHash(ctx, store.SetDataGrantsSyncedHashParams{ServiceID: serviceID}); err != nil {
+			return err
+		}
+		_, err := q.ExpireServiceChangesets(ctx, store.ExpireServiceChangesetsParams{
+			ServiceID: serviceID, Now: new(now()), Reason: "a restore or an import replaced the database's data; propose the change again",
+		})
+		return err
 	})
-	return err
 }
 
 // Audit records a data event against the service's project and
