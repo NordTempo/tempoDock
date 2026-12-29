@@ -188,7 +188,11 @@ func (r *Runtime) Pull(ctx context.Context, ref string, logs io.Writer, opts ...
 		case <-time.After(wait):
 		}
 	}
-	return r.pull(ctx, ref, logs, opts...)
+	id, err := r.pull(ctx, ref, logs, opts...)
+	if err != nil {
+		return "", fmt.Errorf("%w (tried %d times)", err, len(pullRetries)+1)
+	}
+	return id, nil
 }
 
 // pullRetries are the waits before each new try of a pull that ran into

@@ -216,7 +216,7 @@ function FeatureRows({
                   {disk != null && `: frees ${size(disk)}`}
                   {f.key === "scanning"
                     ? ", downloaded again when turned on"
-                    : ", for good"}
+                    : ", for good, also those a restored backup has waiting"}
                 </label>
               </fieldset>
             ) : (

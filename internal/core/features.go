@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"slices"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -142,7 +144,7 @@ func (c *Core) SetAnalytics(ctx context.Context, a Actor, req apitypes.Analytics
 			c.audit(ctx, a.platform(), "analytics.off", nil, nil, "analytics", "turned Dock Analytics off before it ran")
 		}
 		if req.RemoveData {
-			if err := c.removeKeptAnalytics(ctx, a); err != nil {
+			if err := errors.Join(c.removeKeptAnalytics(ctx, a), c.removeStoreBackup(ctx, a)); err != nil {
 				return apitypes.AnalyticsStatus{}, err
 			}
 		}
@@ -186,6 +188,11 @@ func (c *Core) SetAnalytics(ctx context.Context, a Actor, req apitypes.Analytics
 	}
 	c.audit(ctx, a.platform(), "analytics.off", nil, nil, "analytics", "turned Dock Analytics off; "+what)
 	c.publishAnalytics()
+	if req.RemoveData {
+		if err := c.removeStoreBackup(ctx, a); err != nil {
+			return apitypes.AnalyticsStatus{}, err
+		}
+	}
 	return c.AnalyticsStatus(ctx, a)
 }
 
@@ -207,6 +214,24 @@ func (c *Core) removeKeptAnalytics(ctx context.Context, a Actor) error {
 		return fmt.Errorf("remove the analytics store's data: %w", c.nodeErr(serverID, err))
 	}
 	c.audit(ctx, a.platform(), "analytics.off", nil, nil, "analytics", "removed the turned-off analytics store's data")
+	return nil
+}
+
+// removeStoreBackup deletes the analytics that a restored control plane
+// still has to put in the store, if there are any.
+func (c *Core) removeStoreBackup(ctx context.Context, a Actor) error {
+	err := os.Remove(c.storeBackupPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err == nil {
+		c.storeFilled()
+		c.audit(ctx, a.platform(), "analytics.off", nil, nil, "analytics", "removed the analytics from the control plane's backup, which waited for the store")
+		err = os.Remove(c.storeBackupInfoPath())
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove the analytics from the control plane's backup: %w", err)
+	}
 	return nil
 }
 

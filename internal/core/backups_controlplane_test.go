@@ -403,11 +403,21 @@ func TestStoreBackupSurvivesAFailedRestore(t *testing.T) {
 	data := storeBackup(t, pageview(1), pageview(2))
 	h := newHarness(t)
 	path := h.placeStoreBackup(data[:len(data)/2], len(data), 2)
+	info := h.c.storeBackupInfoPath()
+	if err := os.Remove(info); err != nil {
+		t.Fatal(err)
+	}
 	// The spool still has the two events that are in the backup.
 	h.rt.AppendSpool(pageview(1), pageview(2), pageview(3))
 	if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {
 		t.Fatal(err)
 	}
+	eventually(t, "the status to say what is missing", func() bool {
+		st, err := h.c.AnalyticsStatus(h.ctx, testSystem)
+		return err == nil && !st.Starting && strings.Contains(st.Error, info+" is missing")
+	})
+	h.placeStoreBackup(data[:len(data)/2], len(data), 2)
+	h.c.ensureAnalyticsStore(h.c.localID)
 	failed := func(what string) {
 		t.Helper()
 		eventually(t, what, func() bool {
@@ -445,6 +455,10 @@ func TestStoreBackupStaysWhenTheStoreHasEvents(t *testing.T) {
 		"fewer": {pageview(3)},
 		"more":  {pageview(3), pageview(4), pageview(5)},
 	} {
+		steps := []bool{false, true}
+		if name == "more" {
+			steps = []bool{true}
+		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
@@ -465,6 +479,19 @@ func TestStoreBackupStaysWhenTheStoreHasEvents(t *testing.T) {
 			}
 			h.rt.AppendSpool(pageview(6))
 			eventually(t, "the next event", func() bool { return storeEvents(h) == len(own)+1 })
+
+			// Only removing the store's data takes them along, also when
+			// analytics is off already.
+			for _, remove := range steps {
+				if _, err := h.c.SetAnalytics(h.ctx, testSystem, apitypes.AnalyticsSwitch{RemoveData: remove}); err != nil {
+					t.Fatal(err)
+				}
+				for _, file := range []string{path, h.c.storeBackupInfoPath()} {
+					if _, err := os.Stat(file); os.IsNotExist(err) != remove {
+						t.Errorf("off, removing the data %t: %s: %v", remove, file, err)
+					}
+				}
+			}
 		})
 	}
 }

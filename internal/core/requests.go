@@ -114,17 +114,17 @@ func personOf(a Actor, le *LockedError) *int64 {
 	return nil
 }
 
+func requestFingerprint(a Actor, call Call, envID int64, basis string) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%d\x00%d\x00%s\x00%s\x00%d\x00%s", a.TokenID, a.UserID, call.Via, call.Op, envID, basis))
+	return hex.EncodeToString(sum[:])
+}
+
 func (c *Core) fileRequest(ctx context.Context, a Actor, le *LockedError, call Call) (store.AccessRequest, error) {
 	args, err := canonicalJSON(call.Args)
 	if err != nil {
 		return store.AccessRequest{}, err
 	}
-	basis := call.Key
-	if basis == "" {
-		basis = string(args)
-	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%d\x00%d\x00%s\x00%s\x00%d\x00%s", a.TokenID, a.UserID, call.Via, call.Op, le.EnvID, basis))
-	fingerprint := hex.EncodeToString(sum[:])
+	fingerprint := requestFingerprint(a, call, le.EnvID, cmp.Or(call.Key, string(args)))
 	org, err := c.store.GetOrg(ctx, le.OrgID)
 	if err != nil {
 		return store.AccessRequest{}, err

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // sourceTar is a small build context.
@@ -221,6 +222,60 @@ func TestHeldPush(t *testing.T) {
 	}
 	if r := h.wait(web, h.waitReleases(web, 2)[0].Number); r.Commit == nil || r.Commit.SHA != shaA {
 		t.Fatalf("UI deploy: %+v", r)
+	}
+}
+
+// A held push has nothing left to approve once the branch is back at the
+// live commit, also when that push was queued first.
+func TestHeldPushEndsWhenTheBranchGoesBack(t *testing.T) {
+	t.Parallel()
+	for name, back := range map[string]func(h *harness, k *hook, web ServiceRef) error{
+		"at once": func(h *harness, k *hook, _ ServiceRef) error {
+			_, err := h.push(k, pushBody("refs/heads/main", shaA, "server.js", "back.js"))
+			return err
+		},
+		"queued": func(h *harness, _ *hook, web ServiceRef) error {
+			id := h.scope(web).svc.ID
+			conn, err := h.c.store.GetGitConnectionByService(h.ctx, id)
+			if err == nil {
+				err = h.c.store.SetGitPending(h.ctx, store.SetGitPendingParams{PendingSha: shaA, ID: conn.ID})
+			}
+			h.c.kickGit(id, true)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := gitHarness(t)
+			web := h.service("web", apitypes.CreateServiceRequest{})
+			k := h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"})
+			admin := Actor{Kind: "user", OrgID: 1, Name: "saile@example.com", UserID: 1, Scope: apitypes.ScopeAdmin}
+			if _, err := h.push(k, pushBody("refs/heads/main", shaA, "server.js")); err != nil {
+				t.Fatal(err)
+			}
+			h.wait(web, h.waitReleases(web, 1)[0].Number)
+			h.freeze("production")
+			if _, err := h.push(k, pushBody("refs/heads/main", shaB, "server.js")); err != nil {
+				t.Fatal(err)
+			}
+			var held []apitypes.AccessRequest
+			eventually(t, "a held push", func() bool {
+				held, _ = h.c.ListRequests(h.ctx, admin, RequestFilter{Status: apitypes.RequestPending, Limit: 10})
+				src, err := h.c.GitStatus(h.ctx, testSystem, web)
+				return len(held) == 1 && err == nil && strings.Contains(src.Connection.LastEvent, "waits for approval")
+			})
+			if err := back(h, k, web); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "the push back to be live already", func() bool {
+				src, err := h.c.GitStatus(h.ctx, testSystem, web)
+				return err == nil && strings.Contains(src.Connection.LastEvent, "already live")
+			})
+			r, err := h.c.GetRequest(h.ctx, admin, held[0].ID)
+			if err != nil || r.Status != apitypes.RequestExpired || r.Comment != "the branch went back to aaaaaaa" {
+				t.Errorf("the held push's request: %+v, %v", r, err)
+			}
+		})
 	}
 }
 

@@ -87,10 +87,11 @@ UPDATE orgs SET request_ttl_hours = ? WHERE id = +?;
 DELETE FROM access_requests WHERE created_at < +? AND status NOT IN ('pending', 'approved');
 
 -- SupersedeAccessRequest ends a pending request a newer call of the same
--- kind replaces (a newer push or upload). The newer call is filed as a new
--- request, so an approval of this one can never run it.
+-- kind replaces (a newer push or upload), or leaves nothing to do. A newer
+-- call is filed as a new request, so an approval of this one can never run
+-- it.
 -- name: SupersedeAccessRequest :one
-UPDATE access_requests SET status = 'expired', finished_at = ?
+UPDATE access_requests SET status = 'expired', finished_at = ?, comment = ?
 WHERE id = +? AND status = 'pending'
 RETURNING *;
 

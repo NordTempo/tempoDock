@@ -27,7 +27,7 @@ func registerAnalytics(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "set-analytics", Method: http.MethodPut, Path: Prefix + "/analytics/enabled",
 		Summary: "Turn Dock Analytics on or off", Tags: tags,
-		Description: "On runs the store on the analytics server again, on the data it kept, and the servers' ingests take events again. Off stops the store's container and the ingests keep nothing, and a site's first domain doesn't turn it on again; with remove_data the store's data (every site's events, replays and errors) goes too. 409 while the store starts or moves; the analytics server must be online. Operators only.",
+		Description: "On runs the store on the analytics server again, on the data it kept, and the servers' ingests take events again. Off stops the store's container and the ingests keep nothing, and a site's first domain doesn't turn it on again; with remove_data the store's data (every site's events, replays and errors, also those a restored backup has waiting) goes too. 409 while the store starts or moves; the analytics server must be online. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Body apitypes.AnalyticsSwitch
 	}) (*out[apitypes.AnalyticsStatus], error) {

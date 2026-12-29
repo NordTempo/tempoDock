@@ -41,7 +41,8 @@ type Feature struct {
 type AnalyticsSwitch struct {
 	Enabled bool `json:"enabled"`
 	// RemoveData, turning it off, also removes the store's data: every
-	// site's events, replays and errors. Kept, they are there again when
-	// it is turned on.
+	// site's events, replays and errors, also those that wait to go in
+	// from a restored control plane backup. Kept, they are there again
+	// when it is turned on.
 	RemoveData bool `json:"remove_data,omitempty"`
 }

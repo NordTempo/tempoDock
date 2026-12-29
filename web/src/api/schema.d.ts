@@ -350,7 +350,7 @@ export interface paths {
         get?: never;
         /**
          * Turn Dock Analytics on or off
-         * @description On runs the store on the analytics server again, on the data it kept, and the servers' ingests take events again. Off stops the store's container and the ingests keep nothing, and a site's first domain doesn't turn it on again; with remove_data the store's data (every site's events, replays and errors) goes too. 409 while the store starts or moves; the analytics server must be online. Operators only.
+         * @description On runs the store on the analytics server again, on the data it kept, and the servers' ingests take events again. Off stops the store's container and the ingests keep nothing, and a site's first domain doesn't turn it on again; with remove_data the store's data (every site's events, replays and errors, also those a restored backup has waiting) goes too. 409 while the store starts or moves; the analytics server must be online. Operators only.
          */
         put: operations["set-analytics"];
         post?: never;
