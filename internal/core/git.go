@@ -728,6 +728,10 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 	}
 	if !conn.PendingForce {
 		if active, err := c.store.GetActiveRelease(ctx, serviceID); err == nil && active.CommitSha == sha {
+			if err := c.dropHeldPush(ctx, serviceID, sha); err != nil {
+				c.log.Error("end a held push", "service", serviceID, "err", err)
+				return gitDone
+			}
 			return finish(fmt.Sprintf("push %s: already live in release %d", repohost.ShortSHA(sha), active.Number))
 		}
 	}

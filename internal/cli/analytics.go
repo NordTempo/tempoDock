@@ -103,13 +103,13 @@ kept, and have the servers' ingests take events again (ADR 0101).`,
 ingests keep nothing; sites' pages still load the script, which then
 counts nothing. A domain can't turn analytics on again until an operator
 does (` + "`dock analytics on`" + `). The store's data stays for that, unless
---remove-data removes it too: every site's events, replays and errors.`
-		cmd.Flags().BoolVar(&removeData, "remove-data", false, "also remove the store's data: every site's events, replays and errors")
+--remove-data removes every site's data, also what a restored backup has waiting.`
+		cmd.Flags().BoolVar(&removeData, "remove-data", false, "also remove the store's data: every site's events, replays and errors, also those a restored backup has waiting")
 		cmd.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask for confirmation")
 	}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		if removeData && !yes {
-			if err := g.io.Confirm("Turn analytics off and remove every site's events, replays and errors for good?", "yes"); err != nil {
+			if err := g.io.Confirm("Turn analytics off and remove every site's events, replays and errors for good, also those a restored backup has waiting?", "yes"); err != nil {
 				return err
 			}
 		}

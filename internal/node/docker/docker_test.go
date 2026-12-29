@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"net/http"
 	"net/netip"
 	"reflect"
 	"slices"
@@ -288,6 +289,19 @@ func TestPassingTrouble(t *testing.T) {
 	}
 	if !passingTrouble(errPrunedMidPull) {
 		t.Error("a pull whose image was pruned isn't tried again")
+	}
+}
+
+// A pull that was tried again and still failed says how often.
+func TestPullSaysHowOftenItTried(t *testing.T) {
+	was := pullRetries
+	pullRetries = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { pullRetries = was })
+	r := fakeDocker(t, http.StatusInternalServerError, `{"message": "error from registry: retry-after: 1ms, allowed: 44000/minute"}`)
+	var log strings.Builder
+	_, err := r.Pull(t.Context(), "ghcr.io/acme/web:1", &log)
+	if err == nil || !strings.HasSuffix(err.Error(), "44000/minute (tried 3 times)") || strings.Count(log.String(), "trying again") != 2 {
+		t.Errorf("%v, log %q", err, log.String())
 	}
 }
 

@@ -168,9 +168,36 @@ func (c *Core) holdPush(ctx context.Context, ss svcScope, conn store.GitConnecti
 		return 0, err
 	}
 	le := pusher.lockedErr(ss.project, ss.env, "deploying a push")
-	r, err := c.fileRequest(ctx, pusher, le, Call{Via: "git", Op: "deploy-commit", Title: "Deploy a push", Args: args,
-		Key: "service " + strconv.FormatInt(ss.svc.ID, 10)})
+	call := heldPushCall(ss.svc.ID)
+	call.Args = args
+	r, err := c.fileRequest(ctx, pusher, le, call)
 	return r.ID, err
+}
+
+func heldPushCall(serviceID int64) Call {
+	return Call{Via: "git", Op: "deploy-commit", Title: "Deploy a push", Key: "service " + strconv.FormatInt(serviceID, 10)}
+}
+
+// dropHeldPush ends the request a push of a service waits as, if one does:
+// its branch went back to sha, which runs already.
+func (c *Core) dropHeldPush(ctx context.Context, serviceID int64, sha string) error {
+	ss, err := c.scopeOf(ctx, serviceID)
+	if err != nil {
+		return err
+	}
+	call := heldPushCall(serviceID)
+	r, err := c.store.GetPendingAccessRequest(ctx, requestFingerprint(Actor{}, call, ss.env.ID, call.Key))
+	if err == nil {
+		r, err = c.store.SupersedeAccessRequest(ctx, store.SupersedeAccessRequestParams{FinishedAt: new(now()), Comment: "the branch went back to " + repohost.ShortSHA(sha), ID: r.ID})
+	}
+	if store.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	c.endedRequests(ctx, []store.AccessRequest{r})
+	return nil
 }
 
 func (c *Core) endHeldPush(ctx context.Context, r store.AccessRequest, why string) {

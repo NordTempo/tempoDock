@@ -437,28 +437,39 @@ esac
 }
 
 // --uninstall --purge removes a container that Docker finished making for
-// dock only after the others were removed, instead of stopping halfway at
-// the volume it uses.
+// dock only after the others were removed, or that it couldn't remove at
+// first, instead of stopping halfway.
 func TestInstallShPurgesPastALateContainer(t *testing.T) {
 	o := newOffline(t)
 	o.write(t, "fake/sleep", "#!/bin/sh\n", 0o755)
 	o.write(t, "fake/docker", `#!/bin/sh
 case "$1 $2" in
+"ps -aq") case "$4" in
+  name=*) [ ! -e "$HOME/busy" ] || echo dock-registry ;;
+  label=*) [ ! -e "$HOME/busy" ] || echo app
+    if [ -e "$HOME/late" ] && ! mkdir "$HOME/listed" 2> /dev/null; then echo late; fi ;;
+  esac ;;
 "volume ls") [ -e "$HOME/purged" ] || echo cache ;;
 "volume rm") if [ -e "$HOME/late" ]; then echo "volume is in use" >&2; exit 1; fi; touch "$HOME/purged" ;;
-"rm -f") [ -n "$FAKE_STUCK" ] || rm -f "$HOME/late" ;;
+"rm -f") [ "$FAKE_STUCK$3" != late ] || rm -f "$HOME/late"
+  if [ "$3 $4" = "app dock-registry" ]; then rm -f "$HOME/busy"; echo "removal of container app is already in progress" >&2; exit 1; fi ;;
 esac
 `, 0o755)
 	o.write(t, "late", "", 0o644)
-	if out, err := o.installSh(t, nil, "remove_volumes"); err != nil {
+	if out, err := o.installSh(t, nil, "remove_all"); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	if _, err := os.Stat(filepath.Join(o.dir, "purged")); err != nil {
 		t.Error("the volume is still there")
 	}
 	_ = os.Remove(filepath.Join(o.dir, "purged"))
+	o.write(t, "busy", "", 0o644)
+	if out, err := o.installSh(t, nil, "remove_all"); err != nil {
+		t.Errorf("a container that can't be removed at first: %v: %s", err, out)
+	}
+	_ = os.Remove(filepath.Join(o.dir, "purged"))
 	o.write(t, "late", "", 0o644)
-	if out, err := o.installSh(t, []string{"FAKE_STUCK=1"}, "remove_volumes"); err == nil || !strings.Contains(out, "volume is in use") {
+	if out, err := o.installSh(t, []string{"FAKE_STUCK=1"}, "remove_all"); err == nil || !strings.Contains(out, "volume is in use") {
 		t.Errorf("a volume that stays in use: %v: %s", err, out)
 	}
 }

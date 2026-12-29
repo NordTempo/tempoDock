@@ -373,6 +373,9 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 			is = "already live in release %d"
 		}
 		if err == nil && r.CommitSha == commit.SHA {
+			if err := c.dropHeldPush(ctx, conn.ServiceID, commit.SHA); err != nil {
+				return "", err
+			}
 			msg := fmt.Sprintf("push %s: ignored, "+is, repohost.ShortSHA(commit.SHA), r.Number)
 			c.gitEventIn(ss, conn.ID, msg)
 			return msg, nil

@@ -601,12 +601,8 @@ func (c *Core) analyticsSnapshot(ctx context.Context) (io.ReadCloser, int64, int
 }
 
 func (c *Core) storeBackupWaits() bool {
-	for _, name := range []string{cpbackup.AnalyticsFile, cpbackup.AnalyticsInfoFile} {
-		if _, err := os.Stat(filepath.Join(c.cfg.DataDir, name)); err != nil {
-			return false
-		}
-	}
-	return true
+	_, err := os.Stat(c.storeBackupPath())
+	return err == nil
 }
 
 // restoreStoreBackup puts the analytics of the backup this control plane
@@ -614,7 +610,7 @@ func (c *Core) storeBackupWaits() bool {
 // are in it; until then a failure is tried again with the store's start.
 func (c *Core) restoreStoreBackup(ctx context.Context, cl *analytics.Client) error {
 	path := c.storeBackupPath()
-	infoPath := filepath.Join(c.cfg.DataDir, cpbackup.AnalyticsInfoFile)
+	infoPath := c.storeBackupInfoPath()
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		c.storeFilled()
@@ -626,6 +622,9 @@ func (c *Core) restoreStoreBackup(ctx context.Context, cl *analytics.Client) err
 	defer func() { _ = f.Close() }()
 	var info cpbackup.AnalyticsInfo
 	b, err := os.ReadFile(infoPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s is missing, which says how much they are. Copy it there from the same backup of the control plane", infoPath)
+	}
 	if err == nil {
 		err = json.Unmarshal(b, &info)
 	}
@@ -679,6 +678,10 @@ func (c *Core) restoreStoreBackup(ctx context.Context, cl *analytics.Client) err
 
 func (c *Core) storeBackupPath() string {
 	return filepath.Join(c.cfg.DataDir, cpbackup.AnalyticsFile)
+}
+
+func (c *Core) storeBackupInfoPath() string {
+	return filepath.Join(c.cfg.DataDir, cpbackup.AnalyticsInfoFile)
 }
 
 func (c *Core) storeFilled() {
