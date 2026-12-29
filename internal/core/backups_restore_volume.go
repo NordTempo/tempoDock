@@ -191,11 +191,15 @@ func keptUntil(snaps []store.ListKeptSnapshotsRow) string {
 	if len(snaps) == 1 {
 		return "it is kept until a restore in place succeeds or you delete it"
 	}
+	return "snapshots " + snapshotNumbers(snaps) + " are kept until a restore in place succeeds or you delete them"
+}
+
+func snapshotNumbers(snaps []store.ListKeptSnapshotsRow) string {
 	ids := make([]string, len(snaps))
 	for i, s := range snaps {
 		ids[i] = strconv.FormatInt(s.ID, 10)
 	}
-	return "snapshots " + strings.Join(ids, ", ") + " are kept until a restore in place succeeds or you delete them"
+	return strings.Join(ids, ", ")
 }
 
 // releaseKept gives the snapshots keepToRestore kept back to retention, once

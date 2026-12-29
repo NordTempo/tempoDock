@@ -61,6 +61,9 @@ func (c *Core) importDump(ctx context.Context, a Actor, ss svcScope, name string
 	if err != nil {
 		return apitypes.DumpImport{}, err
 	}
+	if err := c.canKeepAnother(ctx, ss, t); err != nil {
+		return apitypes.DumpImport{}, err
+	}
 	if _, err := c.runtimeFor(ss.env.ServerID); err != nil {
 		return apitypes.DumpImport{}, err
 	}
@@ -122,6 +125,26 @@ func importTemplate(ss svcScope) (dbtemplates.Template, error) {
 		return dbtemplates.Template{}, invalid("%s is ClickHouse, which doesn't take dumps; load data with clickhouse-client or an INSERT from a file", ss)
 	}
 	return t, nil
+}
+
+// canKeepAnother refuses an import that keeps its snapshot when it fails,
+// while ss already has as many of those as retention keeps snapshots: only
+// a person knows which one can go. A failed Postgres, libSQL or Redis
+// import leaves the data as it was, so those always run.
+func (c *Core) canKeepAnother(ctx context.Context, ss svcScope, t dbtemplates.Template) error {
+	if t.Backup != apitypes.BackupMySQL && t.Backup != apitypes.BackupMongoDB {
+		return nil
+	}
+	snaps, err := c.store.ListKeptSnapshots(ctx, ss.svc.ID)
+	if err != nil {
+		return err
+	}
+	if most, _ := c.snapshotKeep(); len(snaps) < most {
+		return nil
+	}
+	newest := snaps[len(snaps)-1].ID
+	return conflict("nothing was imported: %s keeps %s from failed imports and restores (%s), the most at once. Restore the one with the data you want in place, such as `dock volume snapshot restore %d --in-place -s %s`: once that succeeds, all of them are cleaned up as usual. Or delete one you don't need, such as `dock volume snapshot delete %d -s %s`. Then import again",
+		ss, plural(len(snaps), "snapshot"), snapshotNumbers(snaps), newest, ss.svc.Name, newest, ss.svc.Name)
 }
 
 // importFailed gives an import that couldn't finish a code, so its reason
@@ -437,6 +460,9 @@ func (c *Core) holdDump(ctx context.Context, a Actor, le *LockedError, ss svcSco
 	if err != nil {
 		// Nothing an admin could approve: the lock answers.
 		return le
+	}
+	if err := c.canKeepAnother(ctx, ss, t); err != nil {
+		return err
 	}
 	done, err := c.beginUpload(ss)
 	if err != nil {
