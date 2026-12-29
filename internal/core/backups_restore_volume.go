@@ -204,9 +204,10 @@ func snapshotNumbers(snaps []store.ListKeptSnapshotsRow) string {
 
 // releaseKept gives the snapshots keepToRestore kept back to retention, once
 // volumes hold restored data and the service is as it was. They stay for
-// snapshot_days more, as what was restored may be the wrong one. One that
-// holds another volume too stays: that volume may still be half replaced.
-func (c *Core) releaseKept(ctx context.Context, ss svcScope, volumes []string) {
+// snapshot_days more, as what was restored may be the wrong one, and so
+// does safety, the snapshot of what it replaced. One that holds another
+// volume too stays: that volume may still be half replaced.
+func (c *Core) releaseKept(ctx context.Context, ss svcScope, safety int64, volumes []string) {
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
 		if _, err := q.UseVolumes(ctx, ss.svc.ID); err != nil {
 			return err
@@ -215,10 +216,13 @@ func (c *Core) releaseKept(ctx context.Context, ss svcScope, volumes []string) {
 		if err != nil {
 			return err
 		}
-		for _, s := range snaps {
-			if slices.ContainsFunc(strings.Fields(s.Volumes), func(v string) bool { return !slices.Contains(volumes, v) }) {
-				continue
-			}
+		snaps = slices.DeleteFunc(snaps, func(s store.ListKeptSnapshotsRow) bool {
+			return slices.ContainsFunc(strings.Fields(s.Volumes), func(v string) bool { return !slices.Contains(volumes, v) })
+		})
+		if len(snaps) == 0 {
+			return nil
+		}
+		for _, s := range append(snaps, store.ListKeptSnapshotsRow{ID: safety}) {
 			if err := q.ReleaseKeptSnapshot(ctx, store.ReleaseKeptSnapshotParams{ReleasedAt: new(now()), ID: s.ID}); err != nil {
 				return err
 			}

@@ -1,4 +1,4 @@
 -- +goose Up
--- When a kept snapshot went back to retention, which leaves it for
--- snapshot_days more. NULL was never kept, or still is.
+-- When a snapshot that retention had to leave went back to it, and when the
+-- one of the data that was replaced then did. Both stay snapshot_days more.
 ALTER TABLE volume_snapshots ADD COLUMN released_at TIMESTAMP;

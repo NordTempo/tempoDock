@@ -816,7 +816,7 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 	if err := settleTaken(running); err != nil {
 		return err
 	}
-	c.releaseKept(ctx, ss, volumes)
+	c.releaseKept(ctx, ss, safety.ID, volumes)
 	return nil
 }
 

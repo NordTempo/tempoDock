@@ -100,7 +100,7 @@ func TestFailedImportKeepsItsSnapshot(t *testing.T) {
 		})
 		return res, err
 	}
-	kept := func() bool {
+	left := func() int {
 		eventually(t, "the service to be free", func() bool { return !h.c.claims.Busy(1) })
 		h.exec("UPDATE volume_snapshots SET started_at = ?", time.Now().AddDate(0, -1, 0))
 		h.c.pruneExpiredSnapshots(h.ctx)
@@ -108,23 +108,23 @@ func TestFailedImportKeepsItsSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return len(list.Snapshots) == 1
+		return len(list.Snapshots)
 	}
 	if _, err := load(1); err == nil || !strings.Contains(err.Error(), "in place to put back what it held; it is kept until") {
 		t.Fatalf("a failed import: %v", err)
 	}
-	if !kept() {
+	if left() != 1 {
 		t.Fatal("retention deleted the snapshot the error says to restore")
 	}
 	if _, err := load(0); err != nil {
 		t.Fatal(err)
 	}
-	if !kept() {
-		t.Fatal("retention deleted the snapshot right after the import that freed it")
+	if n := left(); n != 2 {
+		t.Fatalf("%d snapshots right after the import that freed the first, want that and its own", n)
 	}
 	h.exec("UPDATE volume_snapshots SET released_at = ?", time.Now().AddDate(0, -1, 0))
-	if kept() {
-		t.Fatal("retention left the snapshot for good")
+	if n := left(); n != 0 {
+		t.Fatalf("retention left %d snapshots for good", n)
 	}
 }
 
@@ -187,9 +187,13 @@ func TestFailedImportsKeepALimitedNumberOfSnapshots(t *testing.T) {
 	for range 2 {
 		h.snapshot(pg)
 	}
+	h.snapshot(db)
 	h.exec("UPDATE volume_snapshots SET kept = TRUE")
 	if _, err := load(pg); err != nil {
 		t.Fatalf("a Postgres import at the limit: %v", err)
+	}
+	if _, err := load(db); err == nil || !strings.Contains(err.Error(), "Or delete 2 you don't need") {
+		t.Fatalf("an import with one over the limit: %v", err)
 	}
 }
 

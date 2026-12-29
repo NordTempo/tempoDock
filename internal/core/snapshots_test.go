@@ -688,7 +688,9 @@ func TestRetentionLeavesTheSnapshotToRestore(t *testing.T) {
 
 			freed := func(ids ...int64) {
 				t.Helper()
-				age(ids[0])
+				for _, id := range ids {
+					age(id)
+				}
 				if l := left(); slices.ContainsFunc(ids, func(id int64) bool { return !slices.Contains(l, id) }) {
 					t.Fatalf("snapshots %v left right after the restore, want %v there", l, ids)
 				}
@@ -818,10 +820,11 @@ func TestRetentionLeavesTheSnapshotToRestore(t *testing.T) {
 				t.Fatalf("snapshots %v left, without %d", ids, whole)
 			}
 			h.exec("UPDATE volume_snapshots SET volumes = ? WHERE id = ?", strings.Join(s.Volumes, " "), whole)
-			if r := restore(s.ID); r.Status != apitypes.BackupSucceeded {
-				t.Fatalf("restore = %+v", r)
+			last := restore(s.ID)
+			if last.Status != apitypes.BackupSucceeded {
+				t.Fatalf("restore = %+v", last)
 			}
-			freed(whole)
+			freed(whole, last.Safety)
 		})
 	}
 }
