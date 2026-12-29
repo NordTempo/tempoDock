@@ -208,6 +208,40 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.sees("Applied.");
   },
 
+  async "pasted-lines"(page) {
+    await open(page, "/acme/shop/production/worker/variables");
+    const paste = async (text: string) => {
+      await evaluate(
+        page.cdp,
+        `navigator.clipboard.writeText(${JSON.stringify(text)})`,
+      );
+      await page.cdp.send("Input.dispatchKeyEvent", {
+        type: "keyDown",
+        key: "v",
+        code: "KeyV",
+        commands: ["paste"],
+      });
+    };
+    await page.cdp.send("Browser.grantPermissions", {
+      origin: base,
+      permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"],
+    });
+    const line = field("New variable, NAME=value");
+    await page.fill(line, "PASTED_KEY=");
+    await paste("'-----BEGIN KEY-----\nabcd==\n-----END KEY-----'");
+    await page.sees(button("Stage 1 variable for worker"));
+    await page.cdp.send("Input.insertText", { text: "\nTYPED=1" });
+    await page.sees(button("Stage 2 variables for worker"));
+    await page.click(line);
+    await paste("PASTED_A=1\nPASTED_B=2\n");
+    await page.sees(button("Stage 4 variables for worker"));
+    await page.click(button("Cancel"));
+    await page.click(line);
+    await paste("PASTED_A=1\n");
+    const typed = await evaluate(page.cdp, "document.activeElement.value");
+    if (typed !== "PASTED_A=1") throw new Error(`the line holds ${typed}`);
+  },
+
   async setting(page) {
     await open(page, "/acme/shop/staging/web/settings");
     await page.click(button("Running"));

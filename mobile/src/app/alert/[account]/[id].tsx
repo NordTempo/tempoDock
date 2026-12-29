@@ -40,7 +40,7 @@ export default function AlertScreen() {
       ? "Loading…"
       : !accounts.some((a) => a.key === account)
         ? "This alert's server isn't signed in on this phone."
-        : open.pending || resolved.pending
+        : [open, resolved].some((list) => list.pending || list.fetching)
           ? "Loading…"
           : "This alert isn't open anymore.";
     return (

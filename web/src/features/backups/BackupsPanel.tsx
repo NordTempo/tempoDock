@@ -255,83 +255,91 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           />
         )}
         <h3 className="mt-3 font-semibold">Restore points</h3>
-        <Panel>
-          <table>
-            <thead>
-              <tr>
-                <th>Restore point</th>
-                <th className="max-sm:hidden">Taken</th>
-                <th className="max-sm:hidden">By</th>
-                <th className="text-right max-sm:hidden">Size</th>
-                {showWhere && <th className="max-sm:hidden">Where</th>}
-                <th>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {points.length === 0 && (
+        <div className="@container">
+          <Panel>
+            <table>
+              <thead>
                 <tr>
-                  <td colSpan={columns} className="text-mut">
-                    None yet. The first daily backup runs at{" "}
-                    {hourLabel(backups.schedule.hour)}, or Back up now.
-                  </td>
+                  <th>Restore point</th>
+                  <th className="@max-[640px]:hidden">Taken</th>
+                  <th className="@max-[640px]:hidden">By</th>
+                  <th className="text-right @max-[640px]:hidden">Size</th>
+                  {showWhere && <th className="@max-[640px]:hidden">Where</th>}
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
-              )}
-              {points.map((p) => (
-                <PointRow
-                  key={p.key}
-                  serviceRef={ref}
-                  point={p}
-                  showWhere={showWhere}
-                  latest={p.key === latest}
-                  restore={
-                    restorable(p)
-                      ? () => setOpen({ what: "restore", point: p })
-                      : undefined
-                  }
-                  asking={
-                    open?.what === "restore" &&
-                    open.point.key === p.key &&
-                    inPlace(p)
-                  }
-                  onClose={close}
-                  why={why}
-                  volumes={
-                    p.kind === "snapshot" ? p.snapshot.volumes : backups.volumes
-                  }
-                  undo={
-                    p.kind === "backup" &&
-                    snaps.snapshots.some((s) => s.id === p.run.safety_snapshot)
-                      ? p.run.safety_snapshot
-                      : undefined
-                  }
-                  onLog={
-                    canDeploy &&
-                    (p.kind === "backup"
-                      ? p.state !== "running"
-                      : p.state === "failed")
-                      ? () => setOpen({ what: "log", point: p })
-                      : undefined
-                  }
-                  onRetry={
-                    p.state === "failed" && newest.has(p.key) && !why
-                      ? () =>
-                          p.kind === "backup"
-                            ? run.mutate(ref)
-                            : setAskSnapshot(true)
-                      : undefined
-                  }
-                  onDelete={
-                    p.kind === "snapshot" && p.state !== "running" && canDeploy
-                      ? () => setOpen({ what: "delete", point: p })
-                      : undefined
-                  }
-                />
-              ))}
-            </tbody>
-          </table>
-        </Panel>
+              </thead>
+              <tbody>
+                {points.length === 0 && (
+                  <tr>
+                    <td colSpan={columns} className="text-mut">
+                      None yet. The first daily backup runs at{" "}
+                      {hourLabel(backups.schedule.hour)}, or Back up now.
+                    </td>
+                  </tr>
+                )}
+                {points.map((p) => (
+                  <PointRow
+                    key={p.key}
+                    serviceRef={ref}
+                    point={p}
+                    showWhere={showWhere}
+                    latest={p.key === latest}
+                    restore={
+                      restorable(p)
+                        ? () => setOpen({ what: "restore", point: p })
+                        : undefined
+                    }
+                    asking={
+                      open?.what === "restore" &&
+                      open.point.key === p.key &&
+                      inPlace(p)
+                    }
+                    onClose={close}
+                    why={why}
+                    volumes={
+                      p.kind === "snapshot"
+                        ? p.snapshot.volumes
+                        : backups.volumes
+                    }
+                    undo={
+                      p.kind === "backup" &&
+                      snaps.snapshots.some(
+                        (s) => s.id === p.run.safety_snapshot,
+                      )
+                        ? p.run.safety_snapshot
+                        : undefined
+                    }
+                    onLog={
+                      canDeploy &&
+                      (p.kind === "backup"
+                        ? p.state !== "running"
+                        : p.state === "failed")
+                        ? () => setOpen({ what: "log", point: p })
+                        : undefined
+                    }
+                    onRetry={
+                      p.state === "failed" && newest.has(p.key) && !why
+                        ? () =>
+                            p.kind === "backup"
+                              ? run.mutate(ref)
+                              : setAskSnapshot(true)
+                        : undefined
+                    }
+                    onDelete={
+                      p.kind === "snapshot" &&
+                      p.state !== "running" &&
+                      canDeploy
+                        ? () => setOpen({ what: "delete", point: p })
+                        : undefined
+                    }
+                  />
+                ))}
+              </tbody>
+            </table>
+          </Panel>
+        </div>
       </div>
       <Suspense fallback={null}>
         {open?.what === "restore" && !inPlace(open.point) && (
@@ -708,7 +716,7 @@ function PointCells({
             </span>
           )}
         </span>
-        <span className="block text-xs text-mut sm:hidden">
+        <span className="block text-xs text-mut @min-[640px]:hidden">
           {[ago(p.at), by, p.size > 0 && size(p.size)]
             .filter(Boolean)
             .join(" · ")}
@@ -741,18 +749,20 @@ function PointCells({
         )}
       </td>
       <td
-        className="whitespace-nowrap max-sm:hidden"
+        className="whitespace-nowrap @max-[640px]:hidden"
         title={`${day(p.at)} ${clock(p.at)}`}
       >
         {ago(p.at)}
       </td>
-      <td className="whitespace-nowrap text-mut max-sm:hidden">{by || none}</td>
-      <td className="text-right whitespace-nowrap tabular-nums max-sm:hidden">
+      <td className="whitespace-nowrap text-mut @max-[640px]:hidden">
+        {by || none}
+      </td>
+      <td className="text-right whitespace-nowrap tabular-nums @max-[640px]:hidden">
         {p.size > 0 ? size(p.size) : none}
       </td>
       {showWhere && (
         <td
-          className="whitespace-nowrap max-sm:hidden"
+          className="whitespace-nowrap @max-[640px]:hidden"
           title={p.server ? `Kept on server ${p.server}` : undefined}
         >
           {p.where || none}

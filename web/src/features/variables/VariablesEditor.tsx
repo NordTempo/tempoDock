@@ -13,6 +13,7 @@ import type { EnvRef, Variable } from "../../data/types";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { plural } from "../../ui/format";
+import { useMountEffect } from "../../ui/hooks";
 import {
   Act,
   Button,
@@ -103,7 +104,7 @@ function SharedVariables({ env, footer }: { env: EnvRef; footer?: ReactNode }) {
   const all = useVariables(env, null);
   const isAdmin = useIsAdmin();
   const [revealAll, setRevealAll] = useState(false);
-  const [pasting, setPasting] = useState(false);
+  const paste = usePasteBox();
   const newLine = useRef<HTMLInputElement>(null);
   const values = useShownValues(env, revealAll);
   const shared = all
@@ -111,7 +112,7 @@ function SharedVariables({ env, footer }: { env: EnvRef; footer?: ReactNode }) {
     .sort((a, b) => a.key.localeCompare(b.key));
   const focusNewLine = useFocusNewLine(newLine);
   useShortcuts([
-    { key: "v", label: "paste .env", run: () => setPasting(true) },
+    { key: "v", label: "paste .env", run: paste.open },
     { key: "n", label: "add variable", run: focusNewLine },
   ]);
   return (
@@ -128,13 +129,13 @@ function SharedVariables({ env, footer }: { env: EnvRef; footer?: ReactNode }) {
             isAdmin={isAdmin}
             revealAll={revealAll}
             onReveal={() => setRevealAll(!revealAll)}
-            onPaste={() => setPasting(!pasting)}
+            onPaste={paste.toggle}
             onAdd={focusNewLine}
           />
         </span>
       </div>
-      {pasting && (
-        <PasteEnv env={env} service={null} onDone={() => setPasting(false)} />
+      {paste.text !== null && (
+        <PasteEnv env={env} service={null} box={paste} text={paste.text} />
       )}
       <ErrorText error={values.error} />
       <Lines labelledBy="vars">
@@ -155,6 +156,7 @@ function SharedVariables({ env, footer }: { env: EnvRef; footer?: ReactNode }) {
           env={env}
           service={null}
           inputRef={newLine}
+          onLines={paste.add}
         />
       </Lines>
       <ApplyBox env={env} shows={values.shown} variables={all} />
@@ -169,7 +171,7 @@ function ServiceVariables({ env, service }: { env: EnvRef; service: string }) {
   const isAdmin = useIsAdmin();
   const orgVars = useQuery(orgQueries.variables()).data ?? [];
   const [revealAll, setRevealAll] = useState(false);
-  const [pasting, setPasting] = useState(false);
+  const paste = usePasteBox();
   const newLine = useRef<HTMLInputElement>(null);
   const values = useShownValues(env, revealAll);
   const byKey = (a: Variable, b: Variable) => a.key.localeCompare(b.key);
@@ -180,7 +182,7 @@ function ServiceVariables({ env, service }: { env: EnvRef; service: string }) {
   const shared = all.filter((v) => v.scope === "environment").sort(byKey);
   const focusNewLine = useFocusNewLine(newLine);
   useShortcuts([
-    { key: "v", label: "paste .env", run: () => setPasting(true) },
+    { key: "v", label: "paste .env", run: paste.open },
     { key: "n", label: "add variable", run: focusNewLine },
   ]);
   const usedHere = (v: (typeof orgVars)[number]) =>
@@ -201,19 +203,15 @@ function ServiceVariables({ env, service }: { env: EnvRef; service: string }) {
               isAdmin={isAdmin}
               revealAll={revealAll}
               onReveal={() => setRevealAll(!revealAll)}
-              onPaste={() => setPasting(!pasting)}
+              onPaste={paste.toggle}
               onAdd={focusNewLine}
             />
           }
         >
           {service}'s own
         </SectionHead>
-        {pasting && (
-          <PasteEnv
-            env={env}
-            service={service}
-            onDone={() => setPasting(false)}
-          />
+        {paste.text !== null && (
+          <PasteEnv env={env} service={service} box={paste} text={paste.text} />
         )}
         <ErrorText error={values.error} />
         <Lines labelledBy="own">
@@ -234,6 +232,7 @@ function ServiceVariables({ env, service }: { env: EnvRef; service: string }) {
             env={env}
             service={service}
             inputRef={newLine}
+            onLines={paste.add}
           />
         </Lines>
       </section>
@@ -323,6 +322,27 @@ function ServiceVariables({ env, service }: { env: EnvRef; service: string }) {
       )}
     </Page>
   );
+}
+
+/** The box for a .env: `text` is what it holds, null while it is closed. */
+function usePasteBox() {
+  const [text, setText] = useState<string | null>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+  return {
+    text,
+    setText,
+    area,
+    open: () => setText(text ?? ""),
+    close: () => setText(null),
+    /** Closes the box, unless it holds something else than `read` by now. */
+    done: (read: string) => setText((now) => (now === read ? null : now)),
+    toggle: () => setText(text === null ? "" : null),
+    /** Opens the box with these lines, after the ones it holds. */
+    add: (lines: string) => {
+      setText(text ? `${text}\n${lines}` : lines);
+      area.current?.focus();
+    },
+  };
 }
 
 function useFocusNewLine(newLine: RefObject<HTMLInputElement | null>) {
@@ -593,11 +613,13 @@ function NewLine({
   env,
   service,
   inputRef,
+  onLines,
 }: {
   n: number;
   env: EnvRef;
   service: string | null;
   inputRef: RefObject<HTMLInputElement | null>;
+  onLines: (lines: string) => void;
 }) {
   const stage = useStageVariables();
   const [text, setText] = useState("");
@@ -625,6 +647,18 @@ function NewLine({
         ref={inputRef}
         value={text}
         onChange={(e) => setText(e.target.value)}
+        onPaste={(e) => {
+          const pasted = e.clipboardData.getData("text");
+          if (!/[\r\n]/.test(pasted.trim())) return;
+          e.preventDefault();
+          const { value, selectionStart, selectionEnd } = e.currentTarget;
+          onLines(
+            value.slice(0, selectionStart ?? value.length) +
+              pasted +
+              value.slice(selectionEnd ?? value.length),
+          );
+          setText("");
+        }}
         onKeyDown={(e) => {
           if (e.key === "Escape") e.currentTarget.blur();
           if (e.key === "Enter") add();
@@ -653,7 +687,8 @@ function NewLine({
         ↵
       </span>
       <span className="col-span-full pb-1 pl-[68px] max-sm:pl-7 font-sans text-xs text-faint group-focus-within:text-fg">
-        NAME=value, then Enter; several lines add several. Values like {"$"}
+        NAME=value, then Enter; several pasted lines open above. Values like{" "}
+        {"$"}
         {"{{db.DATABASE_URL}}"} read another service's. They wait for Apply.
       </span>
     </div>
@@ -663,16 +698,22 @@ function NewLine({
 function PasteEnv({
   env,
   service,
-  onDone,
+  box: { setText, area, close, done },
+  text,
 }: {
   env: EnvRef;
   service: string | null;
-  onDone: () => void;
+  box: ReturnType<typeof usePasteBox>;
+  text: string;
 }) {
   const stage = useStageVariables();
-  const [text, setText] = useState("");
   const [file, setFile] = useState(".env");
   const [apply, setApply] = useState(false);
+  useMountEffect(() => {
+    const end = area.current?.value.length ?? 0;
+    area.current?.focus();
+    area.current?.setSelectionRange(end, end);
+  });
   const { vars, unread } = parseDotenv(text);
   return (
     <div className="flex flex-col gap-2">
@@ -690,11 +731,10 @@ function PasteEnv({
         />
       </label>
       <textarea
-        // biome-ignore lint/a11y/noAutofocus: opened on request
-        autoFocus
+        ref={area}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => e.key === "Escape" && onDone()}
+        onKeyDown={(e) => e.key === "Escape" && close()}
         placeholder={"DATABASE_URL=postgres://...\nLOG_LEVEL=info"}
         aria-label=".env contents"
         autoComplete="off"
@@ -714,7 +754,7 @@ function PasteEnv({
                 set: Object.fromEntries(vars.map((v) => [v.name, v.value])),
                 apply,
               },
-              { onSuccess: onDone },
+              { onSuccess: () => done(text) },
             )
           }
         >
@@ -728,7 +768,7 @@ function PasteEnv({
             onChange={setApply}
           />
         </span>
-        <Button onClick={onDone}>Cancel</Button>
+        <Button onClick={close}>Cancel</Button>
         <span className="self-center">
           {unread.length > 0 && (
             <span role="alert" className="text-fail">

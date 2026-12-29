@@ -176,9 +176,13 @@ const longest: Record<string, string> = {
 
 const fill = (r: string, values = params) =>
   r.replace(/\$(\w+)/g, (m, k: string) => values[k.replace(/_$/, "")] ?? m);
+/** Pages --all opens for another service too: web's table there is empty. */
+const others = flags.all
+  ? ["/$org/$project/$environment/db/settings#backups"]
+  : [];
 const mapped = flags.all ? featureMapPages() : [];
 const pages = [
-  ...mapped.map((r) => fill(r)),
+  ...[...mapped, ...others].map((r) => fill(r)),
   ...mapped
     .filter((r) => r.includes("$org") && !fill(r).includes("$"))
     .map((r) => fill(r, longest)),
