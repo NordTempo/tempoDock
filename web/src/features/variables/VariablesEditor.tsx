@@ -601,14 +601,16 @@ function NewLine({
 }) {
   const stage = useStageVariables();
   const [text, setText] = useState("");
-  const parsed = parseDotenv(text);
+  const [refused, setRefused] = useState(false);
+  const { vars, unread } = parseDotenv(text);
   const add = () => {
-    if (parsed.length === 0) return;
+    setRefused(unread.length > 0);
+    if (vars.length === 0) return;
     stage.mutate(
       {
         env,
         service,
-        set: Object.fromEntries(parsed.map((p) => [p.name, p.value])),
+        set: Object.fromEntries(vars.map((v) => [v.name, v.value])),
       },
       { onSuccess: () => setText("") },
     );
@@ -634,6 +636,11 @@ function NewLine({
         className="col-span-2 min-h-[24px] max-sm:col-span-1 min-w-0 rounded-ctl border border-field bg-transparent px-1.5 py-0.5 outline-none placeholder:text-faint focus:border-info focus:bg-page"
       />
       <span className="flex items-center gap-1.5 font-sans text-2xs text-faint group-focus-within:text-fg">
+        {refused && unread.length > 0 && (
+          <span role="alert" className="text-fail">
+            Write NAME=value and close every quote
+          </span>
+        )}
         <ErrorText error={stage.error} />
         <button
           type="button"
@@ -666,7 +673,7 @@ function PasteEnv({
   const [text, setText] = useState("");
   const [file, setFile] = useState(".env");
   const [apply, setApply] = useState(false);
-  const parsed = parseDotenv(text);
+  const { vars, unread } = parseDotenv(text);
   return (
     <div className="flex flex-col gap-2">
       <label className="btn sm self-start focus-within:ring-1 focus-within:ring-info">
@@ -698,20 +705,20 @@ function PasteEnv({
         <Act
           primary
           cli={`dock env import ${file} ${scopeFlags(env, service)}${apply ? " --deploy" : ""}`}
-          disabled={parsed.length === 0 || stage.isPending}
+          disabled={vars.length === 0 || unread.length > 0 || stage.isPending}
           onClick={() =>
             stage.mutate(
               {
                 env,
                 service,
-                set: Object.fromEntries(parsed.map((v) => [v.name, v.value])),
+                set: Object.fromEntries(vars.map((v) => [v.name, v.value])),
                 apply,
               },
               { onSuccess: onDone },
             )
           }
         >
-          {apply ? "Apply" : "Stage"} {plural(parsed.length, "variable")} for{" "}
+          {apply ? "Apply" : "Stage"} {plural(vars.length, "variable")} for{" "}
           {service ?? "the environment"}
         </Act>
         <span className="self-center">
@@ -723,6 +730,12 @@ function PasteEnv({
         </span>
         <Button onClick={onDone}>Cancel</Button>
         <span className="self-center">
+          {unread.length > 0 && (
+            <span role="alert" className="text-fail">
+              Can't read line {unread.join(", ")}: write NAME=value and close
+              every quote
+            </span>
+          )}
           <ErrorText error={stage.error} />
         </span>
       </div>

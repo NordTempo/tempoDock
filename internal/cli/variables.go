@@ -1,14 +1,15 @@
 package cli
 
 import (
-	"bufio"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -166,7 +167,8 @@ func newEnvImportCmd(g *globals) *cobra.Command {
 		Short: "Stage every variable in a .env file",
 		Long: `Stage every KEY=value in a .env file. Blank lines and # comments are
 skipped, "export " prefixes are allowed, and values may be single- or
-double-quoted (double quotes understand \n, \t, \" and \\). Use - for stdin.`,
+double-quoted (double quotes understand \n, \r, \t, \", \$ and \\). A quoted
+value may span lines. Use - for stdin.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			set, err := readDotenv(args[0])
@@ -197,47 +199,65 @@ func readDotenv(path string) (map[string]string, error) {
 		}
 		defer func() { _ = f.Close() }()
 	}
-	out := map[string]string{}
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-	for n := 1; sc.Scan(); n++ {
-		k, v, ok, err := parseDotenvLine(sc.Text())
-		if err != nil {
-			return nil, usageError(fmt.Sprintf("%s:%d: %v", path, n, err), "Lines look like KEY=value.")
-		}
-		if ok {
-			out[k] = v
-		}
+	content, err := io.ReadAll(io.LimitReader(f, maxImportFile+1))
+	if err != nil {
+		return nil, err
 	}
-	return out, sc.Err()
+	if len(content) > maxImportFile {
+		return nil, usageError(fmt.Sprintf("%s is larger than %d KB", path, maxImportFile>>10), "Pass a file with KEY=value lines.")
+	}
+	vars, line, err := parseDotenv(string(content))
+	if err != nil {
+		return nil, usageError(fmt.Sprintf("%s:%d: %v", path, line, err), "Lines look like KEY=value.")
+	}
+	return vars, nil
 }
 
-// parseDotenvLine parses one line; ok is false for blanks and comments.
-func parseDotenvLine(line string) (key, value string, ok bool, err error) {
-	line = strings.TrimSpace(line)
-	if line == "" || strings.HasPrefix(line, "#") {
-		return "", "", false, nil
-	}
-	line = strings.TrimPrefix(line, "export ")
-	key, value, found := strings.Cut(line, "=")
-	key = strings.TrimSpace(key)
-	if !found || key == "" {
-		return "", "", false, fmt.Errorf("expected KEY=value")
-	}
-	value = strings.TrimSpace(value)
-	switch {
-	case len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"':
-		value, err = strconv.Unquote(value)
-		if err != nil {
-			return "", "", false, fmt.Errorf("bad double-quoted value for %s", key)
-		}
-	case len(value) >= 2 && value[0] == '\'' && value[len(value)-1] == '\'':
-		value = value[1 : len(value)-1]
-	default:
+// dotenvQuoted matches a quoted value and the rest of its last line: what
+// double quotes hold, what single quotes hold, what follows.
+var dotenvQuoted = regexp.MustCompile(`^(?:"((?:[^"\\]|\\[\s\S])*)"|'([^']*)')([^\n]*)`)
 
-		if i := strings.Index(value, " #"); i >= 0 {
-			value = strings.TrimSpace(value[:i])
+// dotenvEscapes resolves the escapes double quotes understand.
+var dotenvEscapes = strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t", `\"`, `"`, `\$`, "$", `\\`, `\`)
+
+// parseDotenv parses .env text as the web's paste does (dotenv.ts). A
+// quoted value may span lines and have a comment after it. The line is the
+// one err is about.
+func parseDotenv(content string) (vars map[string]string, line int, err error) {
+	vars = map[string]string{}
+	rest := strings.ReplaceAll(content, "\r\n", "\n")
+	for line = 1; rest != ""; line++ {
+		row, next, _ := strings.Cut(rest, "\n")
+		here := rest
+		rest = next
+		if row = strings.TrimSpace(row); row == "" || row[0] == '#' {
+			continue
 		}
+		key, value, found := strings.Cut(strings.TrimPrefix(row, "export "), "=")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if !found || key == "" {
+			return nil, line, errors.New("expected KEY=value")
+		}
+		if value == "" || !strings.Contains(`"'`, value[:1]) {
+			value, _, _ = strings.Cut(value, " #")
+			vars[key] = strings.TrimSpace(value)
+			continue
+		}
+		_, value, _ = strings.Cut(here, "=")
+		value = strings.TrimSpace(value)
+		quoted := dotenvQuoted.FindStringSubmatch(value)
+		if quoted == nil {
+			return nil, line, fmt.Errorf("the quote around %s is never closed", key)
+		}
+		if after := strings.TrimSpace(quoted[3]); after != "" && after[0] != '#' {
+			return nil, line, fmt.Errorf("text after the closing quote of %s", key)
+		}
+		vars[key] = quoted[2]
+		if quoted[1] != "" {
+			vars[key] = dotenvEscapes.Replace(quoted[1])
+		}
+		line += strings.Count(quoted[0], "\n")
+		rest = strings.TrimPrefix(value[len(quoted[0]):], "\n")
 	}
-	return key, value, true, nil
+	return vars, 0, nil
 }

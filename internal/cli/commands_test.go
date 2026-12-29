@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -567,26 +568,44 @@ func TestLinkPicksOnTerminal(t *testing.T) {
 	}
 }
 
-func TestParseDotenvLine(t *testing.T) {
-	tests := []struct {
-		line, key, value string
-		ok               bool
-	}{
-		{"# comment", "", "", false},
-		{"", "", "", false},
-		{"A=1", "A", "1", true},
-		{"export B = two words # note", "B", "two words", true},
-		{`C="line\nbreak # kept"`, "C", "line\nbreak # kept", true},
-		{"D='${{shared.X}}'", "D", "${{shared.X}}", true},
-		{"E=", "E", "", true},
+func TestParseDotenv(t *testing.T) {
+	got, _, err := parseDotenv(strings.Join([]string{
+		"# comment", "",
+		"A=1",
+		"export B = two words # note",
+		`C="line\nbreak # kept"`,
+		"D='${{shared.X}}'",
+		"E=",
+		`F="abc" # note`,
+		`G="a #b" # it's a "note"`,
+		"H='abc'\t# note",
+		`I="say \"hi\" for \$5 in C:\\new"`,
+		`KEY="-----BEGIN KEY-----`, "abcd==", "", `-----END KEY-----"`,
+		"J='{", `  "a": 1`, "}'",
+		`K=""`,
+		"L=it's",
+		"M=\u00a0'x' ",
+	}, "\r\n"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		k, v, ok, err := parseDotenvLine(tt.line)
-		if err != nil || k != tt.key || v != tt.value || ok != tt.ok {
-			t.Errorf("%q = %q %q %v %v", tt.line, k, v, ok, err)
+	want := map[string]string{
+		"A": "1", "B": "two words", "C": "line\nbreak # kept", "D": "${{shared.X}}", "E": "",
+		"F": "abc", "G": "a #b", "H": "abc", "I": `say "hi" for $5 in C:\new`,
+		"KEY": "-----BEGIN KEY-----\nabcd==\n\n-----END KEY-----",
+		"J":   "{\n  \"a\": 1\n}", "K": "", "L": "it's", "M": "x",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	for text, line := range map[string]int{
+		"A=1\nNOEQUALS":           2,
+		"A=1\n=x":                 2,
+		"A=1\nB=\"open\nC=3":      2,
+		"A='x\ny'\nB=\"a\"b\nC=1": 3,
+	} {
+		if _, n, err := parseDotenv(text); err == nil || n != line {
+			t.Errorf("%q: line %d, err %v, want an error on line %d", text, n, err, line)
 		}
-	}
-	if _, _, _, err := parseDotenvLine("NOEQUALS"); err == nil {
-		t.Error("a line without = should fail")
 	}
 }
