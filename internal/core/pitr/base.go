@@ -242,6 +242,11 @@ func (s *Service) prune(ctx context.Context, svc scope.Service) error {
 	}
 	prefix := walarchive.ServicePrefix(set.StoragePath, svc.Svc.ID)
 	cl := &s3.Client{Bucket: b}
+	current := walarchive.Prefix(set.StoragePath, svc.Svc.ID, pr.Generation)
+	// The listing is in order, so a file that is there twice comes twice in
+	// a row: one file at a time is enough.
+	last, archive := "", walarchive.Index{}
+	var twice error
 	var drop []string
 	var kept int64
 	err = cl.List(ctx, prefix, func(objs []s3.Object) error {
@@ -250,6 +255,13 @@ func (s *Service) prune(ctx context.Context, svc scope.Service) error {
 				drop = append(drop, o.Key)
 			} else {
 				kept += o.Size
+				if file, _, ok := walarchive.ParseKey(current, o.Key); ok && file != last {
+					last = file
+					clear(archive)
+				}
+				if err := archive.Add(current, o.Key, o.Size); err != nil {
+					twice = err
+				}
 			}
 		}
 		return nil
@@ -257,6 +269,7 @@ func (s *Service) prune(ctx context.Context, svc scope.Service) error {
 	if err != nil {
 		return err
 	}
+	s.signalTwice(ctx, svc, pr.Generation, twice)
 	if err := s.d.Store.SetPITRWALBytes(ctx, store.SetPITRWALBytesParams{WalBytes: kept, ServiceID: svc.Svc.ID}); err != nil {
 		return err
 	}

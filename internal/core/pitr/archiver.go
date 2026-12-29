@@ -243,3 +243,29 @@ func alert(svc scope.Service, problem string) alerts.Signal {
 		Project: svc.Project.Name, Environment: svc.Env.Name, Service: svc.Svc.Name,
 	}
 }
+
+// TwiceKey is the key of the alert that svc's archive holds two histories,
+// so nothing restores from it.
+func TwiceKey(svc scope.Service) string {
+	return "pitr-twice:service:" + strconv.FormatInt(svc.Svc.ID, 10)
+}
+
+func (s *Service) signalTwice(ctx context.Context, svc scope.Service, generation string, twice error) {
+	defer s.HoldTurn(svc.Svc.ID)()
+	row, err := s.d.Store.GetPITR(ctx, svc.Svc.ID)
+	if err != nil {
+		return
+	}
+	if twice == nil || !row.Enabled || row.Generation != generation {
+		s.d.Alerts.Signal(ctx, alerts.Signal{Key: TwiceKey(svc), Resolve: true})
+		return
+	}
+	s.d.Alerts.Signal(ctx, alerts.Signal{
+		Key: TwiceKey(svc), ServiceID: svc.Svc.ID, ProjectID: svc.Project.ID, Kind: apitypes.AlertBackupFailed, Severity: apitypes.SeverityCritical,
+		Title: svc.String() + " can't be restored to a point in time",
+		Message: fmt.Sprintf("The archive of %s holds two histories (%v), so no time in it can be restored. Its daily backups aren't affected. "+
+			"Turn point-in-time restore off and on again (`dock backup pitr off`, then `on`) to start a new archive; each restarts the database.", svc.Svc.Name, twice),
+		Command: "dock backup list " + svc.Flags(),
+		Project: svc.Project.Name, Environment: svc.Env.Name, Service: svc.Svc.Name,
+	})
+}
