@@ -51,7 +51,7 @@ own_store() {
 	docker cp "$store" "$SLOT-cp":/usr/local/lib/dock-analytics
 	docker exec "$SLOT-cp" bash -c 'grep -q "^store_binary" /etc/dock/config.toml || {
 		printf "\n[analytics]\nstore_binary = \"/usr/local/lib/dock-analytics\"\n" >>/etc/dock/config.toml; systemctl restart dock; }'
-	wait_for 60 curl -fsS "$DOCK_URL/api/v1/health" >/dev/null
+	wait_for 60 curl -fsS "$DOCK_URL/api/v1/health" >/dev/null || { fail "the API isn't back with the store set"; return 1; }
 }
 
 scenario_traces() {

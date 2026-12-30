@@ -120,7 +120,7 @@ func main() {
 		time.Since(st.start).Round(time.Millisecond), st.slowest.Round(time.Millisecond), float64(st.start.UnixMicro())/1e6)
 	for _, reason := range slices.Sorted(maps.Keys(st.failures)) {
 		f := st.failures[reason]
-		fmt.Printf("  failure %q x%d first=+%.3fs last=+%.3fs\n", reason, f.count,
+		fmt.Printf("  failure %q x%d first=+%.6fs last=+%.6fs\n", reason, f.count,
 			f.first.Sub(st.start).Seconds(), f.last.Sub(st.start).Seconds())
 	}
 	for body, b := range st.bodies {
