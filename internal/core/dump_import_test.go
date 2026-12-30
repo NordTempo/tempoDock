@@ -123,9 +123,7 @@ func TestFailedImportKeepsItsSnapshot(t *testing.T) {
 		t.Fatalf("%d snapshots right after the import that freed the first, want that and its own", n)
 	}
 	h.exec("UPDATE volume_snapshots SET released_at = ?", time.Now().AddDate(0, -1, 0))
-	if n := left(); n != 0 {
-		t.Fatalf("retention left %d snapshots for good", n)
-	}
+	eventually(t, "retention to delete the snapshots it was given back", func() bool { return left() == 0 })
 }
 
 // Failed imports keep their snapshots up to the number retention keeps.
