@@ -30,7 +30,7 @@ die() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 # save_credentials keeps install.sh's operator token and admin password.
 save_credentials() {
   grep -o 'dock_[A-Za-z0-9_-]*' $U/install.out | head -1 > $U/admin.token
-  grep -o 'password [^ ]*' $U/install.err | awk '{print $2}' > $U/admin.password
+  grep -ho 'with password [^ ]*' $U/install.out $U/install.err | awk '{print $3}' > $U/admin.password
 }
 
 # d runs the dock CLI as the operator.

@@ -170,6 +170,7 @@ if [[ -z $BIN ]]; then
 	BIN=$TMP/dock
 	docker cp "$CP:/usr/local/bin/dock" "$BIN" >/dev/null || stop "can't copy the dock binary off $CP"
 fi
+docker cp "$CP:/usr/local/bin/caddy" "$TMP/dock-caddy" >/dev/null || stop "can't copy Caddy off $CP"
 MEMORY=$(docker inspect -f '{{.HostConfig.Memory}}' "$CP")
 log "removing $CP with its Docker, volumes and state"
 docker rm -fv "$CP" >/dev/null || stop "can't remove $CP"
@@ -184,12 +185,13 @@ docker run -d --name "$CP" --hostname "$CP" --privileged --cgroupns=private \
 	--network "$NET" --ip "$CP_IP" e2e2-vm >/dev/null || stop "the new server did not start"
 wait_for 60 on docker info >/dev/null 2>&1 || stop "docker did not start on the new server"
 on mkdir -p /root/dock
-docker cp "$BIN" "$CP:/root/dock/dock" >/dev/null && docker cp "$E2E_DIR/../deploy" "$CP:/root/dock/" >/dev/null ||
+docker cp "$BIN" "$CP:/root/dock/dock" >/dev/null && docker cp "$TMP/dock-caddy" "$CP:/root/dock/dock-caddy" >/dev/null &&
+	docker cp "$E2E_DIR/../deploy" "$CP:/root/dock/" >/dev/null ||
 	stop "can't copy dock to the new server"
 
 log "install.sh --restore-from-bucket"
 t0=$SECONDS
-if docker exec -e DOCK_BINARY=/root/dock/dock -e PUBLIC_IP="$CP_IP" -e LISTEN="$CP_IP:7070" -e NODE_LISTEN="$CP_IP:7443" \
+if docker exec -e DOCK_BINARY=/root/dock/dock -e DOCK_CADDY=/root/dock/dock-caddy -e PUBLIC_IP="$CP_IP" -e LISTEN="$CP_IP:7070" -e NODE_LISTEN="$CP_IP:7443" \
 	"${RESTORE_ENV[@]}" -e DOCK_RESTORE_PASSWORD="$PASSWORD" \
 	"$CP" /root/dock/deploy/install.sh --restore-from-bucket --yes >"$TMP/install.log" 2>&1 </dev/null; then
 	pass "install.sh --restore-from-bucket --yes went through ($((SECONDS - t0))s)"
@@ -197,6 +199,7 @@ else
 	tail -30 "$TMP/install.log" >&2
 	stop "install.sh --restore-from-bucket failed"
 fi
+check "it runs the Caddy the lost server had" "$E2E_DIR/vm/runs-caddy.sh" "$CP" "$TMP/dock-caddy"
 check "the install names the next command" grep -q 'dock admin recover' "$TMP/install.log"
 check "the fetched archive is named for deleting" grep -q 'holds every secret' "$TMP/install.log"
 check "dock runs" wait_for 60 curl -fsS -o /dev/null "$DOCK_URL/api/v1/health"

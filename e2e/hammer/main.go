@@ -1,8 +1,9 @@
 // Command hammer sends a steady stream of requests to one URL and reports
 // failures, for checking zero-downtime deploys. It runs until -d elapses or it
-// gets SIGINT/SIGTERM, then prints a summary: totals, and when each failure
-// reason and each distinct response body was first and last seen (to see
-// when traffic switched, and whether failures sit at the switch).
+// gets SIGINT/SIGTERM, then prints a summary: totals and the Unix time it
+// started, and how many seconds after that each failure reason and each
+// distinct response body was first and last seen (to see when traffic
+// switched, and whether failures sit at the switch).
 //
 //	go run ./e2e/hammer -url http://web-p.example/ -c 8 -d 60s
 //
@@ -115,16 +116,16 @@ func main() {
 	for _, f := range st.failures {
 		failed += f.count
 	}
-	fmt.Printf("requests=%d failed=%d duration=%s slowest=%s\n", st.total, failed,
-		time.Since(st.start).Round(time.Millisecond), st.slowest.Round(time.Millisecond))
+	fmt.Printf("requests=%d failed=%d duration=%s slowest=%s started=%.6f\n", st.total, failed,
+		time.Since(st.start).Round(time.Millisecond), st.slowest.Round(time.Millisecond), float64(st.start.UnixMicro())/1e6)
 	for _, reason := range slices.Sorted(maps.Keys(st.failures)) {
 		f := st.failures[reason]
-		fmt.Printf("  failure %q x%d first=+%s last=+%s\n", reason, f.count,
-			f.first.Sub(st.start).Round(time.Millisecond), f.last.Sub(st.start).Round(time.Millisecond))
+		fmt.Printf("  failure %q x%d first=+%.6fs last=+%.6fs\n", reason, f.count,
+			f.first.Sub(st.start).Seconds(), f.last.Sub(st.start).Seconds())
 	}
 	for body, b := range st.bodies {
-		fmt.Printf("  body %q x%d first=+%s last=+%s\n", body, b.count,
-			b.first.Sub(st.start).Round(time.Millisecond), b.last.Sub(st.start).Round(time.Millisecond))
+		fmt.Printf("  body %q x%d first=+%.3fs last=+%.3fs\n", body, b.count,
+			b.first.Sub(st.start).Seconds(), b.last.Sub(st.start).Seconds())
 	}
 }
 

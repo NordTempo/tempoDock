@@ -7,7 +7,7 @@ the CLI and real traffic through the proxy.
 | --- | --- |
 | `run.sh` | apps from source, Postgres, zero-downtime deploys, failures, scoped tokens, daemon crashes |
 | `features.sh` | pre-deploy, stop/start, `dock run`, locks, logs and drains, snapshots, moves, apply, health, nodes going down, backups, Slack alerts against a mock |
-| `release.sh` | the release walk: traces, status pages, vulnerability scans, MySQL/Redis data, diagnose, sleeping environments |
+| `release.sh` | the release walk: traces, the analytics script and crawler rules in Dock's proxy, status pages, vulnerability scans, MySQL/Redis data, diagnose, sleeping environments |
 | `templates.sh` | every app template deploys and serves; its own images are removed after it, so the run fits on the disk |
 | `traces.sh`, `metrics.sh` | OTLP traces and metrics, on their own servers |
 | `analytics-*.sh` | Dock Analytics with a headless browser, on their own containers |
@@ -39,6 +39,7 @@ only be proven on real servers, add its line to `e2e/affected.txt`.
 ## Servers: e2e/vm
 
 ```sh
+make web build caddy-binary # what the servers run
 e2e/slot up            # a free slot: a control plane, a node, MinIO
 source /tmp/<slot>/env # the line it printed: DOCK_URL is the slot's
 e2e/run.sh perms       # scenarios, and dock, talk to the slot only
@@ -57,10 +58,13 @@ slot at once. Slots need Linux and Docker.
 
 Underneath, `e2e/vm/up.sh [NODES]` starts a control plane and NODES
 nodes as privileged systemd containers with their own Docker, installed
-with `deploy/install.sh`, and writes `/tmp/$SLOT/env`; `e2e/vm/down.sh`
-removes them. Their Docker pulls Docker Hub's images from Google's mirror
-of it (`e2e/vm/daemon.json`), which doesn't count against Docker Hub's pull limit, and
-from Docker Hub what the mirror lacks. Both take the slot from `E2E_SLOT` (default `e2e2`) and
+with `deploy/install.sh` from `bin/dock` and `bin/dock-caddy`, and
+writes `/tmp/$SLOT/env`; `e2e/vm/down.sh` removes them. A server that
+doesn't end up running the Caddy it was given fails the run
+(`e2e/vm/runs-caddy.sh`). Their Docker pulls Docker Hub's images from
+Google's mirror of it (`e2e/vm/daemon.json`), which doesn't count
+against Docker Hub's pull limit, and from Docker Hub what the mirror
+lacks. Both take the slot from `E2E_SLOT` (default `e2e2`) and
 `E2E_SUBNET`: containers `$SLOT-cp` and `$SLOT-node<N>`, network
 `$SLOT-net`, state `/tmp/$SLOT`. Two slots never touch each other's
 servers, so each has its own subnet. This table is the list of slots
@@ -97,7 +101,7 @@ leaves it out). Nothing uses it until a scenario adds it as a storage
 connection (`pitr.sh` does, and moves the backups there).
 
 `E2E_RELEASE=v0.54.2 e2e/vm/up.sh` installs a published release instead
-of `bin/dock`; `E2E_VM_MEMORY=5g` caps each server's memory.
+of the local builds; `E2E_VM_MEMORY=5g` caps each server's memory.
 
 ## The nightly run
 
@@ -116,7 +120,10 @@ GitHub's runners):
    latest published release;
 3. points the control plane's `[updates] source` at the build and runs
    `dock update apply`, while a hammer sends requests to an app on each
-   server: one failed request fails the night. A node is offline for the
+   server: one failed request fails the night, except what a
+   changed `dock-caddy` does to connections while the update restarts it, for
+   at most 250 ms: any number refused, and at most 4 cut on each server (`e2e/proxy-gap.sh`; `results.tsv` lists each
+   as `allowed`). A node is offline for the
    first update, so it keeps the release until a second one, and a Postgres
    database moves to it and back in between, and to it again after;
 4. runs each scenario of `SUITE` in `nightly.sh` in its own process and

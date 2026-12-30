@@ -99,8 +99,8 @@ echo "running: $(tr '\n' ' ' <<<"$scenarios")"
 export E2E_RUN=${E2E_RUN:-a$(date +%H%M%S)}
 logs=.data/affected
 rm -rf "$logs" && mkdir -p "$logs"
-make web build >"$logs/build.log" 2>&1 || { tail -20 "$logs/build.log"; exit 1; }
-if grep -qx release/traces <<<"$scenarios"; then make analytics-binary >>"$logs/build.log" 2>&1; fi
+make web build caddy-binary >"$logs/build.log" 2>&1 || { tail -20 "$logs/build.log"; exit 1; }
+if grep -qxE 'release/(traces|analytics)' <<<"$scenarios"; then make analytics-binary >>"$logs/build.log" 2>&1; fi
 if grep -qv '^fresh-install/' <<<"$scenarios"; then
 	without_slot
 	e2e/slot up --nodes 2 >"$logs/up.log" 2>&1 || { tail -20 "$logs/up.log"; refuse "no servers; e2e/slot list shows what is left"; }

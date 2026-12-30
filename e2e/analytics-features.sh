@@ -16,12 +16,12 @@
 #       stats-<site>.<base domain>, shows errors only when allowed, and is
 #       gone at once when turned off.
 #
-#   make web && make build && make analytics-binary
+#   make web build caddy-binary analytics-binary
 #   e2e/analytics-features.sh
 #
-# Needs Docker (privileged containers), caddy on PATH, curl, jq and a
-# Chromium (CHROME, default Playwright's cached headless shell). KEEP=1
-# leaves the server running; the CLI then works with `source $W/env`.
+# Needs Docker (privileged containers), curl, jq and a Chromium
+# (CHROME, default Playwright's cached headless shell). KEEP=1 leaves the
+# server running; the CLI then works with `source $W/env`.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 STORE=$REPO/bin/dock-analytics-linux-amd64
@@ -39,6 +39,7 @@ ip() { docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress
 cleanup() { docker rm -fv "$CP" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1; rm -rf "$W"; }
 [[ ${KEEP:-} == 1 ]] || trap cleanup EXIT
 [[ -x $CHROME ]] || fail "no Chromium; set CHROME"
+[[ -x $REPO/bin/dock-caddy ]] || fail "no bin/dock-caddy; make caddy-binary"
 
 wait_for() {
 	local what=$1 t=$2; shift 2
@@ -51,7 +52,7 @@ docker rm -fv "$CP" >/dev/null 2>&1 || true
 docker network rm "$NET" >/dev/null 2>&1 || true
 docker network create "$NET" >/dev/null
 docker run -d --privileged --name "$CP" --hostname "$CP" --network "$NET" \
-	-v "$REPO/bin/dock:/usr/local/bin/dock:ro" -v "$(command -v caddy):/usr/local/bin/caddy:ro" \
+	-v "$REPO/bin/dock:/usr/local/bin/dock:ro" -v "$REPO/bin/dock-caddy:/usr/local/bin/caddy:ro" \
 	-v "$STORE:/usr/local/lib/dock-analytics:ro" docker:28-dind >/dev/null
 wait_for "Docker" 60 x "$CP" 'docker info'
 docker exec -i "$CP" sh -c 'mkdir -p /etc/dock /run/dock-caddy && cat > /etc/dock/config.toml' <<CONF

@@ -63,6 +63,20 @@ install() {
     && DOCK_BINARY=./dock-linux-amd64 DISABLE_TLS=true BASE_DOMAIN=upg.test LISTEN=127.0.0.1:7070 \
        ./deploy/install.sh > /root/upg/install.out 2> /root/upg/install.err"
   on bash /root/upg/lib.sh save_credentials
+  own_caddy "$FROM"
+}
+
+# own_caddy VERSION fails unless the server runs VERSION's Dock Caddy, for
+# a release that has one (ADR 0106).
+own_caddy() {
+  local sum
+  sum=$(curl --proto '=https' --proto-redir '=https' -fsSL "https://github.com/$REPO/releases/download/$1/SHA256SUMS" | awk '$2 == "dock-caddy-linux-amd64" {print $1}')
+  [[ -z "$sum" ]] || "$HERE/../vm/runs-caddy.sh" "$NAME" "$sum"
+}
+
+update() {
+  step update "$TO"
+  own_caddy "$TO"
 }
 
 # down removes the server and everything inside it.
@@ -78,7 +92,7 @@ case "$STEP" in
   install) install ;;
   seed) step seed ;;
   snapshot) step snapshot before ;;
-  update) step update "$TO" ;;
+  update) update ;;
   after) step snapshot after ;;
   verify) step verify ;;
   failed-update) step failed-update ;;
@@ -88,7 +102,7 @@ case "$STEP" in
     down; up; install
     step seed
     step snapshot before
-    step update "$TO"
+    update
     step snapshot after
     step verify
     step failed-update

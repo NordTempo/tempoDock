@@ -12,13 +12,13 @@
 # only has to vouch for that release and reach its install.sh (--help), and
 # refuse it with another key; on the first server it installs it, too.
 #
-#   make web && make build && e2e/fresh-install.sh               # every distribution
+#   make web build caddy-binary && e2e/fresh-install.sh          # every distribution
 #   e2e/fresh-install.sh ubuntu:24.04                             # one
 #   E2E_RELEASE_DIR=dist DOCK_TRUSTED_KEYS=... e2e/fresh-install.sh   # a built release
 #
 # The release comes from E2E_RELEASE_DIR (a directory release: what `make
 # release-local` or e2e/nightly.sh build), else one is made here from
-# bin/dock and deploy/, signed with a throwaway key the install is told to
+# bin/dock, bin/dock-caddy and deploy/, signed with a throwaway key the install is told to
 # trust (DOCK_TRUSTED_KEYS), so the signature check runs as for a real one.
 # The CLI's own installer (install-cli.sh) installs the latest published
 # release from GitHub, and so does the site's script (five requests to
@@ -51,13 +51,14 @@ step() {
 	if "$@"; then pass "$name ($((SECONDS - t0))s)"; else fail "$name ($((SECONDS - t0))s)"; return 1; fi
 }
 
-# release_dir prints a directory release of bin/dock and deploy/, signed
-# with a key made for this run; its public half goes to $STATE/trusted.
+# release_dir prints a directory release of bin/dock, bin/dock-caddy and
+# deploy/, signed with a key made for this run; its public half goes to $STATE/trusted.
 release_dir() {
 	local v=v0.0.0-fresh out=$STATE/release stage
-	[[ -x bin/dock ]] || { echo "no bin/dock; make web && make build" >&2; return 1; }
+	[[ -x bin/dock && -x bin/dock-caddy ]] || { echo "no bin/dock or bin/dock-caddy; make web build caddy-binary" >&2; return 1; }
 	rm -rf "$out" && mkdir -p "$out"
 	cp bin/dock "$out/dock-linux-amd64"
+	cp bin/dock-caddy "$out/dock-caddy-linux-amd64"
 	stage=$(mktemp -d)
 	cp -R deploy "$stage/deploy"
 	rm -rf "$stage/deploy/demo"
@@ -112,7 +113,7 @@ first_install() {
 		has "under $NAME.test" && has 'admin token: dock_' || return 1
 	! grep -q "can't check the release's signature" "$STATE/$NAME-install.log" || { echo "signature not checked" >&2; return 1; }
 	PASSWORD=$(sed -n 's/.*with password \([^ ]*\) .*/\1/p' "$STATE/$NAME-install.log")
-	on docker version --format '{{.Server.Version}}' >/dev/null
+	on docker version --format '{{.Server.Version}}' >/dev/null && e2e/vm/runs-caddy.sh "$C" "$REL/dock-caddy-linux-amd64"
 }
 
 # rerun installs again over the running app, over SSH from the LAN, as an
@@ -221,10 +222,12 @@ purge() {
 	install --uninstall --purge && ! on test -e /var/lib/dock && ! on id dock >/dev/null 2>&1
 }
 
-# download_fails: with github.com out of reach, Caddy's download fails
-# before anything of Dock's is on the server, and the message says what to do.
+# download_fails: a release without Dock's Caddy installs Caddy's own build;
+# with github.com out of reach, that download fails before anything of
+# Dock's is on the server, and the message says what to do.
 download_fails() {
 	local rc=0
+	on rm /root/release/dock-caddy-linux-amd64
 	on sh -c 'echo "127.0.0.1 github.com" >>/etc/hosts'
 	install --yes 2>/dev/null || rc=$?
 	on sh -c 'grep -v " github.com$" /etc/hosts >/root/hosts; cat /root/hosts >/etc/hosts'

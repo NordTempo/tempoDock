@@ -2,12 +2,16 @@
 # The release walk-through: each feature used once end to end the way a
 # user would, through the CLI, against throwaway servers (e2e/vm):
 #
-#   make web && make build && make analytics-binary
+#   make web build caddy-binary analytics-binary
 #   e2e/vm/up.sh 1 && source /tmp/e2e2/env && e2e/release.sh [scenario...]
 #
 # Scenarios (default: all, in this order):
 #   traces     tracing on; an Express app with the stock OpenTelemetry SDK
-#              (e2e/apps/node-otel) sends traces; dock traces lists them
+#              (e2e/apps/node-otel) sends traces; dock traces lists them,
+#              each under the proxy's edge span
+#   analytics  Dock's own proxy handlers (ADR 0106, 0123): a page gets the
+#              analytics script once and otherwise arrives unchanged, a
+#              blocked crawler gets 403 but may read robots.txt, a slowed one 429
 #   status     a status page with components, an incident and a maintenance
 #              window, the public page, a webhook hook
 #   vulns      the app's image is scanned; ignore a finding, export SBOMs
@@ -39,14 +43,20 @@ sat() { (set +o pipefail; eval "$1"); }
 # web_host prints web's generated hostname, generating it once.
 web_host() { generate_domain "$P" web; }
 
-scenario_traces() {
-	local store=$E2E_DIR/../bin/dock-analytics-linux-amd64 h n E2E_PROXY=${E2E_PROXY:-}
-	[[ -x $store ]] || { fail "no $store; make analytics-binary"; return; }
-	# The control plane runs this build's trace store instead of downloading a release's.
+# own_store has the control plane run this build's store of traces and
+# analytics instead of downloading a release's.
+own_store() {
+	local store=$E2E_DIR/../bin/dock-analytics-linux-amd64
+	[[ -x $store ]] || { fail "no $store; make analytics-binary"; return 1; }
 	docker cp "$store" "$SLOT-cp":/usr/local/lib/dock-analytics
 	docker exec "$SLOT-cp" bash -c 'grep -q "^store_binary" /etc/dock/config.toml || {
 		printf "\n[analytics]\nstore_binary = \"/usr/local/lib/dock-analytics\"\n" >>/etc/dock/config.toml; systemctl restart dock; }'
-	wait_for 60 curl -fsS "$DOCK_URL/api/v1/health" >/dev/null
+	wait_for 60 curl -fsS "$DOCK_URL/api/v1/health" >/dev/null || { fail "the API isn't back with the store set"; return 1; }
+}
+
+scenario_traces() {
+	local h n E2E_PROXY=${E2E_PROXY:-}
+	own_store || return
 	dk tracing on >/dev/null
 	wait_for 300 sat "dk tracing --json | jq -e .store_running" >/dev/null ||
 		{ fail "the trace store didn't start"; return; }
@@ -66,6 +76,36 @@ scenario_traces() {
 	fi
 	n=$(dk traces "${PE[@]}" -s web --slowest --limit 1 --json | jq -r '.traces[0].trace')
 	check "dock traces show prints the slowest trace's spans" sat "dk traces show $n ${PE[*]} -s web | grep -q 'GET /slow'"
+	check "it has the proxy's edge span" wait_for 30 sat "dk traces show $n ${PE[*]} -s web --json | jq -e 'any(.spans[]; .kind == \"edge\" and .name == \"GET /slow\")'"
+}
+
+# as_agent HOST PATH AGENT prints the status code AGENT gets, a line for
+# each request of a PATH with a curl range ("/?n=[1-9]").
+as_agent() { curl -sS -o /dev/null -w '%{http_code}\n' --max-time 10 -A "$3" --connect-to "$1:80:$E2E_PROXY" "http://$1$2"; }
+
+scenario_analytics() {
+	local h plain page tag='<script src="/_dock/a/s.js"' E2E_PROXY=${E2E_PROXY:-}
+	own_store || return
+	dk project create "$P" >/dev/null 2>&1
+	dk service create site "${PE[@]}" --image nginx:1.29-alpine --port 80 >/dev/null 2>&1
+	dk deploy "${PE[@]}" -s site --image nginx:1.29-alpine >"$TMP/deploy.log" 2>&1 ||
+		{ fail "deploying site: $(tail -3 "$TMP/deploy.log")"; return; }
+	h=$(generate_domain "$P" site)
+	use_proxy_of "$P"
+	wait_http "$h" / 'Welcome to nginx' 60 || { fail "$h doesn't serve nginx's page"; return; }
+	plain=$(http_get "$h" /)
+	dk analytics enable "${PE[@]}" -s site >/dev/null || { fail "dock analytics enable"; return; }
+	check "the page gets the analytics script" wait_for 60 body_has "$h" / "$tag"
+	page=$(http_get "$h" /)
+	check "once, and is otherwise the app's" test "$(sed "s|$tag[^>]*></script>||" <<<"$page")" = "$plain"
+	check "the script is served" test "$(http_code "$h" /_dock/a/s.js)" = 200
+
+	check "crawler rules" dk analytics site set site -p "$P" --crawler ai-training=block --crawler seo=slow
+	check "a blocked crawler gets 403" wait_for 60 sat "[[ \$(as_agent $h / GPTBot/1.2) == 403 ]]"
+	check "but may read robots.txt" test "$(as_agent "$h" /robots.txt GPTBot/1.2)" = 404
+	# 60 a minute by the clock: 121 go over it even across a minute's end.
+	check "a slowed one gets pages, then 429" test "$(as_agent "$h" '/?n=[1-121]' AhrefsBot/7.0 | sort -u | xargs)" = '200 429'
+	check "a visitor gets the page" test "$(as_agent "$h" / 'Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0')" = 200
 }
 
 scenario_status() {
@@ -175,7 +215,7 @@ scenario_sleep() {
 }
 
 scenarios=("$@")
-[[ ${#scenarios[@]} -gt 0 ]] || scenarios=(traces status vulns data diagnose sleep)
+[[ ${#scenarios[@]} -gt 0 ]] || scenarios=(traces analytics status vulns data diagnose sleep)
 log "project $P"
 for s in "${scenarios[@]}"; do
 	log "scenario $s"
