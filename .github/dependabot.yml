@@ -1,9 +1,47 @@
-# The workflows' actions are pinned by commit SHA (TestEveryActionIsPinned), which
-# nothing else would ever move: Dependabot proposes the newer SHAs, all
-# in one pull request a week, so the pins don't age silently and CI isn't
-# spent on a pull request per action.
+# Dependabot opens as few pull requests as it can, so CI isn't spent on one
+# per package. Go and npm get security updates only: one pull request per
+# ecosystem for every folder listed (open-pull-requests-limit: 0 turns
+# version updates off, not security ones). The workflows' actions and the
+# site's base images are pinned by SHA and digest (TestEveryActionIsPinned),
+# which nothing else would ever move: one pull request a week for each.
 version: 2
 updates:
+  # TestEveryModuleIsInDependabot fails for a folder missing from these two.
+  - package-ecosystem: gomod
+    directories:
+      - /
+      - /cmd/dock-analytics
+      - /cmd/dock-caddy
+      - /e2e/apps/build-broken
+      - /e2e/apps/go-lab
+      - /e2e/apps/go-otel
+      - /third_party/huma
+    schedule:
+      interval: weekly
+    groups:
+      go-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+    open-pull-requests-limit: 0
+  - package-ecosystem: npm
+    directories:
+      - /e2e/apps/nextjs
+      - /e2e/apps/nextjs-pnpm
+      - /e2e/apps/node-express
+      - /e2e/apps/node-otel
+      - /e2e/apps/node-pg-api
+      - /mobile
+      - /site
+      - /web
+    schedule:
+      interval: weekly
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+    open-pull-requests-limit: 0
   - package-ecosystem: github-actions
     directories:
       - /

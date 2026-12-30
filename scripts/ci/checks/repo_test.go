@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -261,6 +262,45 @@ func TestEveryActionIsPinned(t *testing.T) {
 type actionStep struct {
 	Uses string
 	With map[string]any
+}
+
+// TestEveryModuleIsInDependabot fails when the folder of a go.mod or a
+// JavaScript lockfile is missing from its ecosystem's block in
+// .github/dependabot.yml, or a listed folder has none: Dependabot groups
+// security updates only in the folders listed, and opens a pull request per
+// package in any other.
+func TestEveryModuleIsInDependabot(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(repoRoot, ".github", "dependabot.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Updates []struct {
+			Ecosystem   string `yaml:"package-ecosystem"`
+			Directories []string
+		}
+	}
+	if err := yaml.Unmarshal(src, &doc); err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string][]string{}
+	for _, u := range doc.Updates {
+		listed[u.Ecosystem] = append(listed[u.Ecosystem], u.Directories...)
+	}
+	ecosystems := map[string]string{"go.mod": "gomod", "package-lock.json": "npm", "pnpm-lock.yaml": "npm", "yarn.lock": "npm"}
+	want := map[string][]string{"gomod": nil, "npm": nil}
+	for f := range strings.SplitSeq(git(t, "ls-files", "-z", "--cached", "--others", "--exclude-standard"), "\x00") {
+		if e, ok := ecosystems[path.Base(f)]; ok {
+			want[e] = append(want[e], path.Join("/", path.Dir(f)))
+		}
+	}
+	for e, dirs := range want {
+		slices.Sort(dirs)
+		slices.Sort(listed[e])
+		if dirs = slices.Compact(dirs); !slices.Equal(dirs, listed[e]) {
+			t.Errorf(".github/dependabot.yml: directories of %s are %v, want %v", e, listed[e], dirs)
+		}
+	}
 }
 
 // TestEveryGeneratedFileIsSkippedByCodeRabbit fails when a
