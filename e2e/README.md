@@ -120,9 +120,9 @@ GitHub's runners):
    latest published release;
 3. points the control plane's `[updates] source` at the build and runs
    `dock update apply`, while a hammer sends requests to an app on each
-   server: one failed request fails the night, except the connections a
-   changed `dock-caddy` refuses or cuts (at most 4 a server) while the update
-   restarts it, at most 250 ms (`e2e/proxy-gap.sh`; `results.tsv` lists each
+   server: one failed request fails the night, except what a
+   changed `dock-caddy` does to connections while the update restarts it, for
+   at most 250 ms: any number refused, and at most 4 cut on each server (`e2e/proxy-gap.sh`; `results.tsv` lists each
    as `allowed`). A node is offline for the
    first update, so it keeps the release until a second one, and a Postgres
    database moves to it and back in between, and to it again after;
