@@ -12,9 +12,9 @@
 #      plane and two nodes) and installs the latest published release on
 #      them, as a user would;
 #   3. updates them to that build with `dock update apply` while a hammer
-#      sends requests to an app on each server: zero may fail. One node is
-#      updated later than the others, and a database moves between the two
-#      releases meanwhile;
+#      sends requests to an app on each server: zero may fail, but for what
+#      e2e/proxy-gap.sh allows. One node is updated later than the others,
+#      and a database moves between the two releases meanwhile;
 #   4. runs the e2e scenarios (SUITE below), each on its own, without retries,
 #      then e2e/fresh-install.sh on bare servers of its own and e2e/recover.sh
 #      (a lost server, ADR 0098) on a control plane of its own;
@@ -71,7 +71,7 @@ SUITE=(
 	features/predeploy features/stopstart features/stopnode features/run features/lock
 	features/logs features/snapshot features/rename features/move features/servicemove features/paths features/apply
 	features/health features/nodedown features/backup features/alerts
-	release/traces release/status release/vulns release/data release/diagnose release/sleep
+	release/traces release/analytics release/status release/vulns release/data release/diagnose release/sleep
 	templates/all
 	restore/all
 	pitr/all
@@ -165,13 +165,14 @@ inner() {
 		E2E_FRESH_SLOT=e2e-nightly-fresh E2E_FRESH_SUBNET=10.250.252.0/24 timeout 45m e2e/fresh-install.sh
 	# A lost server recovered from its bucket (ADR 0098), in a slot of its
 	# own: the drill removes its control plane.
-	step recover recover_drill "$RUN_DIR/release/$nv/dock-linux-amd64"
+	step recover recover_drill "$RUN_DIR/release/$nv"
 }
 
-# recover_drill BINARY runs e2e/recover.sh on a control plane of its own
-# (slot e2e-nightly-recover) installed from BINARY, and removes the slot.
+# recover_drill RELEASE runs e2e/recover.sh on a control plane of its own
+# (slot e2e-nightly-recover) installed from the directory release RELEASE,
+# and removes the slot.
 recover_drill() (
-	export E2E_SLOT=e2e-nightly-recover E2E_SUBNET=10.250.253.0/24 DOCK_BINARY=$1 DOCK_BIN=$1
+	export E2E_SLOT=e2e-nightly-recover E2E_SUBNET=10.250.253.0/24 DOCK_BINARY=$1/dock-linux-amd64 DOCK_BIN=$1/dock-linux-amd64 DOCK_CADDY=$1/dock-caddy-linux-amd64
 	e2e/vm/down.sh
 	e2e/vm/up.sh 0 || { e2e/vm/down.sh; exit 1; }
 	# shellcheck disable=SC1090
@@ -249,13 +250,14 @@ property_tests() {
 
 # build_release VERSION builds this checkout into $RUN_DIR/release/VERSION
 # with the assets `dock update` needs for amd64 servers (scripts/release/build.sh
-# makes the same three, plus other platforms), and the analytics store for
+# makes the same four, plus other platforms), and the analytics store for
 # release.sh's traces.
 build_release() {
 	local v=$1 out=$RUN_DIR/release/$1 stage
-	make web && make build VERSION="$v" && make analytics-binary VERSION="$v" || return 1
+	make web && make build caddy-binary VERSION="$v" && make analytics-binary VERSION="$v" || return 1
 	mkdir -p "$out"
 	cp bin/dock "$out/dock-linux-amd64"
+	cp bin/dock-caddy "$out/dock-caddy-linux-amd64"
 	stage=$(mktemp -d)
 	cp -R deploy "$stage/deploy"
 	rm -rf "$stage/deploy/demo"
@@ -295,7 +297,7 @@ set_updates() {
 # release: a database moves there and back, and there again once a second
 # update took it.
 update_with_soak() {
-	local v=$1 old=$E2E_SLOT-node$NODES i p srv hp pids=() hosts=() procs=() ok=true
+	local v=$1 old=$E2E_SLOT-node$NODES i p srv hp gap pids=() hosts=() procs=() ok=true
 	# use_proxy_of sets E2E_PROXY, which the env file exports: keep the
 	# scenarios' default (the control plane) out of its reach.
 	local E2E_PROXY=$E2E_PROXY
@@ -336,6 +338,8 @@ $keys" || return 1
 		pids+=($!) procs+=("$srv")
 	done
 	sleep 2
+	declare -A caddy=()
+	for srv in "${procs[@]}"; do caddy[$srv]=$(docker exec "$srv" sha256sum /usr/local/bin/caddy | cut -d' ' -f1); done
 	docker exec "$old" systemctl stop dock-node
 	wait_for 60 server_is "$old" offline || { echo "$old doesn't read offline"; ok=false; }
 	dk update --refresh
@@ -350,12 +354,22 @@ $keys" || return 1
 	for i in "${!pids[@]}"; do
 		kill -INT "${pids[$i]}"; wait "${pids[$i]}"
 		echo "soak on ${procs[$i]}: $(head -1 "$RUN_DIR/soak-${procs[$i]}.out")"
-		grep -q ' failed=0 ' <(head -1 "$RUN_DIR/soak-${procs[$i]}.out") || { ok=false; cat "$RUN_DIR/soak-${procs[$i]}.out"; }
+		grep -q ' failed=0 ' <(head -1 "$RUN_DIR/soak-${procs[$i]}.out") && continue
+		cat "$RUN_DIR/soak-${procs[$i]}.out"
+		if gap=$(e2e/proxy-gap.sh "${procs[$i]}" "${caddy[${procs[$i]}]}" "$RUN_DIR/soak-${procs[$i]}.out"); then
+			echo "$gap"
+			printf 'proxy-gap\tallowed\t0\t%s\n' "$gap" >>"$RESULTS"
+		else
+			ok=false
+		fi
 	done
 	dk update --json | jq -r '.servers[]? | "\(.name) \(.version) \(.state)"'
 	# Every server runs the build now.
 	dk update --json | jq -e --arg v "$v" '.version == $v and all(.servers[]?; .version == $v)' >/dev/null ||
 		{ echo "not every server runs $v"; ok=false; }
+	for srv in "$E2E_SLOT-cp" $(seq -f "$E2E_SLOT-node%.0f" "$NODES"); do
+		e2e/vm/runs-caddy.sh "$srv" "$RUN_DIR/release/$v/dock-caddy-linux-amd64" || ok=false
+	done
 	$ok
 }
 
@@ -510,7 +524,7 @@ outer() {
 	commit=$(awk '$1 == "commit" {print $2}' "$RUN_DIR/versions" 2>/dev/null)
 	from=$(awk '$1 == "from" {print $2}' "$RUN_DIR/versions" 2>/dev/null)
 	failed=$(awk -F'\t' '$2 == "fail" || $2 == "timeout" {print $1}' "$RESULTS" 2>/dev/null)
-	total=$(wc -l <"$RESULTS" 2>/dev/null || echo 0)
+	total=$(awk -F'\t' '$2 != "allowed"' "$RESULTS" 2>/dev/null | wc -l)
 	took="$(((SECONDS - t0) / 60))m"
 
 	if [[ -z $failed && $rc == 0 ]]; then

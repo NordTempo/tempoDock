@@ -14,7 +14,7 @@ internal/core/service_stop.go       features/stopstart features/stopnode
 internal/core/services.go           features/rename
 internal/core/recovery_*.go         run/daemon
 internal/node/caddy/*               run/zerodowntime features/stopstart features/move features/paths
-cmd/dock-caddy/*                    run/zerodowntime features/stopstart
+cmd/dock-caddy/*                    run/zerodowntime features/stopstart release/traces release/analytics
 internal/node/firewall/*            run/zerodowntime features/move
 internal/node/docker/*              run/zerodowntime run/failures run/pg features/run
 internal/node/build/*               run/apps run/failures

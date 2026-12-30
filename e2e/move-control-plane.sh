@@ -47,7 +47,7 @@ psql_in() {
 	c=$(docker exec "$NEW" docker ps -q --filter label=dock.managed=true --filter "label=dock.service=$id" | head -1)
 	docker exec "$NEW" docker exec "$c" sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -tAc \"$1\""
 }
-install_on() { shift; docker exec -e DOCK_BINARY=/root/dock/dock "$@"; }
+install_on() { shift; docker exec -e DOCK_BINARY=/root/dock/dock -e DOCK_CADDY=/root/dock/dock-caddy "$@"; }
 
 # ---- apps on the node and on the control plane's server ----------------------
 

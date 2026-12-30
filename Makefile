@@ -64,7 +64,7 @@ analytics-binary:
 ## ADR 0106), built as the release builds it; install it as caddy (on PATH,
 ## or /usr/local/bin/caddy) to run Dock's own handlers
 caddy-binary:
-	cd cmd/dock-caddy && CGO_ENABLED=0 go build -trimpath -buildvcs=false -tags nobadger,nomysql,nopgx -ldflags '-s -w' -o ../../bin/dock-caddy .
+	cd cmd/dock-caddy && CGO_ENABLED=0 go build -trimpath -buildvcs=false -tags nobadger,nomysql,nopgx -ldflags '-s -w -buildid=' -o ../../bin/dock-caddy .
 test-caddy:
 	cd cmd/dock-caddy && go test ./...
 lint-caddy:

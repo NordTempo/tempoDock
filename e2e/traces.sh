@@ -8,7 +8,7 @@
 # containers' hosts file, the app firewall, Caddy's route, each server's
 # ingest and spool, the forwarders and the trace store all work.
 #
-#   make web && make build && make analytics-binary
+#   make web build caddy-binary analytics-binary
 #   e2e/traces.sh            # e2e/vm/down.sh afterwards
 set -euo pipefail
 cd "$(dirname "$0")/.."

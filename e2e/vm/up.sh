@@ -5,12 +5,15 @@
 # container running systemd and its own Docker (e2e/vm/Dockerfile) on the
 # $SLOT-net network.
 #
-#   e2e/vm/up.sh [NODES]     # default 1 node; DOCK_BINARY defaults to bin/dock
+#   e2e/vm/up.sh [NODES]     # default 1 node; installs bin/dock and bin/dock-caddy
+#                            # (DOCK_BINARY, DOCK_CADDY name others)
 #   source /tmp/e2e2/env     # DOCK_URL, DOCK_TOKEN, E2E_PROXY, E2E_SERVER_IPS
 #   e2e/vm/down.sh           # removes everything up.sh made
 #
 # E2E_RELEASE=vX.Y.Z installs that published release instead of a local
-# build: its binary and install tarball, checked against its SHA256SUMS.
+# build: its binaries and install tarball, checked against its SHA256SUMS.
+# Every server is checked to run the Caddy it was given; only a release
+# from before Dock had its own (ADR 0106) runs Caddy's build.
 # E2E_SLOT names a second, independent set of servers (default e2e2): its
 # containers are $SLOT-*, its state /tmp/$SLOT. Give it its own E2E_SUBNET
 # (e2e2 has 10.250.250.0/24) so it never touches another slot's servers;
@@ -36,6 +39,7 @@ cd "$(dirname "$0")/../.."
 NODES=${1:-1}
 SLOT=${E2E_SLOT:-e2e2}
 BIN=${DOCK_BINARY:-bin/dock}
+CADDY=${DOCK_CADDY:-bin/dock-caddy}
 DEPLOY=deploy
 NET=$SLOT-net
 SUBNET=${E2E_SUBNET:-10.250.250.0/24}
@@ -55,19 +59,22 @@ if [[ -n ${E2E_RELEASE:-} ]]; then
 	[[ $E2E_RELEASE =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
 		{ echo "E2E_RELEASE is a release version like v0.58.0, not this" >&2; exit 1; }
 	rel=${XDG_CACHE_HOME:-$HOME/.cache}/dock-e2e-releases/$E2E_RELEASE
-	if [[ ! -f $rel/ok ]]; then
+	if [[ ! -f $rel/complete ]]; then
 		rm -rf "$rel" && mkdir -p "$rel"
-		for f in dock-linux-amd64 "dock-install-$E2E_RELEASE.tar.gz" SHA256SUMS; do
-			curl --proto '=https' --proto-redir '=https' -fsSL -o "$rel/$f" "https://github.com/NordTempo/tempoDock/releases/download/$E2E_RELEASE/$f"
-		done
-		(cd "$rel" && grep -E " (dock-linux-amd64|dock-install-$E2E_RELEASE.tar.gz)\$" SHA256SUMS | sha256sum -c --quiet)
-		chmod +x "$rel/dock-linux-amd64"
+		fetch() { curl --proto '=https' --proto-redir '=https' -fsSL -o "$rel/$1" "https://github.com/NordTempo/tempoDock/releases/download/$E2E_RELEASE/$1"; }
+		fetch SHA256SUMS
+		grep -E " (dock-linux-amd64|dock-caddy-linux-amd64|dock-install-$E2E_RELEASE.tar.gz)\$" "$rel/SHA256SUMS" >"$rel/wanted"
+		while read -r _ f; do fetch "$f"; done <"$rel/wanted"
+		(cd "$rel" && sha256sum -c --quiet wanted)
+		chmod +x "$rel"/dock-*linux-amd64
 		tar -xzf "$rel/dock-install-$E2E_RELEASE.tar.gz" -C "$rel"
-		touch "$rel/ok"
+		touch "$rel/complete"
 	fi
-	BIN=$rel/dock-linux-amd64 DEPLOY=$rel/deploy
+	BIN=$rel/dock-linux-amd64 DEPLOY=$rel/deploy CADDY=$rel/dock-caddy-linux-amd64
+	[[ -f $CADDY ]] || CADDY=
 fi
 [[ -x $BIN ]] || { echo "no dock binary at $BIN; make web && make build" >&2; exit 1; }
+[[ -z $CADDY || -x $CADDY ]] || { echo "no Dock Caddy at $CADDY; make caddy-binary" >&2; exit 1; }
 
 docker image inspect e2e2-vm >/dev/null 2>&1 || docker build -t e2e2-vm e2e/vm
 docker network inspect "$NET" >/dev/null 2>&1 || docker network create --subnet "$SUBNET" "$NET" >/dev/null
@@ -82,13 +89,17 @@ start() {
 		--network "$NET" --ip "$2" e2e2-vm >/dev/null
 }
 
-# copy NAME puts the binary and deploy/ in /root/dock on the server.
+# copy NAME puts the binaries and deploy/ in /root/dock on the server.
 copy() {
 	docker exec "$1" rm -rf /root/dock/deploy
 	docker exec "$1" mkdir -p /root/dock
 	docker cp "$BIN" "$1:/root/dock/dock"
 	docker cp "$DEPLOY" "$1:/root/dock/"
+	[[ -z $CADDY ]] || docker cp "$CADDY" "$1:/root/dock/dock-caddy"
 }
+
+# own_caddy NAME fails unless the server runs the Caddy it was given.
+own_caddy() { [[ -z $CADDY ]] || e2e/vm/runs-caddy.sh "$1" "$CADDY"; }
 
 wait_docker() {
 	for _ in $(seq 60); do docker exec "$1" docker info >/dev/null 2>&1 && return 0; sleep 1; done
@@ -102,10 +113,11 @@ start "$CP" "$CP_IP"
 wait_docker "$CP"
 copy "$CP"
 # Apps may reach $SLOT-net (log sinks, registries, S3 on the host side).
-docker exec -e DOCK_BINARY=/root/dock/dock -e DISABLE_TLS=$TLS_OFF -e BASE_DOMAIN="$BASE_DOMAIN" \
+docker exec -e DOCK_BINARY=/root/dock/dock ${CADDY:+-e DOCK_CADDY=/root/dock/dock-caddy} -e DISABLE_TLS=$TLS_OFF -e BASE_DOMAIN="$BASE_DOMAIN" \
 	-e PUBLIC_IP="$CP_IP" -e LISTEN="$CP_IP:7070" -e NODE_LISTEN="$CP_IP:7443" -e REGISTRY=1 \
 	"$CP" /root/dock/deploy/install.sh >"$STATE/install-cp.log" 2>&1 ||
 	{ tail -30 "$STATE/install-cp.log"; exit 1; }
+own_caddy "$CP"
 token=$(sed -n 's/.*admin token: //p' "$STATE/install-cp.log" | tail -1)
 if [[ -n $token ]]; then
 	echo "$token" >"$STATE/token"
@@ -155,10 +167,11 @@ for i in $(seq "$NODES"); do
 		# shellcheck disable=SC2086 # two flags
 		join=$("$BIN" server add "$name" $takes --builder --json | jq -r '.token // .join_token')
 	fi
-	docker exec -e DOCK_BINARY=/root/dock/dock -e DISABLE_TLS=$TLS_OFF -e BASE_DOMAIN="node$i.$BASE_DOMAIN" \
+	docker exec -e DOCK_BINARY=/root/dock/dock ${CADDY:+-e DOCK_CADDY=/root/dock/dock-caddy} -e DISABLE_TLS=$TLS_OFF -e BASE_DOMAIN="node$i.$BASE_DOMAIN" \
 		-e PUBLIC_IP="$ip" ${join:+-e NODE_JOIN_TOKEN="$join"} \
 		"$name" /root/dock/deploy/install.sh --node >"$STATE/install-$name.log" 2>&1 ||
 		{ tail -30 "$STATE/install-$name.log"; exit 1; }
+	own_caddy "$name"
 	docker exec "$name" bash -c "grep -q allow_private /etc/dock/config.toml && sed -i 's|^allow_private.*|allow_private = [\"$SUBNET\"]|' /etc/dock/config.toml || printf '\n[network]\nallow_private = [\"$SUBNET\"]\n' >>/etc/dock/config.toml; systemctl restart dock-firewall"
 	"$BIN" server update "$name" --builds all >/dev/null
 	servers+=" $name=$ip"

@@ -7,7 +7,7 @@
 # for the templates a change touched (a bump, a new template) before it
 # merges:
 #
-#   make web && make build && e2e/vm/up.sh 1 && source /tmp/e2e2/env
+#   make web build caddy-binary && e2e/vm/up.sh 1 && source /tmp/e2e2/env
 #   e2e/templates.sh [template...]     # default: every template
 #
 # Required inputs get placeholder values: e2e@example.com for emails, a

@@ -9,7 +9,7 @@
 # Go app's new series at its 2,000 a day, keeping the runtime ones, and
 # `dock metrics` charts them and names the attribute to drop.
 #
-#   make web && make build && make analytics-binary
+#   make web build caddy-binary analytics-binary
 #   e2e/metrics.sh           # e2e/vm/down.sh afterwards
 set -euo pipefail
 cd "$(dirname "$0")/.."

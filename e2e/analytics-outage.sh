@@ -13,11 +13,11 @@
 # holds the page views sent during it, and after the move cp's store has
 # them all while lab has no store, data or binary left.
 #
-#   make build && make analytics-binary
+#   make build caddy-binary analytics-binary
 #   e2e/analytics-outage.sh            # N=200 page views a phase, OFF_FOR=120
 #
-# Needs Docker (privileged containers), caddy on PATH, curl and jq. KEEP=1
-# leaves the servers running; the CLI then works with `source $W/env`.
+# Needs Docker (privileged containers), curl and jq. KEEP=1 leaves the
+# servers running; the CLI then works with `source $W/env`.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 STORE=$REPO/bin/dock-analytics-linux-amd64 # the control plane's store_binary
@@ -37,6 +37,8 @@ ip() { docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress
 cleanup() { docker rm -fv "$CP" "$LAB" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1; rm -rf "$W"; }
 [[ ${KEEP:-} == 1 ]] || trap cleanup EXIT
 
+[[ -x $REPO/bin/dock-caddy ]] || fail "no bin/dock-caddy; make caddy-binary"
+
 # wait_for WHAT SECONDS CMD...: until CMD succeeds.
 wait_for() {
 	local what=$1 t=$2; shift 2
@@ -48,7 +50,7 @@ wait_for() {
 server() {
 	docker rm -fv "$1" >/dev/null 2>&1 || true
 	docker run -d --privileged --name "$1" --hostname "$1" --network "$NET" \
-		-v "$REPO/bin/dock:/usr/local/bin/dock:ro" -v "$(command -v caddy):/usr/local/bin/caddy:ro" \
+		-v "$REPO/bin/dock:/usr/local/bin/dock:ro" -v "$REPO/bin/dock-caddy:/usr/local/bin/caddy:ro" \
 		-v "$STORE:/usr/local/lib/dock-analytics:ro" \
 		docker:28-dind >/dev/null
 	wait_for "Docker in $1" 60 x "$1" 'docker info'
