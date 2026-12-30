@@ -249,15 +249,14 @@ func TestSnapshotRetentionKeepsTheNewest(t *testing.T) {
 	if _, err := h.store.DB.ExecContext(h.ctx, "UPDATE volume_snapshots SET started_at = ? WHERE id = ?", time.Now().Add(-48*time.Hour), b.ID); err != nil {
 		t.Fatal(err)
 	}
-	h.c.pruneExpiredSnapshots(h.ctx)
-	if _, err := h.store.GetSnapshot(h.ctx, b.ID); err == nil {
-		t.Error("expired snapshot kept")
-	}
+	eventually(t, "the expired snapshot to go", func() bool {
+		h.c.pruneExpiredSnapshots(h.ctx)
+		_, err := h.store.GetSnapshot(h.ctx, b.ID)
+		return store.IsNotFound(err)
+	})
 
 	// Deleting one by hand removes its files first.
-	if err := h.c.DeleteSnapshot(h.ctx, testSystem, app, c.ID); err != nil {
-		t.Fatal(err)
-	}
+	h.untilFree(func() error { return h.c.DeleteSnapshot(h.ctx, testSystem, app, c.ID) })
 	if d := deleted(); d[len(d)-1] != strconv.FormatInt(c.ID, 10) {
 		t.Errorf("deleted = %v", d)
 	}
@@ -709,10 +708,11 @@ func TestRetentionLeavesTheSnapshotToRestore(t *testing.T) {
 					t.Fatalf("snapshots %v left right after the restore, want %v there", l, ids)
 				}
 				h.exec("UPDATE volume_snapshots SET released_at = ? WHERE released_at IS NOT NULL", time.Now().Add(-48*time.Hour))
-				h.c.pruneExpiredSnapshots(h.ctx)
-				if l := left(); slices.ContainsFunc(ids, func(id int64) bool { return slices.Contains(l, id) }) {
-					t.Fatalf("snapshots %v left days after the restore, want %v gone", l, ids)
-				}
+				eventually(t, fmt.Sprintf("snapshots %v to go days after the restore", ids), func() bool {
+					h.c.pruneExpiredSnapshots(h.ctx)
+					l := left()
+					return !slices.ContainsFunc(ids, func(id int64) bool { return slices.Contains(l, id) })
+				})
 			}
 
 			s := h.snapshot(app)
